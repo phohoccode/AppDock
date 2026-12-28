@@ -39,7 +39,7 @@ rfd = "0.18"
 # Async & concurrency
 async-trait = "0.1"
 tokio = { version = "1.44", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "sync", "time"] }
-tokio-util = { version = "0.7", features = ["rt"] }
+tokio-util = { version = "0.7", default-features = false }
 
 # Networking / mDNS (Wireless Debugging discovery)
 mdns-sd = "0.13"
@@ -88,6 +88,23 @@ cast_sign_loss = "allow"
 cast_precision_loss = "allow"
 doc_markdown = "allow"
 too_many_lines = "allow"
+
+[profile.dev]
+opt-level = 0
+debug = "line-tables-only"
+incremental = true
+codegen-units = 256
+lto = false
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.dev.build-override]
+debug = false
+
+[profile.dev-full-debug]
+inherits = "dev"
+debug = true
 
 [profile.release]
 opt-level = 3

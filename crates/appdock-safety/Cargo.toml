@@ -17,7 +17,8 @@ appdock-android.workspace = true
 jiff.workspace = true
 serde.workspace = true
 thiserror.workspace = true
-tokio.workspace = true
 tokio-util.workspace = true
-tracing.workspace = true
 uuid.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true

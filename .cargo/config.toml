@@ -1,0 +1,9 @@
+# Portable workspace Cargo aliases (no machine-specific paths or hardcoded target triples).
+
+[alias]
+fc = "check --locked --lib --bins"
+dev-test = "test --locked --lib"
+dev-run = "run --locked -p appdock-gui --bin appdock"
+verify-lint = "clippy --locked --workspace --all-targets -- -D warnings"
+verify-test = "test --locked --workspace --all-targets"
+build-rel = "build --release --locked -p appdock-gui -p appdock-cli"
