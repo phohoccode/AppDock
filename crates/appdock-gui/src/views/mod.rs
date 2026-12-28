@@ -147,6 +147,22 @@ impl AppDockApp {
         if !self.state.rows.is_empty()
             || self.screenshot_started_at.elapsed() >= Duration::from_secs(8)
         {
+            if self.frames_after_load == 0
+                && std::env::var_os("APPDOCK_SCREENSHOT_SELECT_FIRST").is_some()
+                && self.state.selected_packages.is_empty()
+            {
+                self.state.ensure_filtered();
+                if let Some(&idx) = self.state.filtered_indices.iter().find(|&&i| {
+                    self.state
+                        .rows
+                        .get(i)
+                        .is_some_and(|r| !r.classification.safety_locked)
+                }) {
+                    let pid = self.state.rows[idx].package.package_id.clone();
+                    self.state.selected_packages.insert(pid.clone());
+                    self.state.focused_package = Some(pid);
+                }
+            }
             self.frames_after_load += 1;
             if self.frames_after_load >= 6 && !self.screenshot_requested {
                 self.screenshot_requested = true;

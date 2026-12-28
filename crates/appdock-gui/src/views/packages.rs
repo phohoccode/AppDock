@@ -10,9 +10,9 @@ use crate::i18n::Language;
 use crate::state::{AppState, CategoryFilter, SortColumn, tier_filter_index};
 use crate::theme::{Palette, ThemeMode, tier_pill_colors};
 use crate::ui_kit::{
-    app_icon, danger_icon_button, humanize_package_id, icon_text, lock_badge, pill_badge,
-    primary_icon_button, search_input, secondary_icon_button, segmented_control, semibold,
-    sort_header_button, tier_plain_label, toggle_icon_button,
+    CONTROL_H, app_icon, danger_icon_button, humanize_package_id, icon_text, lock_badge,
+    pill_badge, primary_icon_button, search_input, secondary_icon_button, segmented_control,
+    semibold, sort_header_button, tier_plain_label, toggle_icon_button,
 };
 use appdock_android::{PackageInstallState, PackageOrigin};
 use appdock_classify::ClassificationTier;
@@ -271,286 +271,431 @@ pub fn render_packages_view(ui: &mut egui::Ui, state: &mut AppState, controller:
     state.ensure_filtered();
     let visible_len = state.filtered_indices.len();
     let has_selection = !state.selected_packages.is_empty();
-    let selection_bar_reserve = if has_selection { 64.0 } else { 0.0 };
-    let table_h = (ui.available_height() - selection_bar_reserve).max(200.0);
 
     let mut clicked_sort: Option<SortColumn> = None;
     let mut newly_focused: Option<appdock_android::PackageId> = None;
     let mut icons_to_request: Vec<(appdock_android::PackageId, String)> = Vec::new();
 
-    // 4. Full-Width Responsive Virtualized App List (entire row clickable!)
-    egui::Frame::new()
-        .fill(pal.bg_card)
-        .stroke(Stroke::new(1.0, pal.border))
-        .corner_radius(CornerRadius::same(12))
-        .inner_margin(Margin::symmetric(0, 4))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            TableBuilder::new(ui)
-                .striped(true)
-                .resizable(false)
-                .sense(egui::Sense::click())
-                .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
-                .min_scrolled_height(table_h)
-                .max_scroll_height(table_h)
-                .column(Column::exact(44.0).clip(true))
-                .column(Column::remainder().at_least(160.0).clip(true))
-                .column(Column::exact(92.0).clip(true))
-                .column(Column::exact(126.0).clip(true))
-                .header(34.0, |mut header| {
-                    header.col(|ui| {
-                        ui.add_space(4.0);
-                    });
-                    header.col(|ui| {
-                        if sort_header_button(
-                            ui,
-                            pal,
-                            lang.pick("App", "Ứng dụng"),
-                            state.sort_col == SortColumn::PackageId,
-                            state.sort_asc,
-                        )
-                        .clicked()
-                        {
-                            clicked_sort = Some(SortColumn::PackageId);
-                        }
-                    });
-                    header.col(|ui| {
-                        if sort_header_button(
-                            ui,
-                            pal,
-                            lang.pick("Status", "Trạng thái"),
-                            state.sort_col == SortColumn::State,
-                            state.sort_asc,
-                        )
-                        .clicked()
-                        {
-                            clicked_sort = Some(SortColumn::State);
-                        }
-                    });
-                    header.col(|ui| {
-                        if sort_header_button(
-                            ui,
-                            pal,
-                            lang.pick("Safety", "Đánh giá"),
-                            state.sort_col == SortColumn::Tier,
-                            state.sort_asc,
-                        )
-                        .clicked()
-                        {
-                            clicked_sort = Some(SortColumn::Tier);
-                        }
-                    });
-                })
-                .body(|body| {
-                    body.rows(52.0, visible_len, |mut row| {
-                        let visible_idx = row.index();
-                        let row_idx = state.filtered_indices[visible_idx];
-                        let item = &state.rows[row_idx];
-                        let pid = &item.package.package_id;
-                        let locked = item.classification.safety_locked;
-                        let is_focused = state.focused_package.as_ref() == Some(pid);
+    // 4. Contextual Bottom Selection Bar (reserved FIRST via Panel::bottom so it is never clipped!)
+    if has_selection {
+        egui::Panel::bottom("selection_action_bar")
+            .frame(egui::Frame::NONE.inner_margin(Margin {
+                left: 0,
+                right: 0,
+                top: 10,
+                bottom: 0,
+            }))
+            .show_separator_line(false)
+            .show(ui, |ui| {
+                egui::Frame::new()
+                    .fill(pal.bg_card)
+                    .stroke(Stroke::new(1.0, pal.accent.gamma_multiply(0.45)))
+                    .corner_radius(CornerRadius::same(12))
+                    .inner_margin(Margin::symmetric(14, 9))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        let busy = state.batch_running || state.dry_run_loading;
+                        let single_row = ui.available_width() >= 640.0;
 
-                        row.set_selected(is_focused);
-
-                        // Lazily queue real APK icon extraction for visible rows (capped at 6 per frame)
-                        if icons_to_request.len() < 6
-                            && !state.icon_textures.contains_key(pid)
-                            && !state.requested_icons.contains(pid)
-                            && !state.unavailable_icons.contains(pid)
-                            && !state.too_large_icons.contains_key(pid)
-                        {
-                            icons_to_request
-                                .push((pid.clone(), item.package.base_apk_path.clone()));
-                        }
-
-                        row.col(|ui| {
-                            ui.centered_and_justified(|ui| {
-                                if locked {
-                                    lock_badge(ui, pal.danger, pal.danger_soft).on_hover_text(
-                                        item.classification
-                                            .lock_reason
-                                            .as_deref()
-                                            .unwrap_or("Protected system component"),
-                                    );
-                                } else {
-                                    let mut sel = state.selected_packages.contains(pid);
-                                    if ui.checkbox(&mut sel, "").changed() {
-                                        if sel {
-                                            state.selected_packages.insert(pid.clone());
-                                        } else {
-                                            state.selected_packages.remove(pid);
-                                        }
-                                    }
-                                }
-                            });
-                        });
-
-                        row.col(|ui| {
-                            let friendly = humanize_package_id(pid.as_str());
-                            let kind_tag = match item.package.origin {
-                                PackageOrigin::User => lang.pick("User", "Người dùng"),
-                                PackageOrigin::System | PackageOrigin::UpdatedSystem => {
-                                    lang.pick("System", "Hệ thống")
-                                }
-                            };
-                            ui.spacing_mut().item_spacing.x = 10.0;
-                            app_icon(
-                                ui,
-                                pal,
-                                dark,
-                                state.icon_texture(pid),
-                                pid.as_str(),
-                                &friendly,
-                                Some(item.package.origin),
-                                30.0,
-                            );
-                            let text_w = ui.available_width().max(80.0);
+                        if single_row {
                             ui.allocate_ui_with_layout(
-                                Vec2::new(text_w, 34.0),
-                                egui::Layout::top_down(egui::Align::LEFT),
+                                Vec2::new(ui.available_width(), CONTROL_H),
+                                egui::Layout::left_to_right(egui::Align::Center),
                                 |ui| {
-                                    ui.spacing_mut().item_spacing.y = 1.0;
-                                    ui.add(
-                                        Label::new(semibold(
-                                            friendly,
-                                            14.0,
-                                            if is_focused {
-                                                pal.accent
-                                            } else {
-                                                pal.text_primary
-                                            },
-                                        ))
-                                        .truncate()
-                                        .selectable(false),
-                                    );
-                                    ui.add(
-                                        Label::new(
-                                            RichText::new(format!("{} · {kind_tag}", pid.as_str()))
-                                                .size(12.0)
-                                                .color(pal.text_muted),
-                                        )
-                                        .truncate()
-                                        .selectable(false),
+                                    ui.spacing_mut().item_spacing.x = 8.0;
+                                    ui.label(semibold(
+                                        format!(
+                                            "{} {}",
+                                            state.selected_packages.len(),
+                                            lang.pick("selected", "đã chọn")
+                                        ),
+                                        14.0,
+                                        pal.accent,
+                                    ));
+                                    if secondary_icon_button(
+                                        ui,
+                                        pal,
+                                        Some(Icon::X),
+                                        lang.pick("Clear", "Bỏ chọn"),
+                                    )
+                                    .clicked()
+                                    {
+                                        state.selected_packages.clear();
+                                    }
+
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            ui.spacing_mut().item_spacing.x = 8.0;
+                                            ui.add_enabled_ui(!busy, |ui| {
+                                                if danger_icon_button(
+                                                    ui,
+                                                    pal,
+                                                    Some(Icon::Trash2),
+                                                    lang.pick("Remove", "Gỡ bỏ"),
+                                                )
+                                                .clicked()
+                                                {
+                                                    trigger_batch_dry_run(
+                                                        state,
+                                                        controller,
+                                                        PackageAction::UninstallForUser {
+                                                            keep_data: false,
+                                                        },
+                                                    );
+                                                }
+                                                if primary_icon_button(
+                                                    ui,
+                                                    pal,
+                                                    Some(Icon::Ban),
+                                                    lang.pick("Disable", "Tắt"),
+                                                )
+                                                .clicked()
+                                                {
+                                                    trigger_batch_dry_run(
+                                                        state,
+                                                        controller,
+                                                        PackageAction::Disable,
+                                                    );
+                                                }
+                                                if secondary_icon_button(
+                                                    ui,
+                                                    pal,
+                                                    Some(Icon::Play),
+                                                    lang.pick("Enable", "Bật lại"),
+                                                )
+                                                .clicked()
+                                                {
+                                                    trigger_batch_dry_run(
+                                                        state,
+                                                        controller,
+                                                        PackageAction::Enable,
+                                                    );
+                                                }
+                                                if secondary_icon_button(
+                                                    ui,
+                                                    pal,
+                                                    Some(Icon::RotateCcw),
+                                                    lang.pick("Restore", "Khôi phục"),
+                                                )
+                                                .clicked()
+                                                {
+                                                    trigger_batch_dry_run(
+                                                        state,
+                                                        controller,
+                                                        PackageAction::RestoreExisting,
+                                                    );
+                                                }
+                                            });
+                                        },
                                     );
                                 },
                             );
-                        });
-
-                        row.col(|ui| {
-                            let (lbl, fg, bg) = match item.package.state {
-                                PackageInstallState::Enabled => (
-                                    lang.pick("Active", "Đang bật"),
-                                    pal.success,
-                                    pal.success_soft,
-                                ),
-                                PackageInstallState::Disabled => (
-                                    lang.pick("Disabled", "Đã tắt"),
-                                    pal.text_muted,
-                                    pal.bg_control,
-                                ),
-                                PackageInstallState::UninstalledForUser => {
-                                    (lang.pick("Removed", "Đã gỡ"), pal.danger, pal.danger_soft)
-                                }
-                            };
-                            pill_badge(ui, lbl, fg, bg);
-                        });
-
-                        row.col(|ui| {
-                            let t = item.classification.tier;
-                            let (fg, bg) = tier_pill_colors(t, dark);
-                            let lbl = tier_plain_label(t, lang);
-                            pill_badge(ui, lbl, fg, bg);
-                        });
-
-                        // Full-row click handler: clicking ANY cell/whitespace focuses this app!
-                        if row.response().clicked() {
-                            newly_focused = Some(pid.clone());
+                        } else {
+                            ui.vertical(|ui| {
+                                ui.spacing_mut().item_spacing.y = 8.0;
+                                ui.allocate_ui_with_layout(
+                                    Vec2::new(ui.available_width(), CONTROL_H),
+                                    egui::Layout::left_to_right(egui::Align::Center),
+                                    |ui| {
+                                        ui.spacing_mut().item_spacing.x = 8.0;
+                                        ui.label(semibold(
+                                            format!(
+                                                "{} {}",
+                                                state.selected_packages.len(),
+                                                lang.pick("selected", "đã chọn")
+                                            ),
+                                            14.0,
+                                            pal.accent,
+                                        ));
+                                        if secondary_icon_button(
+                                            ui,
+                                            pal,
+                                            Some(Icon::X),
+                                            lang.pick("Clear", "Bỏ chọn"),
+                                        )
+                                        .clicked()
+                                        {
+                                            state.selected_packages.clear();
+                                        }
+                                    },
+                                );
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
+                                    ui.add_enabled_ui(!busy, |ui| {
+                                        if primary_icon_button(
+                                            ui,
+                                            pal,
+                                            Some(Icon::Ban),
+                                            lang.pick("Disable", "Tắt"),
+                                        )
+                                        .clicked()
+                                        {
+                                            trigger_batch_dry_run(
+                                                state,
+                                                controller,
+                                                PackageAction::Disable,
+                                            );
+                                        }
+                                        if danger_icon_button(
+                                            ui,
+                                            pal,
+                                            Some(Icon::Trash2),
+                                            lang.pick("Remove", "Gỡ bỏ"),
+                                        )
+                                        .clicked()
+                                        {
+                                            trigger_batch_dry_run(
+                                                state,
+                                                controller,
+                                                PackageAction::UninstallForUser {
+                                                    keep_data: false,
+                                                },
+                                            );
+                                        }
+                                        if secondary_icon_button(
+                                            ui,
+                                            pal,
+                                            Some(Icon::Play),
+                                            lang.pick("Enable", "Bật lại"),
+                                        )
+                                        .clicked()
+                                        {
+                                            trigger_batch_dry_run(
+                                                state,
+                                                controller,
+                                                PackageAction::Enable,
+                                            );
+                                        }
+                                        if secondary_icon_button(
+                                            ui,
+                                            pal,
+                                            Some(Icon::RotateCcw),
+                                            lang.pick("Restore", "Khôi phục"),
+                                        )
+                                        .clicked()
+                                        {
+                                            trigger_batch_dry_run(
+                                                state,
+                                                controller,
+                                                PackageAction::RestoreExisting,
+                                            );
+                                        }
+                                    });
+                                });
+                            });
                         }
                     });
-                });
-        });
-
-    // 5. Contextual Bottom Selection Bar (ONLY visible when 1+ apps selected!)
-    if has_selection {
-        ui.add_space(10.0);
-        egui::Frame::new()
-            .fill(pal.bg_card)
-            .stroke(Stroke::new(1.0, pal.accent.gamma_multiply(0.45)))
-            .corner_radius(CornerRadius::same(12))
-            .inner_margin(Margin::symmetric(14, 9))
-            .show(ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(semibold(
-                        format!(
-                            "{} {}",
-                            state.selected_packages.len(),
-                            lang.pick("selected", "đã chọn")
-                        ),
-                        14.0,
-                        pal.accent,
-                    ));
-                    if secondary_icon_button(ui, pal, Some(Icon::X), lang.pick("Clear", "Bỏ chọn"))
-                        .clicked()
-                    {
-                        state.selected_packages.clear();
-                    }
-
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let busy = state.batch_running || state.dry_run_loading;
-                        ui.add_enabled_ui(!busy, |ui| {
-                            if danger_icon_button(
-                                ui,
-                                pal,
-                                Some(Icon::Trash2),
-                                lang.pick("Remove", "Gỡ bỏ"),
-                            )
-                            .clicked()
-                            {
-                                trigger_batch_dry_run(
-                                    state,
-                                    controller,
-                                    PackageAction::UninstallForUser { keep_data: false },
-                                );
-                            }
-                            if primary_icon_button(
-                                ui,
-                                pal,
-                                Some(Icon::Ban),
-                                lang.pick("Disable", "Tắt"),
-                            )
-                            .clicked()
-                            {
-                                trigger_batch_dry_run(state, controller, PackageAction::Disable);
-                            }
-                            if secondary_icon_button(
-                                ui,
-                                pal,
-                                Some(Icon::Play),
-                                lang.pick("Enable", "Bật lại"),
-                            )
-                            .clicked()
-                            {
-                                trigger_batch_dry_run(state, controller, PackageAction::Enable);
-                            }
-                            if secondary_icon_button(
-                                ui,
-                                pal,
-                                Some(Icon::RotateCcw),
-                                lang.pick("Restore", "Khôi phục"),
-                            )
-                            .clicked()
-                            {
-                                trigger_batch_dry_run(
-                                    state,
-                                    controller,
-                                    PackageAction::RestoreExisting,
-                                );
-                            }
-                        });
-                    });
-                });
             });
     }
+
+    // 5. Full-Width Responsive Virtualized App List (strictly fits remaining space above Selection Bar)
+    egui::CentralPanel::default()
+        .frame(egui::Frame::NONE)
+        .show(ui, |ui| {
+            let header_h = 34.0;
+            // TableBuilder's min/max scroll height applies ONLY to `.body(...)`, excluding header,
+            // header spacing, and outer card frame padding/stroke.
+            let table_chrome_h = header_h + ui.spacing().item_spacing.y + 12.0;
+            let table_body_h = (ui.available_height() - table_chrome_h).max(120.0);
+
+            egui::Frame::new()
+                .fill(pal.bg_card)
+                .stroke(Stroke::new(1.0, pal.border))
+                .corner_radius(CornerRadius::same(12))
+                .inner_margin(Margin::symmetric(0, 4))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    TableBuilder::new(ui)
+                        .striped(true)
+                        .resizable(false)
+                        .sense(egui::Sense::click())
+                        .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
+                        .min_scrolled_height(table_body_h)
+                        .max_scroll_height(table_body_h)
+                        .column(Column::exact(44.0).clip(true))
+                        .column(Column::remainder().at_least(160.0).clip(true))
+                        .column(Column::exact(92.0).clip(true))
+                        .column(Column::exact(126.0).clip(true))
+                        .header(header_h, |mut header| {
+                            header.col(|ui| {
+                                ui.add_space(4.0);
+                            });
+                            header.col(|ui| {
+                                if sort_header_button(
+                                    ui,
+                                    pal,
+                                    lang.pick("App", "Ứng dụng"),
+                                    state.sort_col == SortColumn::PackageId,
+                                    state.sort_asc,
+                                )
+                                .clicked()
+                                {
+                                    clicked_sort = Some(SortColumn::PackageId);
+                                }
+                            });
+                            header.col(|ui| {
+                                if sort_header_button(
+                                    ui,
+                                    pal,
+                                    lang.pick("Status", "Trạng thái"),
+                                    state.sort_col == SortColumn::State,
+                                    state.sort_asc,
+                                )
+                                .clicked()
+                                {
+                                    clicked_sort = Some(SortColumn::State);
+                                }
+                            });
+                            header.col(|ui| {
+                                if sort_header_button(
+                                    ui,
+                                    pal,
+                                    lang.pick("Safety", "Đánh giá"),
+                                    state.sort_col == SortColumn::Tier,
+                                    state.sort_asc,
+                                )
+                                .clicked()
+                                {
+                                    clicked_sort = Some(SortColumn::Tier);
+                                }
+                            });
+                        })
+                        .body(|body| {
+                            body.rows(52.0, visible_len, |mut row| {
+                                let visible_idx = row.index();
+                                let row_idx = state.filtered_indices[visible_idx];
+                                let item = &state.rows[row_idx];
+                                let pid = &item.package.package_id;
+                                let locked = item.classification.safety_locked;
+                                let is_focused = state.focused_package.as_ref() == Some(pid);
+
+                                row.set_selected(is_focused);
+
+                                // Lazily queue real APK icon extraction for visible rows (capped at 6 per frame)
+                                if icons_to_request.len() < 6
+                                    && !state.icon_textures.contains_key(pid)
+                                    && !state.requested_icons.contains(pid)
+                                    && !state.unavailable_icons.contains(pid)
+                                    && !state.too_large_icons.contains_key(pid)
+                                {
+                                    icons_to_request
+                                        .push((pid.clone(), item.package.base_apk_path.clone()));
+                                }
+
+                                row.col(|ui| {
+                                    ui.centered_and_justified(|ui| {
+                                        if locked {
+                                            lock_badge(ui, pal.danger, pal.danger_soft)
+                                                .on_hover_text(
+                                                    item.classification
+                                                        .lock_reason
+                                                        .as_deref()
+                                                        .unwrap_or("Protected system component"),
+                                                );
+                                        } else {
+                                            let mut sel = state.selected_packages.contains(pid);
+                                            if ui.checkbox(&mut sel, "").changed() {
+                                                if sel {
+                                                    state.selected_packages.insert(pid.clone());
+                                                } else {
+                                                    state.selected_packages.remove(pid);
+                                                }
+                                            }
+                                        }
+                                    });
+                                });
+
+                                row.col(|ui| {
+                                    let friendly = humanize_package_id(pid.as_str());
+                                    let kind_tag = match item.package.origin {
+                                        PackageOrigin::User => lang.pick("User", "Người dùng"),
+                                        PackageOrigin::System | PackageOrigin::UpdatedSystem => {
+                                            lang.pick("System", "Hệ thống")
+                                        }
+                                    };
+                                    ui.spacing_mut().item_spacing.x = 10.0;
+                                    app_icon(
+                                        ui,
+                                        pal,
+                                        dark,
+                                        state.icon_texture(pid),
+                                        pid.as_str(),
+                                        &friendly,
+                                        Some(item.package.origin),
+                                        30.0,
+                                    );
+                                    let text_w = ui.available_width().max(80.0);
+                                    ui.allocate_ui_with_layout(
+                                        Vec2::new(text_w, 34.0),
+                                        egui::Layout::top_down(egui::Align::LEFT),
+                                        |ui| {
+                                            ui.spacing_mut().item_spacing.y = 1.0;
+                                            ui.add(
+                                                Label::new(semibold(
+                                                    friendly,
+                                                    14.0,
+                                                    if is_focused {
+                                                        pal.accent
+                                                    } else {
+                                                        pal.text_primary
+                                                    },
+                                                ))
+                                                .truncate()
+                                                .selectable(false),
+                                            );
+                                            ui.add(
+                                                Label::new(
+                                                    RichText::new(format!(
+                                                        "{} · {kind_tag}",
+                                                        pid.as_str()
+                                                    ))
+                                                    .size(12.0)
+                                                    .color(pal.text_muted),
+                                                )
+                                                .truncate()
+                                                .selectable(false),
+                                            );
+                                        },
+                                    );
+                                });
+
+                                row.col(|ui| {
+                                    let (lbl, fg, bg) = match item.package.state {
+                                        PackageInstallState::Enabled => (
+                                            lang.pick("Active", "Đang bật"),
+                                            pal.success,
+                                            pal.success_soft,
+                                        ),
+                                        PackageInstallState::Disabled => (
+                                            lang.pick("Disabled", "Đã tắt"),
+                                            pal.text_muted,
+                                            pal.bg_control,
+                                        ),
+                                        PackageInstallState::UninstalledForUser => (
+                                            lang.pick("Removed", "Đã gỡ"),
+                                            pal.danger,
+                                            pal.danger_soft,
+                                        ),
+                                    };
+                                    pill_badge(ui, lbl, fg, bg);
+                                });
+
+                                row.col(|ui| {
+                                    let t = item.classification.tier;
+                                    let (fg, bg) = tier_pill_colors(t, dark);
+                                    let lbl = tier_plain_label(t, lang);
+                                    pill_badge(ui, lbl, fg, bg);
+                                });
+
+                                // Full-row click handler: clicking ANY cell/whitespace focuses this app!
+                                if row.response().clicked() {
+                                    newly_focused = Some(pid.clone());
+                                }
+                            });
+                        });
+                });
+        });
 
     for (pid, base_apk_path) in icons_to_request {
         if state.requested_icons.insert(pid.clone()) {
