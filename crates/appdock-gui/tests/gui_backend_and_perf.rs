@@ -594,15 +594,15 @@ fn virtualized_list_filter_and_sort_benchmark_2000_packages() {
         .map(|i| {
             let pid = PackageId::parse(&format!("com.bench.vendor{}.app{:04}", i % 17, i)).unwrap();
             let tier = tiers[i % tiers.len()];
-            PackageRowView {
-                package: ScannedPackage {
+            PackageRowView::new(
+                ScannedPackage {
                     package_id: pid.clone(),
                     origin: origins[i % origins.len()],
                     state: states[i % states.len()],
                     base_apk_path: format!("/system/app/App{i}/base.apk"),
                     apk_size_bytes: Some(1_048_576),
                 },
-                classification: ClassificationResult {
+                ClassificationResult {
                     package_id: pid,
                     tier,
                     confidence: ClassificationConfidence::High,
@@ -616,7 +616,7 @@ fn virtualized_list_filter_and_sort_benchmark_2000_packages() {
                     dependencies: vec![],
                     needed_by: vec![],
                 },
-            }
+            )
         })
         .collect();
 
@@ -676,4 +676,73 @@ fn default_language_is_english_and_vietnamese_strings_exist() {
         Language::Vietnamese.pick("Applications", "Ứng dụng"),
         "Ứng dụng"
     );
+}
+
+#[tokio::test]
+async fn gui_profile_import_and_recovery_scripts_go_through_backend_safely() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let mock_state = Arc::new(Mutex::new(MockAdbState::new()));
+    let port = spawn_mock_adb(Arc::clone(&mock_state)).await;
+    let client = Arc::new(AdbClient::new(
+        format!("127.0.0.1:{port}"),
+        None,
+        AdbLimits::default(),
+    ));
+    let store = AppDockStore::open_in_memory().unwrap();
+    let classify = ClassificationEngine::with_cleanroom_baseline().unwrap();
+
+    let mut ctrl = GuiController::spawn_on_current_runtime(client, store, classify);
+    let mut ui_state = AppState::default();
+
+    ctrl.send(UiCommand::RefreshDevices);
+    wait_for_event(&mut ctrl, &mut ui_state, |ev| {
+        matches!(ev, UiEvent::PackagesLoaded { .. })
+    })
+    .await;
+
+    // 1. Export a profile from a selected package (`com.facebook.system`), then reload it.
+    let prof_path = dir.path().join("exported.appdock-profile.json");
+    let mut sel = std::collections::BTreeSet::new();
+    sel.insert(PackageId::parse("com.facebook.system").unwrap());
+    ctrl.send(UiCommand::ExportDebloatProfile {
+        name: "GUI Test Profile".into(),
+        description: "Safe test".into(),
+        dest_path: prof_path.clone(),
+        selected_only: Some(sel),
+        default_action: PackageAction::Disable,
+    });
+    wait_for_event(
+        &mut ctrl,
+        &mut ui_state,
+        |ev| matches!(ev, UiEvent::StatusNotice(msg) if msg.contains("Saved Debloat Profile")),
+    )
+    .await;
+    assert!(prof_path.exists());
+
+    // Loading a profile ONLY evaluates it; ZERO ADB mutations are executed!
+    ctrl.send(UiCommand::LoadDebloatProfile { path: prof_path });
+    wait_for_event(&mut ctrl, &mut ui_state, |ev| {
+        matches!(ev, UiEvent::ProfileEvaluated { .. })
+    })
+    .await;
+    assert!(mock_state.lock().unwrap().mutation_commands.is_empty());
+    assert_eq!(
+        ui_state
+            .active_profile_eval
+            .as_ref()
+            .unwrap()
+            .plan_requests
+            .len(),
+        1
+    );
+
+    // 2. Export offline Emergency Recovery Scripts cleanly via backend.
+    ctrl.send(UiCommand::ExportRecoveryScripts {
+        dest_dir: dir.path().to_path_buf(),
+    });
+    wait_for_event(&mut ctrl, &mut ui_state, |ev| {
+        matches!(ev, UiEvent::RecoveryScriptsWritten(_))
+    })
+    .await;
+    assert!(mock_state.lock().unwrap().mutation_commands.is_empty());
 }

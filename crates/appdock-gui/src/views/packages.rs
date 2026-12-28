@@ -7,6 +7,7 @@ use crate::state::{AppState, CategoryFilter, NavTab, SortColumn, tier_filter_ind
 use crate::theme::{Palette, ThemeMode, tier_color};
 use appdock_android::{PackageInstallState, PackageOrigin};
 use appdock_classify::ClassificationTier;
+use appdock_core::{ApkExportFormat, ApkInstallOptions};
 use appdock_safety::{PackageAction, SafetyMode};
 use egui::{Color32, RichText};
 use egui_extras::{Column, TableBuilder};
@@ -93,6 +94,33 @@ pub fn render_packages_view(ui: &mut egui::Ui, state: &mut AppState, controller:
                     label: "Manual snapshot".to_string(),
                 });
             }
+            ui.add_enabled_ui(
+                state.active_device.is_some() && !state.apk_install_running && !state.batch_running,
+                |ui| {
+                    if ui
+                        .button(lang.pick(
+                            "Install APK / Split APK...",
+                            "Cài APK / Split APK...",
+                        ))
+                        .on_hover_text(lang.pick(
+                            "Install one or more .apk files or a .apks/.xapk/.apkm split bundle for the selected Android user.",
+                            "Cài một/nhiều tệp .apk hoặc gói .apks/.xapk/.apkm cho Android user đang chọn.",
+                        ))
+                        .clicked()
+                        && let Some(files) = rfd::FileDialog::new()
+                            .add_filter(
+                                "Android Packages",
+                                &["apk", "apks", "xapk", "apkm"],
+                            )
+                            .pick_files()
+                    {
+                        controller.send(UiCommand::InstallApks {
+                            paths: files,
+                            options: ApkInstallOptions::default(),
+                        });
+                    }
+                },
+            );
         });
     });
 
@@ -424,18 +452,19 @@ pub fn render_packages_view(ui: &mut egui::Ui, state: &mut AppState, controller:
     if let Some(pid) = newly_focused {
         state.focused_package = Some(pid.clone());
         state.inspector_open = true;
-        if !state.details_cache.contains_key(&pid) {
+        if !state.details_cache.contains_key(&pid) && state.inspecting_packages.insert(pid.clone())
+        {
             controller.send(UiCommand::InspectPackage { package_id: pid });
         }
     }
 }
 
-fn render_inspector(ui: &mut egui::Ui, state: &AppState, controller: &GuiController) {
+fn render_inspector(ui: &mut egui::Ui, state: &mut AppState, controller: &GuiController) {
     let pal = Palette::for_mode(state.theme);
     let dark = state.theme == ThemeMode::Dark;
     let lang = state.lang;
 
-    let Some(ref focused_id) = state.focused_package else {
+    let Some(focused_id) = state.focused_package.clone() else {
         ui.label(
             RichText::new(lang.pick(
                 "Select a package row to inspect classification, safety rules, and metadata.",
@@ -449,7 +478,8 @@ fn render_inspector(ui: &mut egui::Ui, state: &AppState, controller: &GuiControl
     let Some(row) = state
         .rows
         .iter()
-        .find(|r| &r.package.package_id == focused_id)
+        .find(|r| r.package.package_id == focused_id)
+        .cloned()
     else {
         return;
     };
@@ -627,11 +657,67 @@ fn render_inspector(ui: &mut egui::Ui, state: &AppState, controller: &GuiControl
             });
         });
 
+        ui.add_space(6.0);
+        // Non-destructive utility actions (Export APK/Split APK, Launch, Force Stop)
+        ui.horizontal_wrapped(|ui| {
+            if row.package.state != PackageInstallState::UninstalledForUser {
+                if ui
+                    .small_button(lang.pick("Export APK / .apks...", "Xuất APK / .apks..."))
+                    .on_hover_text(lang.pick(
+                        "Exports base/split APK installation files ONLY (does NOT back up user app data).",
+                        "Chỉ trích xuất tệp cài đặt APK/Split APK (KHÔNG sao lưu dữ liệu ứng dụng).",
+                    ))
+                    .clicked()
+                    && let Some(dir) = rfd::FileDialog::new().pick_folder()
+                {
+                    controller.send(UiCommand::ExportPackageApk {
+                        package_id: focused_id.clone(),
+                        dest_dir: dir,
+                        format: ApkExportFormat::AutoSingleOrApks,
+                    });
+                }
+                if ui
+                    .small_button(lang.pick("Export Split Folder...", "Xuất thư mục Split..."))
+                    .clicked()
+                    && let Some(dir) = rfd::FileDialog::new().pick_folder()
+                {
+                    controller.send(UiCommand::ExportPackageApk {
+                        package_id: focused_id.clone(),
+                        dest_dir: dir,
+                        format: ApkExportFormat::SplitDirectory,
+                    });
+                }
+            }
+            if row.package.state == PackageInstallState::Enabled {
+                if ui.small_button(lang.pick("Launch", "Mở app")).clicked() {
+                    controller.send(UiCommand::LaunchPackage {
+                        package_id: focused_id.clone(),
+                    });
+                }
+                if ui
+                    .small_button(lang.pick("Force Stop", "Buộc dừng"))
+                    .clicked()
+                {
+                    controller.send(UiCommand::ForceStopPackage {
+                        package_id: focused_id.clone(),
+                    });
+                }
+            }
+        });
+        ui.label(
+            RichText::new(lang.pick(
+                "APK Export extracts install packages ONLY (never /data/data app data).",
+                "Xuất APK chỉ trích xuất file cài đặt (không bao gồm dữ liệu /data/data).",
+            ))
+            .small()
+            .color(pal.text_muted),
+        );
+
         ui.add_space(8.0);
         ui.separator();
         ui.add_space(6.0);
 
-        // Lazy-loaded dumpsys metadata
+        // Lazy-loaded dumpsys metadata (event-driven: zero spinner repaints when idle!)
         ui.label(
             RichText::new(lang.pick(
                 "Package Metadata (Lazy)",
@@ -640,7 +726,7 @@ fn render_inspector(ui: &mut egui::Ui, state: &AppState, controller: &GuiControl
             .strong()
             .color(pal.text_muted),
         );
-        if let Some(d) = state.details_cache.get(focused_id) {
+        if let Some(d) = state.details_cache.get(&focused_id) {
             kv_line(
                 ui,
                 lang.pick("Version", "Phiên bản"),
@@ -693,7 +779,7 @@ fn render_inspector(ui: &mut egui::Ui, state: &AppState, controller: &GuiControl
                     );
                 }
             });
-        } else {
+        } else if state.inspecting_packages.contains(&focused_id) {
             ui.horizontal(|ui| {
                 ui.spinner();
                 ui.label(
@@ -701,6 +787,14 @@ fn render_inspector(ui: &mut egui::Ui, state: &AppState, controller: &GuiControl
                         .small()
                         .color(pal.text_muted),
                 );
+            });
+        } else if ui
+            .small_button(lang.pick("Load Full Metadata", "Tải chi tiết & quyền"))
+            .clicked()
+        {
+            state.inspecting_packages.insert(focused_id.clone());
+            controller.send(UiCommand::InspectPackage {
+                package_id: focused_id.clone(),
             });
         }
 

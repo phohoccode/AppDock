@@ -17,9 +17,12 @@ use appdock_android::{
 };
 use appdock_classify::{ClassificationEngine, ClassificationResult, ExternalUadFeed};
 use appdock_core::{
-    BatchExecutionReport, BatchExecutor, DeviceLockRegistry, DryRunPlanner, DryRunReport,
-    ExecutionOptions, ReconciliationReport, RecoveryEngine, SinglePackageLiveState, SnapshotEngine,
-    UndoPlanProposal, verify_single_package_state,
+    ApkExportFormat, ApkExportReport, ApkExporter, ApkInstallOptions, ApkInstallOutcome,
+    ApkInstallReport, ApkInstaller, BatchExecutionReport, BatchExecutor, DeviceLockRegistry,
+    DryRunPlanner, DryRunReport, ExecutionOptions, ProfileEngine, ProfileEvaluation,
+    ReconciliationReport, RecoveryEngine, SinglePackageLiveState, SnapshotDiff, SnapshotEngine,
+    UndoPlanProposal, WrittenRecoveryScripts, force_stop_package, launch_package,
+    verify_single_package_state,
 };
 use appdock_safety::{
     DynamicProtectionSnapshot, OperationTarget, PackageAction, PlanItemRequest, PlanRequest,
@@ -28,7 +31,7 @@ use appdock_safety::{
 use appdock_store::{
     AppDockStore, JournalItemRecord, JournalOperationRecord, PackageStateSnapshot,
 };
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -37,11 +40,30 @@ use tokio::sync::{Semaphore, mpsc};
 use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
 
-/// View-ready row combining a scanned package with its explainable classification verdict.
+/// View-ready row combining a scanned package with its explainable classification verdict
+/// and a precomputed lowercase search haystack (eliminates per-keystroke allocations).
 #[derive(Debug, Clone)]
 pub struct PackageRowView {
     pub package: ScannedPackage,
     pub classification: ClassificationResult,
+    pub search_haystack: String,
+}
+
+impl PackageRowView {
+    pub fn new(package: ScannedPackage, classification: ClassificationResult) -> Self {
+        let search_haystack = format!(
+            "{} {} {}",
+            package.package_id.as_str(),
+            classification.summary_en,
+            classification.summary_vi
+        )
+        .to_ascii_lowercase();
+        Self {
+            package,
+            classification,
+            search_haystack,
+        }
+    }
 }
 
 /// Summary of an operation and its journal items for History view.
@@ -81,11 +103,42 @@ pub enum UiCommand {
     CaptureSnapshot {
         label: String,
     },
+    DiffSnapshot {
+        snapshot_id: String,
+    },
+    ExportRecoveryScripts {
+        dest_dir: PathBuf,
+    },
     ReconcileJournal,
     BuildUndoForOperation {
         op_id: String,
     },
     RefreshHistory,
+    InstallApks {
+        paths: Vec<PathBuf>,
+        options: ApkInstallOptions,
+    },
+    ExportPackageApk {
+        package_id: PackageId,
+        dest_dir: PathBuf,
+        format: ApkExportFormat,
+    },
+    LaunchPackage {
+        package_id: PackageId,
+    },
+    ForceStopPackage {
+        package_id: PackageId,
+    },
+    ExportDebloatProfile {
+        name: String,
+        description: String,
+        dest_path: PathBuf,
+        selected_only: Option<BTreeSet<PackageId>>,
+        default_action: PackageAction,
+    },
+    LoadDebloatProfile {
+        path: PathBuf,
+    },
     LoadExternalUadFeed {
         path: PathBuf,
         license_acknowledged: bool,
@@ -146,6 +199,21 @@ pub enum UiEvent {
         report: BatchExecutionReport,
     },
     SnapshotCaptured(PackageStateSnapshot),
+    SnapshotDiffReady {
+        view_gen: u64,
+        diff: SnapshotDiff,
+    },
+    RecoveryScriptsWritten(WrittenRecoveryScripts),
+    ApkInstallStarted {
+        source_label: String,
+        split_count: usize,
+    },
+    ApkInstallFinished(ApkInstallReport),
+    ApkExportFinished(ApkExportReport),
+    ProfileEvaluated {
+        view_gen: u64,
+        evaluation: ProfileEvaluation,
+    },
     JournalReconciled(ReconciliationReport),
     UndoProposalReady(UndoPlanProposal),
     HistoryLoaded {
@@ -278,6 +346,7 @@ struct BackendActor {
     selected_device: Option<DeviceFingerprint>,
     selected_user_id: Option<u32>,
     last_dynamic: Option<DynamicProtectionSnapshot>,
+    last_packages: Vec<ScannedPackage>,
     /// Sealed execution plans live strictly inside the backend (GUI cannot forge/mutate them).
     pending_plans: HashMap<String, ValidatedExecutionPlan>,
     view_cancel: CancellationToken,
@@ -310,6 +379,7 @@ impl BackendActor {
             selected_device: None,
             selected_user_id: None,
             last_dynamic: None,
+            last_packages: Vec::new(),
             pending_plans: HashMap::new(),
             view_cancel: CancellationToken::new(),
             batch_cancel: None,
@@ -382,9 +452,43 @@ impl BackendActor {
                 }
             }
             UiCommand::CaptureSnapshot { label } => self.cmd_capture_snapshot(label).await,
+            UiCommand::DiffSnapshot { snapshot_id } => self.cmd_diff_snapshot(&snapshot_id),
+            UiCommand::ExportRecoveryScripts { dest_dir } => {
+                self.cmd_export_recovery_scripts(&dest_dir);
+            }
             UiCommand::ReconcileJournal => self.cmd_reconcile_journal().await,
             UiCommand::BuildUndoForOperation { op_id } => self.cmd_build_undo(&op_id),
             UiCommand::RefreshHistory => self.cmd_refresh_history(),
+            UiCommand::InstallApks { paths, options } => {
+                self.cmd_install_apks(&paths, options).await;
+            }
+            UiCommand::ExportPackageApk {
+                package_id,
+                dest_dir,
+                format,
+            } => {
+                self.cmd_export_apk(&package_id, &dest_dir, format).await;
+            }
+            UiCommand::LaunchPackage { package_id } => self.cmd_launch_package(&package_id).await,
+            UiCommand::ForceStopPackage { package_id } => {
+                self.cmd_force_stop_package(&package_id).await;
+            }
+            UiCommand::ExportDebloatProfile {
+                name,
+                description,
+                dest_path,
+                selected_only,
+                default_action,
+            } => {
+                self.cmd_export_profile(
+                    &name,
+                    &description,
+                    &dest_path,
+                    selected_only.as_ref(),
+                    default_action,
+                );
+            }
+            UiCommand::LoadDebloatProfile { path } => self.cmd_load_profile(&path),
             UiCommand::LoadExternalUadFeed {
                 path,
                 license_acknowledged,
@@ -596,6 +700,7 @@ impl BackendActor {
             return;
         }
 
+        self.last_packages.clone_from(&scan.packages);
         let rows: Vec<PackageRowView> = scan
             .packages
             .into_iter()
@@ -603,10 +708,7 @@ impl BackendActor {
                 let classification =
                     self.classify
                         .classify(&package.package_id, &dev, Some(&dynamic));
-                PackageRowView {
-                    package,
-                    classification,
-                }
+                PackageRowView::new(package, classification)
             })
             .collect();
 
@@ -964,6 +1066,204 @@ impl BackendActor {
             }
             Err(e) => self.emit(UiEvent::ErrorNotice(format!(
                 "Wireless pairing failed: {e}"
+            ))),
+        }
+    }
+
+    async fn cmd_install_apks(&mut self, paths: &[PathBuf], options: ApkInstallOptions) {
+        let (Some(dev), Some(uid)) = (self.selected_device.clone(), self.selected_user_id) else {
+            self.emit(UiEvent::ErrorNotice(
+                "Select an Android device and user before installing APKs.".into(),
+            ));
+            return;
+        };
+
+        let bundle = match ApkInstaller::prepare_and_validate(paths) {
+            Ok(b) => b,
+            Err(e) => {
+                self.emit(UiEvent::ErrorNotice(format!("APK validation failed: {e}")));
+                return;
+            }
+        };
+
+        self.emit(UiEvent::ApkInstallStarted {
+            source_label: bundle.source_label.clone(),
+            split_count: bundle.splits.len(),
+        });
+
+        let cancel = CancellationToken::new();
+        self.batch_cancel = Some(cancel.clone());
+        let res = ApkInstaller::install(
+            self.transport.as_ref(),
+            &mut self.store,
+            &self.locks,
+            &dev,
+            uid,
+            &bundle,
+            options,
+            cancel,
+        )
+        .await;
+        self.batch_cancel = None;
+
+        match res {
+            Ok(report) => {
+                let succeeded = report.outcome == ApkInstallOutcome::Succeeded;
+                self.emit(UiEvent::ApkInstallFinished(report));
+                self.cmd_refresh_history();
+                if succeeded {
+                    let view_gen = self.bump_view_generation();
+                    self.load_packages_for_current_view(view_gen, uid, false)
+                        .await;
+                }
+            }
+            Err(e) => {
+                self.emit(UiEvent::ErrorNotice(format!("APK install failed: {e}")));
+            }
+        }
+    }
+
+    async fn cmd_export_apk(
+        &mut self,
+        package_id: &PackageId,
+        dest_dir: &Path,
+        format: ApkExportFormat,
+    ) {
+        let (Some(dev), Some(uid)) = (self.selected_device.clone(), self.selected_user_id) else {
+            self.emit(UiEvent::ErrorNotice("No active device selected.".into()));
+            return;
+        };
+        match ApkExporter::export_package(
+            self.transport.as_ref(),
+            &dev,
+            uid,
+            package_id,
+            dest_dir,
+            format,
+            self.view_cancel.clone(),
+        )
+        .await
+        {
+            Ok(report) => self.emit(UiEvent::ApkExportFinished(report)),
+            Err(e) => self.emit(UiEvent::ErrorNotice(format!("APK export failed: {e}"))),
+        }
+    }
+
+    async fn cmd_launch_package(&mut self, package_id: &PackageId) {
+        let (Some(dev), Some(uid)) = (self.selected_device.clone(), self.selected_user_id) else {
+            return;
+        };
+        match launch_package(
+            self.transport.as_ref(),
+            &dev,
+            uid,
+            package_id,
+            self.view_cancel.clone(),
+        )
+        .await
+        {
+            Ok(msg) => self.emit(UiEvent::StatusNotice(msg)),
+            Err(e) => self.emit(UiEvent::ErrorNotice(format!("Launch failed: {e}"))),
+        }
+    }
+
+    async fn cmd_force_stop_package(&mut self, package_id: &PackageId) {
+        let (Some(dev), Some(uid)) = (self.selected_device.clone(), self.selected_user_id) else {
+            return;
+        };
+        match force_stop_package(
+            self.transport.as_ref(),
+            &dev,
+            uid,
+            package_id,
+            self.view_cancel.clone(),
+        )
+        .await
+        {
+            Ok(()) => self.emit(UiEvent::StatusNotice(format!(
+                "Force-stopped {} (user {uid}).",
+                package_id.as_str()
+            ))),
+            Err(e) => self.emit(UiEvent::ErrorNotice(format!("Force-stop failed: {e}"))),
+        }
+    }
+
+    fn cmd_export_profile(
+        &self,
+        name: &str,
+        description: &str,
+        dest_path: &Path,
+        selected_only: Option<&BTreeSet<PackageId>>,
+        default_action: PackageAction,
+    ) {
+        let Some(dev) = self.selected_device.as_ref() else {
+            self.emit(UiEvent::ErrorNotice("Select a device first.".into()));
+            return;
+        };
+        match ProfileEngine::export_from_device_packages(
+            name,
+            description,
+            dev,
+            &self.last_packages,
+            selected_only,
+            default_action,
+        )
+        .and_then(|profile| {
+            let count = profile.entries.len();
+            ProfileEngine::save_to_file(dest_path, &profile)?;
+            Ok(count)
+        }) {
+            Ok(count) => self.emit(UiEvent::StatusNotice(format!(
+                "Saved Debloat Profile '{}' ({count} entries) to {}.",
+                name,
+                dest_path.display()
+            ))),
+            Err(e) => self.emit(UiEvent::ErrorNotice(format!("Profile export failed: {e}"))),
+        }
+    }
+
+    fn cmd_load_profile(&self, path: &Path) {
+        let Some(dev) = self.selected_device.as_ref() else {
+            self.emit(UiEvent::ErrorNotice("Select a device first.".into()));
+            return;
+        };
+        let view_gen = self.active_view_gen.load(Ordering::SeqCst);
+        match ProfileEngine::load_from_file(path)
+            .and_then(|p| ProfileEngine::evaluate_for_device(&p, dev, &self.last_packages))
+        {
+            Ok(evaluation) => self.emit(UiEvent::ProfileEvaluated {
+                view_gen,
+                evaluation,
+            }),
+            Err(e) => self.emit(UiEvent::ErrorNotice(format!("Profile load failed: {e}"))),
+        }
+    }
+
+    fn cmd_diff_snapshot(&self, snapshot_id: &str) {
+        let view_gen = self.active_view_gen.load(Ordering::SeqCst);
+        match self.store.load_snapshot(snapshot_id) {
+            Ok(Some(snap)) => {
+                let diff = SnapshotEngine::diff_snapshot(&snap, &self.last_packages);
+                self.emit(UiEvent::SnapshotDiffReady { view_gen, diff });
+            }
+            Ok(None) => self.emit(UiEvent::ErrorNotice(format!(
+                "Snapshot '{snapshot_id}' not found."
+            ))),
+            Err(e) => self.emit(UiEvent::ErrorNotice(format!("Snapshot load failed: {e}"))),
+        }
+    }
+
+    fn cmd_export_recovery_scripts(&self, dest_dir: &Path) {
+        let (Some(dev), Some(uid)) = (self.selected_device.as_ref(), self.selected_user_id) else {
+            self.emit(UiEvent::ErrorNotice(
+                "Select a device and user first.".into(),
+            ));
+            return;
+        };
+        match RecoveryEngine::write_recovery_scripts(dest_dir, dev, uid, &self.last_packages) {
+            Ok(written) => self.emit(UiEvent::RecoveryScriptsWritten(written)),
+            Err(e) => self.emit(UiEvent::ErrorNotice(format!(
+                "Recovery script export failed: {e}"
             ))),
         }
     }

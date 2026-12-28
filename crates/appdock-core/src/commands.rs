@@ -321,6 +321,108 @@ pub fn parse_single_package_state(package_id: &PackageId, raw: &str) -> SinglePa
     }
 }
 
+/// Launches a validated package on `(device, user_id)` after verifying live `physical_serial`.
+/// Does not mutate package installation state.
+pub async fn launch_package<T: AdbTransport + ?Sized>(
+    transport: &T,
+    device: &appdock_android::DeviceFingerprint,
+    user_id: u32,
+    package_id: &PackageId,
+    cancel: CancellationToken,
+) -> CoreResult<String> {
+    let live_serial = verify_device_physical_serial(
+        transport,
+        &device.transport_serial,
+        Duration::from_secs(8),
+        cancel.clone(),
+    )
+    .await?;
+    if live_serial != device.physical_serial {
+        return Err(crate::error::CoreError::DeviceIdentityMismatch {
+            transport: device.transport_serial.clone(),
+            expected: device.physical_serial.clone(),
+            actual: live_serial,
+        });
+    }
+
+    let pkg = package_id.as_str();
+    let cmd = if device.sdk_int == 0 || device.sdk_int >= 24 {
+        format!(
+            "cmd package resolve-activity --brief --user {user_id} -a android.intent.action.MAIN -c android.intent.category.LAUNCHER {pkg} | tail -n 1 | xargs -r am start --user {user_id} -n"
+        )
+    } else {
+        format!("monkey -p {pkg} -c android.intent.category.LAUNCHER 1")
+    };
+    let out = transport
+        .shell(
+            &device.transport_serial,
+            &cmd,
+            Some(Duration::from_secs(12)),
+            cancel,
+        )
+        .await?;
+    let msg = format!("{}{}", out.stdout.trim(), out.stderr.trim());
+    if !out.is_success() || msg.contains("Error:") || msg.contains("Exception") {
+        return Err(crate::error::CoreError::InvalidState(format!(
+            "Failed to launch '{pkg}': {msg}"
+        )));
+    }
+    Ok(if msg.is_empty() {
+        format!("Launched {pkg} (user {user_id})")
+    } else {
+        msg
+    })
+}
+
+/// Force-stops a validated package on `(device, user_id)` after verifying live `physical_serial`.
+/// Does not modify enabled/installed state or clear application data.
+pub async fn force_stop_package<T: AdbTransport + ?Sized>(
+    transport: &T,
+    device: &appdock_android::DeviceFingerprint,
+    user_id: u32,
+    package_id: &PackageId,
+    cancel: CancellationToken,
+) -> CoreResult<()> {
+    let live_serial = verify_device_physical_serial(
+        transport,
+        &device.transport_serial,
+        Duration::from_secs(8),
+        cancel.clone(),
+    )
+    .await?;
+    if live_serial != device.physical_serial {
+        return Err(crate::error::CoreError::DeviceIdentityMismatch {
+            transport: device.transport_serial.clone(),
+            expected: device.physical_serial.clone(),
+            actual: live_serial,
+        });
+    }
+
+    let pkg = package_id.as_str();
+    let user_flag = if device.sdk_int == 0 || device.sdk_int >= 21 {
+        format!(" --user {user_id}")
+    } else {
+        String::new()
+    };
+    let cmd = format!("am force-stop{user_flag} {pkg}");
+    let out = transport
+        .shell(
+            &device.transport_serial,
+            &cmd,
+            Some(Duration::from_secs(10)),
+            cancel,
+        )
+        .await?;
+    if !out.is_success() {
+        return Err(crate::error::CoreError::InvalidState(format!(
+            "Failed to force-stop '{pkg}': {} {}",
+            out.stdout.trim(),
+            out.stderr.trim()
+        )));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

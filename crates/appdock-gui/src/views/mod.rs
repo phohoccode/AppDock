@@ -4,6 +4,7 @@
 pub mod dry_run;
 pub mod history;
 pub mod packages;
+pub mod profiles;
 pub mod settings;
 
 use crate::backend::{GuiController, UiCommand};
@@ -12,9 +13,50 @@ use crate::state::{AppState, NavTab};
 use crate::theme::{Palette, apply_theme, configure_unicode_fonts};
 use appdock_safety::SafetyMode;
 use egui::{Color32, RichText};
+use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+#[derive(Debug, Clone)]
+pub struct LaunchOptions {
+    pub process_start: Instant,
+    pub gfx_init_start: Instant,
+    pub screenshot_out: Option<PathBuf>,
+    pub bench_perf_out: Option<PathBuf>,
+}
+
+#[derive(Debug, Serialize)]
+struct BenchPerfMetrics {
+    backend: &'static str,
+    adapter_info: String,
+    process_startup_ms: f64,
+    gfx_init_ms: f64,
+    first_frame_ms: f64,
+    first_packages_ms: f64,
+    package_count: usize,
+    frame_samples: usize,
+    frame_p50_us: u64,
+    frame_p95_us: u64,
+    frame_p99_us: u64,
+    search_filter_us: u64,
+}
+
+#[derive(Debug)]
+struct BenchTracker {
+    out_path: PathBuf,
+    process_start: Instant,
+    process_startup_ms: f64,
+    gfx_init_ms: f64,
+    adapter_info: String,
+    first_frame_ms: Option<f64>,
+    first_packages_ms: Option<f64>,
+    frame_times_us: Vec<u64>,
+    search_filter_us: Option<u64>,
+    idle_started_at: Option<Instant>,
+    written: bool,
+}
 
 #[derive(Debug)]
 pub struct AppDockApp {
@@ -24,13 +66,16 @@ pub struct AppDockApp {
     screenshot_requested: bool,
     screenshot_saved: Arc<AtomicBool>,
     frames_after_load: u32,
+    bench: Option<BenchTracker>,
 }
 
 impl AppDockApp {
-    pub fn new(
-        cc: &eframe::CreationContext<'_>,
-        screenshot_out: Option<PathBuf>,
-    ) -> Result<Self, String> {
+    pub fn new(cc: &eframe::CreationContext<'_>, opts: LaunchOptions) -> Result<Self, String> {
+        let now = Instant::now();
+        let process_startup_ms = now.duration_since(opts.process_start).as_secs_f64() * 1000.0;
+        let gfx_init_ms = now.duration_since(opts.gfx_init_start).as_secs_f64() * 1000.0;
+        let adapter_info = detect_graphics_adapter(cc);
+
         configure_unicode_fonts(&cc.egui_ctx);
         apply_theme(&cc.egui_ctx, crate::theme::ThemeMode::Dark);
 
@@ -42,13 +87,28 @@ impl AppDockApp {
         let controller = GuiController::spawn_default(repaint_cb)?;
         controller.send(UiCommand::RefreshDevices);
 
+        let bench = opts.bench_perf_out.map(|out_path| BenchTracker {
+            out_path,
+            process_start: opts.process_start,
+            process_startup_ms,
+            gfx_init_ms,
+            adapter_info,
+            first_frame_ms: None,
+            first_packages_ms: None,
+            frame_times_us: Vec::with_capacity(64),
+            search_filter_us: None,
+            idle_started_at: None,
+            written: false,
+        });
+
         Ok(Self {
             state: AppState::default(),
             controller,
-            screenshot_out,
+            screenshot_out: opts.screenshot_out,
             screenshot_requested: false,
             screenshot_saved: Arc::new(AtomicBool::new(false)),
             frames_after_load: 0,
+            bench,
         })
     }
 
@@ -94,6 +154,7 @@ impl AppDockApp {
 
 impl eframe::App for AppDockApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let frame_start = Instant::now();
         let ctx = ui.ctx().clone();
         for ev in self.controller.drain_events() {
             self.state.apply_event(ev);
@@ -316,8 +377,12 @@ impl eframe::App for AppDockApp {
                     (NavTab::Applications, lang.pick("Applications", "Ứng dụng")),
                     (NavTab::Debloat, lang.pick("Debloat", "Dọn Bloatware")),
                     (
+                        NavTab::Profiles,
+                        lang.pick("Debloat Profiles", "Cấu hình Debloat"),
+                    ),
+                    (
                         NavTab::History,
-                        lang.pick("History & Recovery", "Lịch sử & Phục hồi"),
+                        lang.pick("Recovery & History", "Phục hồi & Lịch sử"),
                     ),
                     (NavTab::Wireless, lang.pick("Wireless ADB", "ADB Không dây")),
                     (NavTab::Settings, lang.pick("Settings", "Cài đặt")),
@@ -460,6 +525,9 @@ impl eframe::App for AppDockApp {
                     NavTab::Applications | NavTab::Debloat => {
                         packages::render_packages_view(ui, &mut self.state, &self.controller);
                     }
+                    NavTab::Profiles => {
+                        profiles::render_profiles_view(ui, &mut self.state, &self.controller);
+                    }
                     NavTab::History => {
                         history::render_history_view(ui, &self.state, &self.controller);
                     }
@@ -481,5 +549,95 @@ impl eframe::App for AppDockApp {
 
         // Optional automated screenshot capture for verification
         self.handle_optional_screenshot(&ctx);
+
+        // Optional A/B performance telemetry harness (`--bench-perf <json>`)
+        self.handle_bench_perf(&ctx, frame_start.elapsed().as_micros() as u64);
     }
+}
+
+impl AppDockApp {
+    fn handle_bench_perf(&mut self, ctx: &egui::Context, frame_us: u64) {
+        let Some(ref mut b) = self.bench else {
+            return;
+        };
+        if b.first_frame_ms.is_none() {
+            b.first_frame_ms = Some(b.process_start.elapsed().as_secs_f64() * 1000.0);
+        }
+        if self.state.rows.is_empty() {
+            return;
+        }
+        if b.first_packages_ms.is_none() {
+            b.first_packages_ms = Some(b.process_start.elapsed().as_secs_f64() * 1000.0);
+        }
+
+        // Phase A: Collect 60 interactive frames (including search/filter responsiveness check).
+        if b.frame_times_us.len() < 60 {
+            if b.frame_times_us.len() == 10 && b.search_filter_us.is_none() {
+                let t = Instant::now();
+                self.state.search_query = "android".into();
+                self.state.filter_dirty = true;
+                self.state.ensure_filtered();
+                self.state.search_query.clear();
+                self.state.filter_dirty = true;
+                self.state.ensure_filtered();
+                b.search_filter_us = Some(t.elapsed().as_micros() as u64);
+            }
+            b.frame_times_us.push(frame_us);
+            ctx.request_repaint();
+            return;
+        }
+
+        // Phase B: Write metrics and sit truly IDLE for 2.5 seconds (ZERO continuous repaints)
+        // so external harness measures authentic event-driven idle CPU % and steady Working Set!
+        if !b.written {
+            b.written = true;
+            let mut sorted = b.frame_times_us.clone();
+            sorted.sort_unstable();
+            let pct = |p: usize| -> u64 {
+                if sorted.is_empty() {
+                    return 0;
+                }
+                let idx = ((sorted.len() - 1) * p) / 100;
+                sorted[idx]
+            };
+            let metrics = BenchPerfMetrics {
+                backend: active_graphics_backend_name(),
+                adapter_info: b.adapter_info.clone(),
+                process_startup_ms: b.process_startup_ms,
+                gfx_init_ms: b.gfx_init_ms,
+                first_frame_ms: b.first_frame_ms.unwrap_or(0.0),
+                first_packages_ms: b.first_packages_ms.unwrap_or(0.0),
+                package_count: self.state.rows.len(),
+                frame_samples: sorted.len(),
+                frame_p50_us: pct(50),
+                frame_p95_us: pct(95),
+                frame_p99_us: pct(99),
+                search_filter_us: b.search_filter_us.unwrap_or(0),
+            };
+            if let Ok(json) = serde_json::to_vec_pretty(&metrics) {
+                let _ = std::fs::write(&b.out_path, json);
+            }
+            b.idle_started_at = Some(Instant::now());
+            // Schedule a SINGLE wakeup after 2.5s to close cleanly without repainting during idle.
+            ctx.request_repaint_after(Duration::from_millis(2500));
+            return;
+        }
+
+        if let Some(t0) = b.idle_started_at
+            && t0.elapsed() >= Duration::from_millis(2450)
+        {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+    }
+}
+
+const fn active_graphics_backend_name() -> &'static str {
+    "glow"
+}
+
+fn detect_graphics_adapter(cc: &eframe::CreationContext<'_>) -> String {
+    if cc.gl.is_some() {
+        return "OpenGL (glow)".to_string();
+    }
+    "Default".to_string()
 }

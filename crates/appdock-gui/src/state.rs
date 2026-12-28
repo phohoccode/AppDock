@@ -10,7 +10,10 @@ use appdock_android::{
     PackageOrigin, PackageStateCounts,
 };
 use appdock_classify::ClassificationTier;
-use appdock_core::{BatchExecutionReport, DryRunReport, SinglePackageLiveState};
+use appdock_core::{
+    ApkExportReport, ApkInstallReport, BatchExecutionReport, DryRunReport, ProfileEvaluation,
+    SinglePackageLiveState, SnapshotDiff, UndoPlanProposal,
+};
 use appdock_safety::{DynamicProtectionSnapshot, SafetyMode, UserAcknowledgments};
 use appdock_store::PackageStateSnapshot;
 use std::collections::{BTreeSet, HashMap};
@@ -20,6 +23,7 @@ pub enum NavTab {
     #[default]
     Applications,
     Debloat,
+    Profiles,
     History,
     Wireless,
     Settings,
@@ -94,13 +98,22 @@ pub struct AppState {
     pub selected_packages: BTreeSet<PackageId>,
     pub focused_package: Option<PackageId>,
     pub details_cache: HashMap<PackageId, PackageDetails>,
+    pub inspecting_packages: BTreeSet<PackageId>,
     pub inspector_open: bool,
 
-    // Dry Run, Batch execution, History & Snapshots
+    // Dry Run, Batch execution, APK Install/Export, Profiles, History & Recovery Center
     pub dry_run_modal: DryRunModalState,
     pub batch_running: bool,
     pub batch_total_steps: usize,
     pub last_batch_report: Option<BatchExecutionReport>,
+    pub apk_install_running: bool,
+    pub last_install_report: Option<ApkInstallReport>,
+    pub last_export_report: Option<ApkExportReport>,
+    pub active_profile_eval: Option<ProfileEvaluation>,
+    pub profile_name_input: String,
+    pub profile_desc_input: String,
+    pub active_snapshot_diff: Option<SnapshotDiff>,
+    pub active_undo_proposal: Option<UndoPlanProposal>,
     pub history_operations: Vec<OperationHistoryEntry>,
     pub snapshots: Vec<PackageStateSnapshot>,
 
@@ -152,6 +165,7 @@ impl Default for AppState {
             selected_packages: BTreeSet::new(),
             focused_package: None,
             details_cache: HashMap::new(),
+            inspecting_packages: BTreeSet::new(),
             inspector_open: true,
             dry_run_modal: DryRunModalState {
                 capture_snapshot_first: true,
@@ -160,6 +174,14 @@ impl Default for AppState {
             batch_running: false,
             batch_total_steps: 0,
             last_batch_report: None,
+            apk_install_running: false,
+            last_install_report: None,
+            last_export_report: None,
+            active_profile_eval: None,
+            profile_name_input: "My Debloat Profile".into(),
+            profile_desc_input: String::new(),
+            active_snapshot_diff: None,
+            active_undo_proposal: None,
             history_operations: Vec::new(),
             snapshots: Vec::new(),
             baseline_rules: 0,
@@ -212,7 +234,11 @@ impl AppState {
                 self.selected_packages.clear();
                 self.focused_package = None;
                 self.details_cache.clear();
+                self.inspecting_packages.clear();
                 self.dry_run_modal.report = None;
+                self.active_profile_eval = None;
+                self.active_snapshot_diff = None;
+                self.active_undo_proposal = None;
                 self.loading_packages = preferred_user_id.is_some();
                 self.filter_dirty = true;
             }
@@ -252,6 +278,7 @@ impl AppState {
                 if view_gen != self.active_view_gen {
                     return;
                 }
+                self.inspecting_packages.remove(&details.package_id);
                 self.details_cache
                     .insert(details.package_id.clone(), details);
             }
@@ -315,6 +342,66 @@ impl AppState {
                     snap.packages.len()
                 ));
             }
+            UiEvent::SnapshotDiffReady { view_gen, diff } => {
+                if view_gen != self.active_view_gen {
+                    return;
+                }
+                self.status_banner = Some(format!(
+                    "Snapshot diff ready: {} state change(s), {} unrestorable user app(s).",
+                    diff.state_changes.len(),
+                    diff.unrestorable_user_apps.len()
+                ));
+                self.active_snapshot_diff = Some(diff);
+            }
+            UiEvent::RecoveryScriptsWritten(w) => {
+                self.status_banner = Some(format!(
+                    "Exported emergency recovery scripts ({} restore command(s)) to {} and {}.",
+                    w.restorable_package_count,
+                    w.bat_path.display(),
+                    w.sh_path.display()
+                ));
+            }
+            UiEvent::ApkInstallStarted {
+                source_label,
+                split_count,
+            } => {
+                self.apk_install_running = true;
+                self.status_banner = Some(format!(
+                    "Installing '{source_label}' ({split_count} APK file(s))..."
+                ));
+            }
+            UiEvent::ApkInstallFinished(rep) => {
+                self.apk_install_running = false;
+                self.status_banner = Some(format!(
+                    "APK install ({}) {:?}: {}",
+                    rep.source_label, rep.outcome, rep.detail
+                ));
+                self.last_install_report = Some(rep);
+            }
+            UiEvent::ApkExportFinished(rep) => {
+                self.status_banner = Some(format!(
+                    "Exported {} ({} file(s), excludes app data) -> {}",
+                    rep.package_id,
+                    rep.files.len(),
+                    rep.output_path.display()
+                ));
+                self.last_export_report = Some(rep);
+            }
+            UiEvent::ProfileEvaluated {
+                view_gen,
+                evaluation,
+            } => {
+                if view_gen != self.active_view_gen {
+                    return;
+                }
+                self.status_banner = Some(format!(
+                    "Profile '{}' evaluated: {} actionable, {} warning(s). Run Dry Run to verify safety.",
+                    evaluation.profile_name,
+                    evaluation.plan_requests.len(),
+                    evaluation.portability_warnings.len()
+                ));
+                self.active_profile_eval = Some(evaluation);
+            }
             UiEvent::JournalReconciled(rep) => {
                 self.unresolved_journal_count = 0;
                 self.status_banner = Some(format!(
@@ -328,6 +415,7 @@ impl AppState {
                     prop.reversible_requests.len(),
                     prop.non_reversible_notes.len()
                 ));
+                self.active_undo_proposal = Some(prop);
             }
             UiEvent::HistoryLoaded {
                 operations,
@@ -354,6 +442,7 @@ impl AppState {
             UiEvent::ErrorNotice(msg) => {
                 self.loading_packages = false;
                 self.batch_running = false;
+                self.apk_install_running = false;
                 self.error_banner = Some(msg);
             }
         }
@@ -396,25 +485,8 @@ impl AppState {
                 if !self.tier_filters[tier_idx] {
                     return false;
                 }
-                if !q.is_empty() {
-                    let id_match = r
-                        .package
-                        .package_id
-                        .as_str()
-                        .to_ascii_lowercase()
-                        .contains(&q);
-                    let sum_match = r
-                        .classification
-                        .summary_en
-                        .to_ascii_lowercase()
-                        .contains(&q)
-                        || r.classification
-                            .summary_vi
-                            .to_ascii_lowercase()
-                            .contains(&q);
-                    if !id_match && !sum_match {
-                        return false;
-                    }
+                if !q.is_empty() && !r.search_haystack.contains(&q) {
+                    return false;
                 }
                 true
             })

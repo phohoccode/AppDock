@@ -7,11 +7,15 @@
 use crate::commands::{verify_device_physical_serial, verify_single_package_state};
 use crate::error::{CoreError, CoreResult};
 use appdock_adb::AdbTransport;
-use appdock_android::{DeviceFingerprint, PackageId};
+use appdock_android::{
+    DeviceFingerprint, PackageId, PackageInstallState, PackageOrigin, ScannedPackage,
+};
 use appdock_safety::{PackageAction, PlanItemRequest};
-use appdock_store::{AppDockStore, JournalItemStatus, JournalOperationStatus};
+use appdock_store::{AppDockStore, JournalItemStatus, JournalOperationStatus, atomic_write_file};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
@@ -55,10 +59,149 @@ pub struct UndoPlanProposal {
     pub non_reversible_notes: Vec<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EmergencyRecoveryScripts {
+    pub windows_bat: String,
+    pub unix_sh: String,
+    pub restorable_package_count: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WrittenRecoveryScripts {
+    pub bat_path: PathBuf,
+    pub sh_path: PathBuf,
+    pub restorable_package_count: usize,
+}
+
 #[derive(Debug, Default, Clone, Copy)]
 pub struct RecoveryEngine;
 
 impl RecoveryEngine {
+    /// Generates offline Emergency Recovery Scripts (`.bat` for Windows, `.sh` for Linux/macOS)
+    /// for all Disabled and Uninstalled-for-User system packages on `(device, user_id)`.
+    pub fn generate_recovery_scripts(
+        device: &DeviceFingerprint,
+        user_id: u32,
+        packages: &[ScannedPackage],
+    ) -> EmergencyRecoveryScripts {
+        let safe_serial: String = device
+            .transport_serial
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | ':' | '-' | '_'))
+            .collect();
+        let user_flag = if device.sdk_int == 0 || device.sdk_int >= 21 {
+            format!(" --user {user_id}")
+        } else {
+            String::new()
+        };
+
+        let mut bat = String::new();
+        let mut sh = String::new();
+
+        let _ = writeln!(bat, "@echo off");
+        let _ = writeln!(bat, "REM AppDock Emergency Recovery Script (Windows)");
+        let _ = writeln!(
+            bat,
+            "REM Device: {} | Physical Serial: {} | User: {user_id}",
+            device.display_name, device.physical_serial
+        );
+        let _ = writeln!(
+            bat,
+            "REM NOTE: Re-enables disabled apps and restores uninstalled SYSTEM packages only."
+        );
+        let _ = writeln!(
+            bat,
+            "REM User-installed apps and /data/data application data cannot be restored via ADB."
+        );
+        let _ = writeln!(bat, "echo Restoring packages for user {user_id}...");
+
+        let _ = writeln!(sh, "#!/usr/bin/env sh");
+        let _ = writeln!(sh, "# AppDock Emergency Recovery Script (Linux/macOS)");
+        let _ = writeln!(
+            sh,
+            "# Device: {} | Physical Serial: {} | User: {user_id}",
+            device.display_name, device.physical_serial
+        );
+        let _ = writeln!(
+            sh,
+            "# NOTE: Re-enables disabled apps and restores uninstalled SYSTEM packages only."
+        );
+        let _ = writeln!(
+            sh,
+            "# User-installed apps and /data/data application data cannot be restored via ADB."
+        );
+        let _ = writeln!(sh, "set -u");
+        let _ = writeln!(sh, "echo \"Restoring packages for user {user_id}...\"");
+
+        let mut count = 0usize;
+        for pkg in packages {
+            let pid = pkg.package_id.as_str();
+            if PackageId::parse(pid).is_err() {
+                continue;
+            }
+            let cmd = match pkg.state {
+                PackageInstallState::Disabled => {
+                    if device.sdk_int > 0 && device.sdk_int < 23 {
+                        Some(format!("pm unhide{user_flag} {pid}"))
+                    } else {
+                        Some(format!("pm enable{user_flag} {pid}"))
+                    }
+                }
+                PackageInstallState::UninstalledForUser if pkg.origin != PackageOrigin::User => {
+                    if device.sdk_int > 0 && device.sdk_int < 28 {
+                        Some(format!("pm install-existing{user_flag} {pid}"))
+                    } else {
+                        Some(format!("cmd package install-existing{user_flag} {pid}"))
+                    }
+                }
+                _ => None,
+            };
+
+            if let Some(shell_cmd) = cmd {
+                let _ = writeln!(bat, "adb -s {safe_serial} shell {shell_cmd}");
+                let _ = writeln!(sh, "adb -s '{safe_serial}' shell {shell_cmd}");
+                count += 1;
+            }
+        }
+
+        let _ = writeln!(bat, "echo Done ({count} package restore commands).");
+        let _ = writeln!(bat, "pause");
+        let _ = writeln!(sh, "echo \"Done ({count} package restore commands).\"");
+
+        EmergencyRecoveryScripts {
+            windows_bat: bat,
+            unix_sh: sh,
+            restorable_package_count: count,
+        }
+    }
+
+    /// Writes both `.bat` and `.sh` emergency recovery scripts atomically to `dest_dir`.
+    pub fn write_recovery_scripts(
+        dest_dir: &Path,
+        device: &DeviceFingerprint,
+        user_id: u32,
+        packages: &[ScannedPackage],
+    ) -> CoreResult<WrittenRecoveryScripts> {
+        let scripts = Self::generate_recovery_scripts(device, user_id, packages);
+        std::fs::create_dir_all(dest_dir)?;
+        let safe_serial: String = device
+            .physical_serial
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
+            .take(32)
+            .collect();
+        let stem = format!("appdock_recovery_{safe_serial}_u{user_id}");
+        let bat_path = dest_dir.join(format!("{stem}.bat"));
+        let sh_path = dest_dir.join(format!("{stem}.sh"));
+        atomic_write_file(&bat_path, scripts.windows_bat.as_bytes())?;
+        atomic_write_file(&sh_path, scripts.unix_sh.as_bytes())?;
+        Ok(WrittenRecoveryScripts {
+            bat_path,
+            sh_path,
+            restorable_package_count: scripts.restorable_package_count,
+        })
+    }
+
     /// Reconciles every unresolved journal item (`Executing`, `Uncertain`, `Interrupted`)
     /// for `device.physical_serial` against live package states on the device.
     pub async fn reconcile_device_journal<T: AdbTransport + ?Sized>(

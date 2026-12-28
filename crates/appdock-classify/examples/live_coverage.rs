@@ -79,22 +79,49 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut by_tier: BTreeMap<&'static str, usize> = BTreeMap::new();
     let mut by_source: BTreeMap<&'static str, usize> = BTreeMap::new();
     let mut safety_locked_count = 0usize;
+    let mut catalog_matched_count = 0usize;
+    let mut oem_rule_matched_count = 0usize;
+    let mut oem_pkg_total = 0usize;
+    let mut oem_pkg_classified = 0usize;
     let mut samples: BTreeMap<&'static str, Vec<String>> = BTreeMap::new();
 
     for pkg in &scan.packages {
+        let pid_str = pkg.package_id.as_str();
+        let is_oem_pkg = pid_str.starts_with("com.oppo.")
+            || pid_str.starts_with("com.oplus.")
+            || pid_str.starts_with("com.coloros.")
+            || pid_str.starts_with("com.heytap.")
+            || pid_str.starts_with("com.nearme.")
+            || pid_str.starts_with("com.oneplus.")
+            || pid_str == "oplus";
+        if is_oem_pkg {
+            oem_pkg_total += 1;
+        }
+
         let res = engine.classify(&pkg.package_id, fp, Some(&dyn_snap));
         *by_tier.entry(res.tier.as_en()).or_insert(0) += 1;
+        if is_oem_pkg && res.tier != ClassificationTier::Unknown {
+            oem_pkg_classified += 1;
+        }
+
         let src_key = match res.source {
             ClassificationSource::DynamicProtection => "DynamicProtection",
             ClassificationSource::HardBlocklist => "HardBlocklist",
             ClassificationSource::AppDockCatalog {
                 matched_oem_sdk_rule: true,
                 ..
-            } => "AppDockCatalog(OEM/SDK)",
+            } => {
+                catalog_matched_count += 1;
+                oem_rule_matched_count += 1;
+                "AppDockCatalog(OEM/SDK)"
+            }
             ClassificationSource::AppDockCatalog {
                 matched_oem_sdk_rule: false,
                 ..
-            } => "AppDockCatalog(Default)",
+            } => {
+                catalog_matched_count += 1;
+                "AppDockCatalog(Default)"
+            }
             ClassificationSource::ExternalUadNgFeed { .. } => "ExternalUadNgFeed",
             ClassificationSource::Uncataloged => "Uncataloged",
         };
@@ -103,17 +130,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             safety_locked_count += 1;
         }
         let list = samples.entry(res.tier.as_en()).or_default();
-        if list.len() < 4 {
-            list.push(pkg.package_id.as_str().to_string());
+        if list.len() < 5 {
+            list.push(format!("{} [{}]", pid_str, res.source.label_en()));
         }
     }
     let cls_us = t_cls.elapsed().as_micros();
 
     let total = scan.packages.len();
-    let classified = total
-        - *by_tier
-            .get(ClassificationTier::Unknown.as_en())
-            .unwrap_or(&0);
+    let unknown = *by_tier
+        .get(ClassificationTier::Unknown.as_en())
+        .unwrap_or(&0);
+    let classified = total - unknown;
     println!(
         "User {uid}: total={total}, scan={scan_ms}ms ({} RT), dyn_probe={dyn_ms}ms (all_verified={}), classify={cls_us}us ({:.2}ms)",
         scan.round_trips,
@@ -121,17 +148,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         cls_us as f64 / 1000.0
     );
     println!(
-        "Baseline catalog rules: {} (v{}) | Live classified: {classified}/{total} ({:.1}%) | Safety-locked: {safety_locked_count}",
+        "Baseline catalog rules: {} (v{}) | Overall Classified: {classified}/{total} ({:.1}%) | Safety-locked: {safety_locked_count}",
         engine.baseline_len(),
         engine.baseline_version(),
-        if total > 0 {
-            (classified as f64 / total as f64) * 100.0
-        } else {
-            0.0
-        }
+        (classified as f64 / total.max(1) as f64) * 100.0
+    );
+    println!(
+        "Catalog match rate: {catalog_matched_count}/{total} ({:.1}%) | OEM/SDK conditional rule matches: {oem_rule_matched_count}",
+        (catalog_matched_count as f64 / total.max(1) as f64) * 100.0
+    );
+    println!(
+        "OEM-specific package match rate (oppo/oplus/coloros/heytap/nearme): {oem_pkg_classified}/{oem_pkg_total} ({:.1}%)",
+        (oem_pkg_classified as f64 / oem_pkg_total.max(1) as f64) * 100.0
     );
     println!("By Tier: {by_tier:?}");
     println!("By Source: {by_source:?}");
-    println!("Samples: {samples:?}");
+    for (tier, items) in &samples {
+        println!("  Samples [{tier}]: {}", items.join(" ; "));
+    }
     Ok(())
 }

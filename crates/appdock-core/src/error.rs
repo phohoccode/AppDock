@@ -54,6 +54,24 @@ pub enum CoreError {
     #[error("Operation cancelled before completion")]
     Cancelled,
 
+    #[error("Invalid APK / Split APK input: {0}")]
+    InvalidApk(String),
+
+    #[error("Archive security check rejected input: {0}")]
+    ArchiveSecurity(String),
+
+    #[error("APK installation failed: {0}")]
+    InstallFailed(String),
+
+    #[error("APK export failed: {0}")]
+    ExportFailed(String),
+
+    #[error("Debloat profile error: {0}")]
+    ProfileError(String),
+
+    #[error("I/O error: {0}")]
+    Io(#[from] std::io::Error),
+
     #[error("Invalid core state: {0}")]
     InvalidState(String),
 }
