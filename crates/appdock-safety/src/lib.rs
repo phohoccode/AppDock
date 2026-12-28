@@ -1,0 +1,28 @@
+//! Mandatory Safety Engine for AppDock.
+//!
+//! Enforces compile-time and runtime safety invariants:
+//! - Immutable Hard Blocklist (cannot be bypassed by Expert Mode, GUI, or CLI)
+//! - Dynamic live-device protection probes (Launcher, IME, WebView provider, Device/Profile Owner)
+//! - Fail-closed behavior when mandatory protection probes cannot be verified
+//! - Strict target binding `(physical_serial, transport_serial, session_generation, user_id)`
+//! - Disable-before-uninstall policy for system packages
+//! - Explicit acknowledgment gates for Expert actions and irreversible User-app uninstall
+//! - Sealed [`ValidatedExecutionPlan`] that can ONLY be created by [`SafetyEngine::validate_plan`]
+
+pub mod blocklist;
+pub mod engine;
+pub mod error;
+pub mod plan;
+pub mod probes;
+
+pub use blocklist::hard_block_reason;
+pub use engine::{PlanItemRequest, PlanRequest, SafetyEngine};
+pub use error::{SafetyError, SafetyResult};
+pub use plan::{
+    BlockReason, BlockedItem, OperationTarget, PackageAction, Reversibility, SafetyMode,
+    SafetyWarning, UserAcknowledgments, ValidatedExecutionPlan, ValidatedStep,
+};
+pub use probes::{
+    DynamicProtectionSnapshot, ProbeHealth, parse_dynamic_protection_probe,
+    probe_dynamic_protections,
+};

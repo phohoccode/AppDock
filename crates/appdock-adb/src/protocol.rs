@@ -267,10 +267,18 @@ pub(crate) async fn read_shell_v2_stream(
         }
     }
 
+    let Some(exit_code) = exit_code else {
+        return Err(AdbError::Protocol {
+            context: format!("shell,v2 '{context}'"),
+            detail: "stream closed before receiving EXIT frame (transport disconnected)"
+                .to_string(),
+        });
+    };
+
     Ok(ShellOutput {
         stdout: String::from_utf8_lossy(&stdout).into_owned(),
         stderr: String::from_utf8_lossy(&stderr).into_owned(),
-        exit_code: exit_code.unwrap_or(-1),
+        exit_code,
         used_v2: true,
     })
 }

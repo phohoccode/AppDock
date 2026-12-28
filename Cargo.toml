@@ -4,9 +4,10 @@ members = [
     "crates/appdock-adb",
     "crates/appdock-android",
     "crates/appdock-store",
+    "crates/appdock-safety",
+    "crates/appdock-core",
 ]
 # Future phases will add:
-# - Phase 2: crates/appdock-safety, crates/appdock-core
 # - Phase 3: crates/appdock-classify, crates/appdock-gui
 # - Phase 5: crates/appdock-cli
 
@@ -21,6 +22,9 @@ repository = "https://github.com/phohoccode/AppDock"
 [workspace.dependencies]
 # Internal workspace crates
 appdock-adb = { path = "crates/appdock-adb" }
+appdock-android = { path = "crates/appdock-android" }
+appdock-store = { path = "crates/appdock-store" }
+appdock-safety = { path = "crates/appdock-safety" }
 
 # Async & concurrency
 async-trait = "0.1"
@@ -36,6 +40,7 @@ rusqlite = { version = "0.44", features = ["bundled"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 sha2 = "0.10"
+uuid = { version = "1.16", features = ["serde", "v4"] }
 
 # Diagnostics & errors
 thiserror = "2.0"

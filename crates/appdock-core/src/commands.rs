@@ -1,0 +1,384 @@
+//! SDK-aware ADB package command builders, OEM error classification, and targeted
+//! single-package live state verification (1 round-trip, never full-device rescan).
+
+use crate::error::CoreResult;
+use appdock_adb::AdbTransport;
+use appdock_android::{
+    PackageId, PackageInstallState, PackageListMembership, PackageOrigin, classify_package,
+};
+use appdock_safety::PackageAction;
+use std::time::Duration;
+use tokio_util::sync::CancellationToken;
+
+/// Observed live state of a single package for a specific Android user.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SinglePackageLiveState {
+    /// Package exists on the device for this user (or in system image as `UninstalledForUser`).
+    Present {
+        origin: PackageOrigin,
+        state: PackageInstallState,
+        base_apk_path: String,
+    },
+    /// Package does not exist at all on the device (e.g. a User app after uninstall).
+    Absent,
+}
+
+impl SinglePackageLiveState {
+    pub fn state_label(&self) -> &'static str {
+        match self {
+            Self::Absent => "Absent",
+            Self::Present { state, .. } => install_state_label(*state),
+        }
+    }
+}
+
+pub const fn install_state_label(state: PackageInstallState) -> &'static str {
+    match state {
+        PackageInstallState::Enabled => "Enabled",
+        PackageInstallState::Disabled => "Disabled",
+        PackageInstallState::UninstalledForUser => "UninstalledForUser",
+    }
+}
+
+pub const fn origin_label(origin: PackageOrigin) -> &'static str {
+    match origin {
+        PackageOrigin::User => "User",
+        PackageOrigin::System => "System",
+        PackageOrigin::UpdatedSystem => "UpdatedSystem",
+    }
+}
+
+/// Generates exact, shell-safe ADB shell commands for a validated `package_id` and `user_id`.
+///
+/// Always scopes commands with `--user <user_id>` on SDK >= 21 (never hardcodes user 0).
+/// Deliberately does NOT auto-append `pm clear` to `Disable` so user data is never wiped silently.
+pub fn build_action_commands(
+    action: PackageAction,
+    package_id: &PackageId,
+    user_id: u32,
+    sdk_int: u32,
+) -> Vec<String> {
+    let pkg = package_id.as_str();
+    let user_flag = if sdk_int == 0 || sdk_int >= 21 {
+        format!(" --user {user_id}")
+    } else {
+        String::new()
+    };
+
+    match action {
+        PackageAction::Disable => {
+            if sdk_int > 0 && sdk_int < 23 {
+                vec![format!("pm hide{user_flag} {pkg}")]
+            } else {
+                vec![
+                    format!("pm disable-user{user_flag} {pkg}"),
+                    format!("am force-stop{user_flag} {pkg}"),
+                ]
+            }
+        }
+        PackageAction::Enable => {
+            if sdk_int > 0 && sdk_int < 23 {
+                vec![format!("pm unhide{user_flag} {pkg}")]
+            } else {
+                vec![format!("pm enable{user_flag} {pkg}")]
+            }
+        }
+        PackageAction::UninstallForUser { keep_data } => {
+            if sdk_int > 0 && sdk_int < 23 {
+                vec![format!("pm hide{user_flag} {pkg}")]
+            } else if keep_data {
+                vec![format!("pm uninstall -k{user_flag} {pkg}")]
+            } else {
+                vec![format!("pm uninstall{user_flag} {pkg}")]
+            }
+        }
+        PackageAction::RestoreExisting => {
+            if sdk_int > 0 && sdk_int < 23 {
+                vec![format!("pm unhide{user_flag} {pkg}")]
+            } else if sdk_int == 23 {
+                vec![format!("pm install-existing{user_flag} {pkg}")]
+            } else {
+                vec![format!("cmd package install-existing{user_flag} {pkg}")]
+            }
+        }
+        PackageAction::UninstallSystemUpdate => {
+            // Uninstalling once on an UpdatedSystem app scoped to `--user <U>` removes the update.
+            vec![format!("pm uninstall{user_flag} {pkg}")]
+        }
+    }
+}
+
+/// Detects command failures even when Android's `pm` returns exit code `0` with `Failure [...]`
+/// on stdout, and maps well-known OEM error codes to clear explanations.
+pub fn classify_oem_command_error(stdout: &str, stderr: &str, exit_code: i32) -> Option<String> {
+    let combined = format!("{stdout}\n{stderr}");
+    let trimmed = combined.trim();
+
+    if combined.contains("DELETE_FAILED_USER_RESTRICTED") {
+        return Some(format!(
+            "OEM/Knox restriction blocked uninstall (DELETE_FAILED_USER_RESTRICTED). Try Disable instead. Raw: {trimmed}"
+        ));
+    }
+    if combined.contains("DELETE_FAILED_DEVICE_POLICY_MANAGER") {
+        return Some(format!(
+            "Package is managed by Device Policy / MDM (DELETE_FAILED_DEVICE_POLICY_MANAGER). Raw: {trimmed}"
+        ));
+    }
+    if combined.contains("NOT_INSTALLED_FOR_USER") || combined.contains("not installed for") {
+        return Some(format!(
+            "Package is not installed for the target Android user (NOT_INSTALLED_FOR_USER). Raw: {trimmed}"
+        ));
+    }
+    if combined.contains("Failure [-1000]") || combined.contains("DELETE_FAILED_INTERNAL_ERROR") {
+        return Some(format!(
+            "OEM restricted package modification (Failure [-1000] / DELETE_FAILED_INTERNAL_ERROR, common on ColorOS/OPlus). Raw: {trimmed}"
+        ));
+    }
+    if combined.contains("SecurityException") || combined.contains("Permission denied") {
+        return Some(format!(
+            "Insufficient shell permissions / SELinux or system policy denied action. Raw: {trimmed}"
+        ));
+    }
+    if combined.contains("Failure")
+        || combined.contains("Exception")
+        || combined.contains("Error:")
+        || exit_code != 0
+    {
+        return Some(format!(
+            "ADB package command failed (exit_code={exit_code}): {trimmed}"
+        ));
+    }
+
+    None
+}
+
+/// Verifies the live hardware serial (`ro.serialno` / `ro.boot.serialno`) on `transport_serial`
+/// in 1 lightweight round-trip to guard against device swap or misrouted transports.
+pub async fn verify_device_physical_serial<T: AdbTransport + ?Sized>(
+    transport: &T,
+    transport_serial: &str,
+    timeout: Duration,
+    cancel: CancellationToken,
+) -> CoreResult<String> {
+    let out = transport
+        .shell(
+            transport_serial,
+            "echo S1=$(getprop ro.serialno); echo S2=$(getprop ro.boot.serialno)",
+            Some(timeout),
+            cancel,
+        )
+        .await?;
+
+    let mut s1 = None;
+    let mut s2 = None;
+    for line in out.stdout.lines() {
+        let t = line.trim();
+        if let Some(v) = t.strip_prefix("S1=") {
+            let v = v.trim();
+            if !v.is_empty() && !v.eq_ignore_ascii_case("unknown") {
+                s1 = Some(v.to_string());
+            }
+        } else if let Some(v) = t.strip_prefix("S2=") {
+            let v = v.trim();
+            if !v.is_empty() && !v.eq_ignore_ascii_case("unknown") {
+                s2 = Some(v.to_string());
+            }
+        }
+    }
+
+    Ok(s1.or(s2).unwrap_or_else(|| transport_serial.to_string()))
+}
+
+/// Verifies the exact live state of a single `package_id` for `user_id` in 1 round-trip
+/// (never triggers a full-device rescan). Uses exact package-ID matching so prefix-similar
+/// package names cannot collide.
+pub async fn verify_single_package_state<T: AdbTransport + ?Sized>(
+    transport: &T,
+    transport_serial: &str,
+    package_id: &PackageId,
+    user_id: u32,
+    sdk_int: u32,
+    timeout: Duration,
+    cancel: CancellationToken,
+) -> CoreResult<SinglePackageLiveState> {
+    let pkg = package_id.as_str();
+    let user_flag = if sdk_int == 0 || sdk_int >= 21 {
+        format!(" --user {user_id}")
+    } else {
+        String::new()
+    };
+
+    let cmd = format!(
+        "echo ===ALL_U===; pm list packages -f -u{user_flag} {pkg}; \
+         echo ===USER3===; pm list packages -3 -u{user_flag} {pkg}; \
+         echo ===INST===; pm list packages{user_flag} {pkg}; \
+         echo ===DIS===; pm list packages -d{user_flag} {pkg}; \
+         echo ===SYS===; pm list packages -s -u{user_flag} {pkg}"
+    );
+
+    let out = transport
+        .shell(transport_serial, &cmd, Some(timeout), cancel)
+        .await?;
+    Ok(parse_single_package_state(package_id, &out.stdout))
+}
+
+pub fn parse_single_package_state(package_id: &PackageId, raw: &str) -> SinglePackageLiveState {
+    #[derive(Clone, Copy)]
+    enum Sec {
+        None,
+        AllU,
+        User3,
+        Inst,
+        Dis,
+        Sys,
+    }
+
+    let target = package_id.as_str();
+    let mut sec = Sec::None;
+    let mut base_apk: Option<String> = None;
+    let mut in_user3 = false;
+    let mut in_inst = false;
+    let mut in_dis = false;
+    let mut in_sys = false;
+
+    for line in raw.lines() {
+        let t = line.trim().trim_end_matches('\r');
+        match t {
+            "===ALL_U===" => {
+                sec = Sec::AllU;
+                continue;
+            }
+            "===USER3===" => {
+                sec = Sec::User3;
+                continue;
+            }
+            "===INST===" => {
+                sec = Sec::Inst;
+                continue;
+            }
+            "===DIS===" => {
+                sec = Sec::Dis;
+                continue;
+            }
+            "===SYS===" => {
+                sec = Sec::Sys;
+                continue;
+            }
+            _ => {}
+        }
+        let Some(body) = t.strip_prefix("package:") else {
+            continue;
+        };
+        match sec {
+            Sec::None => {}
+            Sec::AllU => {
+                if let Some((apk, name)) = body.rsplit_once('=')
+                    && name.trim() == target
+                {
+                    base_apk = Some(apk.trim().to_string());
+                }
+            }
+            Sec::User3 => {
+                if body.trim() == target {
+                    in_user3 = true;
+                }
+            }
+            Sec::Inst => {
+                if body.trim() == target {
+                    in_inst = true;
+                }
+            }
+            Sec::Dis => {
+                if body.trim() == target {
+                    in_dis = true;
+                }
+            }
+            Sec::Sys => {
+                if body.trim() == target {
+                    in_sys = true;
+                }
+            }
+        }
+    }
+
+    let Some(base_apk_path) = base_apk else {
+        return SinglePackageLiveState::Absent;
+    };
+
+    let (origin, state) = classify_package(
+        &base_apk_path,
+        PackageListMembership {
+            in_user3,
+            in_system: in_sys,
+            in_installed: in_inst,
+            in_disabled: in_dis,
+        },
+    );
+    SinglePackageLiveState::Present {
+        origin,
+        state,
+        base_apk_path,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn builds_sdk_and_user_scoped_commands_without_hardcoding_user_zero() {
+        let pkg = PackageId::parse("com.oem.bloat").ok();
+        if let Some(pkg) = pkg {
+            assert_eq!(
+                build_action_commands(PackageAction::Disable, &pkg, 10, 34),
+                vec![
+                    "pm disable-user --user 10 com.oem.bloat",
+                    "am force-stop --user 10 com.oem.bloat"
+                ]
+            );
+            assert_eq!(
+                build_action_commands(PackageAction::RestoreExisting, &pkg, 10, 34),
+                vec!["cmd package install-existing --user 10 com.oem.bloat"]
+            );
+            assert_eq!(
+                build_action_commands(
+                    PackageAction::UninstallForUser { keep_data: true },
+                    &pkg,
+                    999,
+                    33
+                ),
+                vec!["pm uninstall -k --user 999 com.oem.bloat"]
+            );
+        }
+    }
+
+    #[test]
+    fn single_package_parser_matches_exact_package_name_only() {
+        let target = PackageId::parse("com.foo.bar").ok();
+        if let Some(target) = target {
+            let raw = "\
+===ALL_U===
+package:/system/app/BarExt/base.apk=com.foo.bar.ext
+package:/system/app/Bar/base.apk=com.foo.bar
+===USER3===
+===INST===
+package:com.foo.bar.ext
+package:com.foo.bar
+===DIS===
+package:com.foo.bar.ext
+===SYS===
+package:com.foo.bar.ext
+package:com.foo.bar
+";
+            let st = parse_single_package_state(&target, raw);
+            assert_eq!(
+                st,
+                SinglePackageLiveState::Present {
+                    origin: PackageOrigin::System,
+                    state: PackageInstallState::Enabled,
+                    base_apk_path: "/system/app/Bar/base.apk".to_string(),
+                }
+            );
+        }
+    }
+}
