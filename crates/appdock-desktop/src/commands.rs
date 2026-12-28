@@ -1,0 +1,257 @@
+//! Typed Tauri v2 IPC command surface.
+//!
+//! Every command validates untrusted frontend inputs in Rust before touching `appdock-core`.
+//! Mutation commands NEVER accept raw ADB commands or forged plans — only opaque `plan_id`
+//! tokens resolved against sealed `ValidatedExecutionPlan` values stored in Rust.
+
+#![allow(clippy::needless_pass_by_value)]
+
+use crate::bridge::{BackendCmd, DesktopController};
+use crate::dto::{
+    CatalogStatusDto, DryRunReportDto, DryRunRequestInput, ExecutePlanInput, ExportApkInput,
+    ExportProfileInput, ProfileEvalDto, SnapshotDiffDto, UndoProposalDto,
+};
+use appdock_android::PackageId;
+use std::path::PathBuf;
+use tauri::State;
+
+#[tauri::command]
+pub fn refresh_devices(ctrl: State<'_, DesktopController>) -> Result<(), String> {
+    ctrl.send(BackendCmd::RefreshDevices)
+}
+
+#[tauri::command]
+pub fn select_device(
+    ctrl: State<'_, DesktopController>,
+    physical_serial: String,
+) -> Result<(), String> {
+    ctrl.send(BackendCmd::SelectDevice { physical_serial })
+}
+
+#[tauri::command]
+pub fn select_user(ctrl: State<'_, DesktopController>, user_id: u32) -> Result<(), String> {
+    ctrl.send(BackendCmd::SelectUser { user_id })
+}
+
+#[tauri::command]
+pub fn inspect_package(
+    ctrl: State<'_, DesktopController>,
+    package_id: String,
+) -> Result<(), String> {
+    let pid = PackageId::parse(&package_id).map_err(|e| format!("Invalid package ID: {e}"))?;
+    ctrl.send(BackendCmd::InspectPackage { package_id: pid })
+}
+
+#[tauri::command]
+pub fn request_package_icon(
+    ctrl: State<'_, DesktopController>,
+    package_id: String,
+    base_apk_path: String,
+    force: bool,
+) -> Result<(), String> {
+    let pid = PackageId::parse(&package_id).map_err(|e| format!("Invalid package ID: {e}"))?;
+    ctrl.send(BackendCmd::RequestPackageIcon {
+        package_id: pid,
+        base_apk_path,
+        force,
+    })
+}
+
+#[tauri::command]
+pub fn clear_icon_cache(ctrl: State<'_, DesktopController>) -> Result<(), String> {
+    ctrl.send(BackendCmd::ClearIconCache)
+}
+
+#[tauri::command]
+pub async fn build_dry_run(
+    ctrl: State<'_, DesktopController>,
+    input: DryRunRequestInput,
+) -> Result<DryRunReportDto, String> {
+    ctrl.build_dry_run(input).await
+}
+
+#[tauri::command]
+pub async fn execute_plan(
+    ctrl: State<'_, DesktopController>,
+    input: ExecutePlanInput,
+) -> Result<(), String> {
+    ctrl.execute_plan(input).await
+}
+
+#[tauri::command]
+pub fn cancel_active_batch(ctrl: State<'_, DesktopController>) -> bool {
+    ctrl.cancel_active_batch()
+}
+
+#[tauri::command]
+pub fn capture_snapshot(ctrl: State<'_, DesktopController>, label: String) -> Result<(), String> {
+    ctrl.send(BackendCmd::CaptureSnapshot { label })
+}
+
+#[tauri::command]
+pub async fn diff_snapshot(
+    ctrl: State<'_, DesktopController>,
+    snapshot_id: String,
+) -> Result<SnapshotDiffDto, String> {
+    ctrl.diff_snapshot(snapshot_id).await
+}
+
+#[tauri::command]
+pub fn export_recovery_scripts(
+    ctrl: State<'_, DesktopController>,
+    dest_dir: String,
+) -> Result<(), String> {
+    ctrl.send(BackendCmd::ExportRecoveryScripts {
+        dest_dir: PathBuf::from(dest_dir),
+    })
+}
+
+#[tauri::command]
+pub fn reconcile_journal(ctrl: State<'_, DesktopController>) -> Result<(), String> {
+    ctrl.send(BackendCmd::ReconcileJournal)
+}
+
+#[tauri::command]
+pub async fn build_undo(
+    ctrl: State<'_, DesktopController>,
+    op_id: String,
+) -> Result<UndoProposalDto, String> {
+    ctrl.build_undo(op_id).await
+}
+
+#[tauri::command]
+pub fn refresh_history(ctrl: State<'_, DesktopController>) -> Result<(), String> {
+    ctrl.send(BackendCmd::RefreshHistory)
+}
+
+#[tauri::command]
+pub fn install_apks(ctrl: State<'_, DesktopController>, paths: Vec<String>) -> Result<(), String> {
+    if paths.is_empty() {
+        return Err("No APK files selected.".into());
+    }
+    ctrl.send(BackendCmd::InstallApks {
+        paths: paths.into_iter().map(PathBuf::from).collect(),
+    })
+}
+
+#[tauri::command]
+pub fn export_package_apk(
+    ctrl: State<'_, DesktopController>,
+    input: ExportApkInput,
+) -> Result<(), String> {
+    let _ = PackageId::parse(&input.package_id).map_err(|e| format!("Invalid package ID: {e}"))?;
+    ctrl.send(BackendCmd::ExportApk { input })
+}
+
+#[tauri::command]
+pub fn launch_package(
+    ctrl: State<'_, DesktopController>,
+    package_id: String,
+) -> Result<(), String> {
+    let pid = PackageId::parse(&package_id).map_err(|e| format!("Invalid package ID: {e}"))?;
+    ctrl.send(BackendCmd::LaunchPackage { package_id: pid })
+}
+
+#[tauri::command]
+pub fn force_stop_package(
+    ctrl: State<'_, DesktopController>,
+    package_id: String,
+) -> Result<(), String> {
+    let pid = PackageId::parse(&package_id).map_err(|e| format!("Invalid package ID: {e}"))?;
+    ctrl.send(BackendCmd::ForceStopPackage { package_id: pid })
+}
+
+#[tauri::command]
+pub fn export_profile(
+    ctrl: State<'_, DesktopController>,
+    input: ExportProfileInput,
+) -> Result<(), String> {
+    ctrl.send(BackendCmd::ExportProfile { input })
+}
+
+#[tauri::command]
+pub async fn load_profile(
+    ctrl: State<'_, DesktopController>,
+    path: String,
+) -> Result<ProfileEvalDto, String> {
+    ctrl.load_profile(PathBuf::from(path)).await
+}
+
+#[tauri::command]
+pub async fn get_catalog_status(
+    ctrl: State<'_, DesktopController>,
+) -> Result<CatalogStatusDto, String> {
+    ctrl.get_catalog_status().await
+}
+
+#[tauri::command]
+pub fn download_uad_catalog(
+    ctrl: State<'_, DesktopController>,
+    consent_acknowledged: bool,
+) -> Result<(), String> {
+    if !consent_acknowledged {
+        return Err("Explicit GPL-3.0 consent is required before downloading UAD-NG.".into());
+    }
+    ctrl.send(BackendCmd::DownloadExternalUad {
+        consent_acknowledged,
+    })
+}
+
+#[tauri::command]
+pub fn import_uad_catalog(
+    ctrl: State<'_, DesktopController>,
+    path: String,
+    license_acknowledged: bool,
+) -> Result<(), String> {
+    if !license_acknowledged {
+        return Err("Explicit GPL-3.0 consent is required before importing UAD-NG.".into());
+    }
+    ctrl.send(BackendCmd::ImportExternalUad {
+        path: PathBuf::from(path),
+        license_acknowledged,
+    })
+}
+
+#[tauri::command]
+pub fn set_external_catalog_enabled(
+    ctrl: State<'_, DesktopController>,
+    enabled: bool,
+) -> Result<(), String> {
+    ctrl.send(BackendCmd::SetExternalCatalogEnabled { enabled })
+}
+
+#[tauri::command]
+pub fn rollback_external_catalog(ctrl: State<'_, DesktopController>) -> Result<(), String> {
+    ctrl.send(BackendCmd::RollbackExternalCatalog)
+}
+
+#[tauri::command]
+pub fn remove_external_catalog(ctrl: State<'_, DesktopController>) -> Result<(), String> {
+    ctrl.send(BackendCmd::RemoveExternalCatalog)
+}
+
+#[tauri::command]
+pub fn connect_wifi(ctrl: State<'_, DesktopController>, endpoint: String) -> Result<(), String> {
+    let ep = endpoint.trim().to_string();
+    if ep.is_empty() {
+        return Err("Enter an IP:Port endpoint (for example 192.168.1.42:5555).".into());
+    }
+    ctrl.send(BackendCmd::ConnectWifi { endpoint: ep })
+}
+
+#[tauri::command]
+pub fn pair_wireless(
+    ctrl: State<'_, DesktopController>,
+    endpoint: String,
+    code: String,
+) -> Result<(), String> {
+    let ep = endpoint.trim().to_string();
+    let c = code.trim().to_string();
+    if ep.is_empty() || c.is_empty() {
+        return Err("Enter both the pairing IP:Port and 6-digit pairing code.".into());
+    }
+    ctrl.send(BackendCmd::PairWireless {
+        endpoint: ep,
+        code: c,
+    })
+}

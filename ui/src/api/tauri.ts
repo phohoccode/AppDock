@@ -1,0 +1,122 @@
+import { invoke } from '@tauri-apps/api/core';
+import { listen, type UnlistenFn } from '@tauri-apps/api/event';
+import { open, save } from '@tauri-apps/plugin-dialog';
+import { getCurrentWindow } from '@tauri-apps/api/window';
+import type {
+  ActionItemInput,
+  CatalogStatusDto,
+  DryRunReportDto,
+  ProfileEvalDto,
+  SafetyMode,
+  SnapshotDiffDto,
+  UndoProposalDto,
+} from '../types/ipc';
+
+export function isTauriRuntime(): boolean {
+  return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+}
+
+export function iconUrlForKey(cacheKey: string): string {
+  return `http://appdock-icon.localhost/${cacheKey}`;
+}
+
+export const desktopApi = {
+  refreshDevices: () => invoke<void>('refresh_devices'),
+  selectDevice: (physicalSerial: string) => invoke<void>('select_device', { physicalSerial }),
+  selectUser: (userId: number) => invoke<void>('select_user', { userId }),
+  inspectPackage: (packageId: string) => invoke<void>('inspect_package', { packageId }),
+  requestPackageIcon: (packageId: string, baseApkPath: string, force: boolean) =>
+    invoke<void>('request_package_icon', { packageId, baseApkPath, force }),
+  clearIconCache: () => invoke<void>('clear_icon_cache'),
+
+  buildDryRun: (input: {
+    mode: SafetyMode;
+    downgradeSystemUninstall: boolean;
+    items: ActionItemInput[];
+  }) => invoke<DryRunReportDto>('build_dry_run', { input }),
+
+  executePlan: (input: {
+    planId: string;
+    expertModeAcknowledged: boolean;
+    systemUninstallAcknowledged: boolean;
+    userDataLossAcknowledged: boolean;
+    captureSnapshotFirst: boolean;
+  }) => invoke<void>('execute_plan', { input }),
+
+  cancelActiveBatch: () => invoke<boolean>('cancel_active_batch'),
+  captureSnapshot: (label: string) => invoke<void>('capture_snapshot', { label }),
+  diffSnapshot: (snapshotId: string) => invoke<SnapshotDiffDto>('diff_snapshot', { snapshotId }),
+  exportRecoveryScripts: (destDir: string) =>
+    invoke<void>('export_recovery_scripts', { destDir }),
+  reconcileJournal: () => invoke<void>('reconcile_journal'),
+  buildUndo: (opId: string) => invoke<UndoProposalDto>('build_undo', { opId }),
+  refreshHistory: () => invoke<void>('refresh_history'),
+
+  installApks: (paths: string[]) => invoke<void>('install_apks', { paths }),
+  exportPackageApk: (input: { packageId: string; destDir: string; splitFolder: boolean }) =>
+    invoke<void>('export_package_apk', { input }),
+  launchPackage: (packageId: string) => invoke<void>('launch_package', { packageId }),
+  forceStopPackage: (packageId: string) => invoke<void>('force_stop_package', { packageId }),
+
+  exportProfile: (input: {
+    name: string;
+    description: string;
+    destPath: string;
+    selectedOnly: string[] | null;
+  }) => invoke<void>('export_profile', { input }),
+  loadProfile: (path: string) => invoke<ProfileEvalDto>('load_profile', { path }),
+
+  getCatalogStatus: () => invoke<CatalogStatusDto>('get_catalog_status'),
+  downloadUadCatalog: (consentAcknowledged: boolean) =>
+    invoke<void>('download_uad_catalog', { consentAcknowledged }),
+  importUadCatalog: (path: string, licenseAcknowledged: boolean) =>
+    invoke<void>('import_uad_catalog', { path, licenseAcknowledged }),
+  setExternalCatalogEnabled: (enabled: boolean) =>
+    invoke<void>('set_external_catalog_enabled', { enabled }),
+  rollbackExternalCatalog: () => invoke<void>('rollback_external_catalog'),
+  removeExternalCatalog: () => invoke<void>('remove_external_catalog'),
+
+  connectWifi: (endpoint: string) => invoke<void>('connect_wifi', { endpoint }),
+  pairWireless: (endpoint: string, code: string) =>
+    invoke<void>('pair_wireless', { endpoint, code }),
+
+  // Native OS file/folder pickers (only dialog plugin is granted!)
+  pickApkFiles: async (): Promise<string[] | null> => {
+    const res = await open({
+      multiple: true,
+      filters: [{ name: 'Android Packages', extensions: ['apk', 'apks', 'xapk', 'apkm'] }],
+    });
+    if (!res) return null;
+    return Array.isArray(res) ? res : [res];
+  },
+  pickFolder: async (): Promise<string | null> => {
+    const res = await open({ directory: true, multiple: false });
+    return typeof res === 'string' ? res : null;
+  },
+  pickJsonFile: async (filterName: string): Promise<string | null> => {
+    const res = await open({
+      multiple: false,
+      filters: [{ name: filterName, extensions: ['json'] }],
+    });
+    return typeof res === 'string' ? res : null;
+  },
+  saveProfileFile: async (defaultName: string): Promise<string | null> => {
+    return save({
+      defaultPath: defaultName,
+      filters: [{ name: 'AppDock Profile', extensions: ['json'] }],
+    });
+  },
+
+  listenEvent: <T>(event: string, handler: (payload: T) => void): Promise<UnlistenFn> =>
+    listen<T>(event, (ev) => handler(ev.payload)),
+
+  window: {
+    minimize: () => (isTauriRuntime() ? getCurrentWindow().minimize() : Promise.resolve()),
+    toggleMaximize: () =>
+      isTauriRuntime() ? getCurrentWindow().toggleMaximize() : Promise.resolve(),
+    isMaximized: () => (isTauriRuntime() ? getCurrentWindow().isMaximized() : Promise.resolve(false)),
+    close: () => (isTauriRuntime() ? getCurrentWindow().close() : Promise.resolve()),
+    startDragging: () =>
+      isTauriRuntime() ? getCurrentWindow().startDragging() : Promise.resolve(),
+  },
+};

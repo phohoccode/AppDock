@@ -1,0 +1,580 @@
+import { create } from 'zustand';
+import type {
+  ActiveTaskDto,
+  ApkInstallStatusDto,
+  BatchFinishedDto,
+  BatchProgressDto,
+  CatalogInfoDto,
+  CategoryFilter,
+  ClassificationTier,
+  CountsDto,
+  CoverageDto,
+  DeviceDto,
+  DeviceSelectedDto,
+  DevicesUpdatedDto,
+  DryRunReportDto,
+  DynamicProtectionDto,
+  HistoryLoadedDto,
+  HistoryOperationDto,
+  IconEventDto,
+  Language,
+  NavTab,
+  NoticeDto,
+  PackageDeltaDto,
+  PackageDetailsDto,
+  PackageRowDto,
+  PackagesLoadedDto,
+  ProfileEvalDto,
+  SafetyMode,
+  ServerInfoDto,
+  SnapshotDiffDto,
+  SnapshotDto,
+  SortColumn,
+  ThemeMode,
+  UndoProposalDto,
+  UserDto,
+} from '../types/ipc';
+
+export interface ToastItem {
+  id: number;
+  level: 'info' | 'success' | 'error';
+  en: string;
+  vi: string;
+}
+
+export interface IconState {
+  status: 'ready' | 'tooLarge' | 'unavailable';
+  cacheKey?: string;
+  sizeBytes?: number;
+}
+
+export interface BatchProgressUi {
+  running: boolean;
+  preparingSnapshot: boolean;
+  cancelRequested: boolean;
+  stepIndex: number;
+  totalSteps: number;
+  completedSteps: number;
+  succeeded: number;
+  failed: number;
+  packageId: string | null;
+  friendlyName: string | null;
+  action: string | null;
+}
+
+const ALL_TIERS: ClassificationTier[] = [
+  'recommended',
+  'optional',
+  'advanced',
+  'expert',
+  'unsafe',
+  'unknown',
+];
+
+const EMPTY_COUNTS: CountsDto = {
+  total: 0,
+  user: 0,
+  system: 0,
+  updatedSystem: 0,
+  enabled: 0,
+  disabled: 0,
+  uninstalledForUser: 0,
+};
+
+const EMPTY_COVERAGE: CoverageDto = {
+  totalPackages: 0,
+  classifiedPackages: 0,
+  unknownPackages: 0,
+  classifiedPercent: 0,
+  recommended: 0,
+  optional: 0,
+  advanced: 0,
+  expert: 0,
+  unsafeTier: 0,
+  conflictCount: 0,
+};
+
+const EMPTY_BATCH: BatchProgressUi = {
+  running: false,
+  preparingSnapshot: false,
+  cancelRequested: false,
+  stepIndex: 0,
+  totalSteps: 0,
+  completedSteps: 0,
+  succeeded: 0,
+  failed: 0,
+  packageId: null,
+  friendlyName: null,
+  action: null,
+};
+
+let toastCounter = 1;
+
+function recomputeCounts(rows: PackageRowDto[]): CountsDto {
+  const c: CountsDto = { ...EMPTY_COUNTS, total: rows.length };
+  for (const r of rows) {
+    if (r.origin === 'user') c.user += 1;
+    else if (r.origin === 'system') c.system += 1;
+    else c.updatedSystem += 1;
+
+    if (r.state === 'enabled') c.enabled += 1;
+    else if (r.state === 'disabled') c.disabled += 1;
+    else c.uninstalledForUser += 1;
+  }
+  return c;
+}
+
+export interface AppStoreState {
+  // Preferences
+  lang: Language;
+  theme: ThemeMode;
+  reducedEffects: boolean;
+  activeTab: NavTab;
+  safetyMode: SafetyMode;
+  downgradeSystemUninstallInSafe: boolean;
+
+  // Device & ADB
+  serverInfo: ServerInfoDto | null;
+  devices: DeviceDto[];
+  unauthorizedSerials: string[];
+  activeDevice: DeviceDto | null;
+  users: UserDto[];
+  activeUserId: number | null;
+  activeViewGen: number;
+  activeSessionGen: number;
+  unresolvedJournalCount: number;
+
+  // Packages
+  rows: PackageRowDto[];
+  counts: CountsDto;
+  dynamicProtections: DynamicProtectionDto | null;
+  coverage: CoverageDto;
+  lastScanMs: number | null;
+  lastScanRoundTrips: number | null;
+  loadingPackages: boolean;
+
+  // Filters & Sort
+  searchQuery: string;
+  categoryFilter: CategoryFilter;
+  tierFilters: Record<ClassificationTier, boolean>;
+  showAdvancedFilters: boolean;
+  sortCol: SortColumn;
+  sortAsc: boolean;
+
+  // Selection, Inspector & Icons
+  selectedPackages: Record<string, true>;
+  focusedPackage: string | null;
+  inspectorOpen: boolean;
+  detailsCache: Record<string, PackageDetailsDto>;
+  inspectingPackages: Record<string, true>;
+  iconStates: Record<string, IconState>;
+
+  // Modals & Progress
+  dryRunLoading: boolean;
+  dryRunReport: DryRunReportDto | null;
+  batchProgress: BatchProgressUi;
+  apkInstall: ApkInstallStatusDto;
+  activeTask: ActiveTaskDto | null;
+
+  // Recovery, Profiles, Catalogs
+  snapshots: SnapshotDto[];
+  historyOperations: HistoryOperationDto[];
+  activeSnapshotDiff: SnapshotDiffDto | null;
+  activeUndoProposal: UndoProposalDto | null;
+  activeProfileEval: ProfileEvalDto | null;
+  installedCatalogs: CatalogInfoDto[];
+  catalogUpdating: boolean;
+
+  // Toasts
+  toasts: ToastItem[];
+
+  // UI Actions
+  setLang: (lang: Language) => void;
+  setTheme: (theme: ThemeMode) => void;
+  setReducedEffects: (v: boolean) => void;
+  setActiveTab: (tab: NavTab) => void;
+  setSafetyMode: (mode: SafetyMode) => void;
+  setDowngradeInSafe: (v: boolean) => void;
+  setLoadingPackages: (v: boolean) => void;
+  setSearchQuery: (q: string) => void;
+  setCategoryFilter: (f: CategoryFilter) => void;
+  toggleTierFilter: (tier: ClassificationTier) => void;
+  setShowAdvancedFilters: (v: boolean) => void;
+  toggleSort: (col: SortColumn) => void;
+  toggleSelectPackage: (pid: string) => void;
+  selectAllSafeRecommended: (visibleIds: string[]) => void;
+  clearSelection: () => void;
+  setFocusedPackage: (pid: string | null, openInspector?: boolean) => void;
+  setInspectorOpen: (v: boolean) => void;
+  markInspecting: (pid: string) => void;
+  clearIconStateFor: (pid: string) => void;
+  setDryRunLoading: (v: boolean) => void;
+  setDryRunReport: (r: DryRunReportDto | null) => void;
+  setCancelRequested: (v: boolean) => void;
+  setActiveSnapshotDiff: (d: SnapshotDiffDto | null) => void;
+  setActiveUndoProposal: (u: UndoProposalDto | null) => void;
+  setActiveProfileEval: (p: ProfileEvalDto | null) => void;
+  pushToast: (notice: NoticeDto) => void;
+  dismissToast: (id: number) => void;
+
+  // Backend Event Reducers (strict viewGen stale-event filtering!)
+  onServerReady: (info: ServerInfoDto) => void;
+  onDevicesUpdated: (d: DevicesUpdatedDto) => void;
+  onDeviceDisconnected: () => void;
+  onDeviceSelected: (d: DeviceSelectedDto) => void;
+  onPackagesLoaded: (p: PackagesLoadedDto) => void;
+  onPackagesReclassified: (p: { viewGen: number; rows: PackageRowDto[]; coverage: CoverageDto }) => void;
+  onPackageDelta: (d: PackageDeltaDto) => void;
+  onPackageDetails: (d: { viewGen: number; details: PackageDetailsDto }) => void;
+  onIconEvent: (e: IconEventDto) => void;
+  onIconCacheCleared: () => void;
+  onBatchProgress: (p: BatchProgressDto) => void;
+  onBatchFinished: (f: BatchFinishedDto) => void;
+  onApkInstall: (s: ApkInstallStatusDto) => void;
+  onTaskBusy: (t: ActiveTaskDto) => void;
+  onHistoryLoaded: (h: HistoryLoadedDto) => void;
+  onJournalReconciled: () => void;
+  onCatalogStatus: (c: { installedCatalogs: CatalogInfoDto[]; updating: boolean }) => void;
+}
+
+const DEFAULT_TIER_FILTERS = Object.fromEntries(ALL_TIERS.map((t) => [t, true])) as Record<
+  ClassificationTier,
+  boolean
+>;
+
+export const useAppStore = create<AppStoreState>((set) => ({
+  lang: 'en',
+  theme: 'light',
+  reducedEffects: false,
+  activeTab: 'apps',
+  safetyMode: 'safe',
+  downgradeSystemUninstallInSafe: true,
+
+  serverInfo: null,
+  devices: [],
+  unauthorizedSerials: [],
+  activeDevice: null,
+  users: [],
+  activeUserId: null,
+  activeViewGen: 0,
+  activeSessionGen: 0,
+  unresolvedJournalCount: 0,
+
+  rows: [],
+  counts: EMPTY_COUNTS,
+  dynamicProtections: null,
+  coverage: EMPTY_COVERAGE,
+  lastScanMs: null,
+  lastScanRoundTrips: null,
+  loadingPackages: false,
+
+  searchQuery: '',
+  categoryFilter: 'all',
+  tierFilters: { ...DEFAULT_TIER_FILTERS },
+  showAdvancedFilters: false,
+  sortCol: 'packageId',
+  sortAsc: true,
+
+  selectedPackages: {},
+  focusedPackage: null,
+  inspectorOpen: true,
+  detailsCache: {},
+  inspectingPackages: {},
+  iconStates: {},
+
+  dryRunLoading: false,
+  dryRunReport: null,
+  batchProgress: { ...EMPTY_BATCH },
+  apkInstall: { running: false, label: null, splitCount: 0, outcome: null, detail: null },
+  activeTask: null,
+
+  snapshots: [],
+  historyOperations: [],
+  activeSnapshotDiff: null,
+  activeUndoProposal: null,
+  activeProfileEval: null,
+  installedCatalogs: [],
+  catalogUpdating: false,
+
+  toasts: [],
+
+  setLang: (lang) => set({ lang }),
+  setTheme: (theme) => set({ theme }),
+  setReducedEffects: (reducedEffects) => set({ reducedEffects }),
+  setActiveTab: (activeTab) => set({ activeTab }),
+  setSafetyMode: (safetyMode) => set({ safetyMode }),
+  setDowngradeInSafe: (downgradeSystemUninstallInSafe) => set({ downgradeSystemUninstallInSafe }),
+  setLoadingPackages: (loadingPackages) => set({ loadingPackages }),
+  setSearchQuery: (searchQuery) => set({ searchQuery }),
+  setCategoryFilter: (categoryFilter) => set({ categoryFilter }),
+  toggleTierFilter: (tier) =>
+    set((s) => ({
+      tierFilters: { ...s.tierFilters, [tier]: !s.tierFilters[tier] },
+      categoryFilter: s.categoryFilter === 'safeToClean' ? 'all' : s.categoryFilter,
+    })),
+  setShowAdvancedFilters: (showAdvancedFilters) => set({ showAdvancedFilters }),
+  toggleSort: (col) =>
+    set((s) =>
+      s.sortCol === col ? { sortAsc: !s.sortAsc } : { sortCol: col, sortAsc: true },
+    ),
+  toggleSelectPackage: (pid) =>
+    set((s) => {
+      const row = s.rows.find((r) => r.packageId === pid);
+      if (row?.safetyLocked) return s;
+      const next = { ...s.selectedPackages };
+      if (next[pid]) delete next[pid];
+      else next[pid] = true;
+      return { selectedPackages: next };
+    }),
+  selectAllSafeRecommended: (visibleIds) =>
+    set((s) => {
+      const next = { ...s.selectedPackages };
+      for (const id of visibleIds) next[id] = true;
+      return { selectedPackages: next };
+    }),
+  clearSelection: () => set({ selectedPackages: {} }),
+  setFocusedPackage: (focusedPackage, openInspector) =>
+    set((s) => ({
+      focusedPackage,
+      inspectorOpen: openInspector !== undefined ? openInspector : s.inspectorOpen,
+    })),
+  setInspectorOpen: (inspectorOpen) => set({ inspectorOpen }),
+  markInspecting: (pid) =>
+    set((s) => ({ inspectingPackages: { ...s.inspectingPackages, [pid]: true } })),
+  clearIconStateFor: (pid) =>
+    set((s) => {
+      const next = { ...s.iconStates };
+      delete next[pid];
+      return { iconStates: next };
+    }),
+  setDryRunLoading: (dryRunLoading) => set({ dryRunLoading }),
+  setDryRunReport: (dryRunReport) => set({ dryRunReport }),
+  setCancelRequested: (cancelRequested) =>
+    set((s) => ({ batchProgress: { ...s.batchProgress, cancelRequested } })),
+  setActiveSnapshotDiff: (activeSnapshotDiff) => set({ activeSnapshotDiff }),
+  setActiveUndoProposal: (activeUndoProposal) => set({ activeUndoProposal }),
+  setActiveProfileEval: (activeProfileEval) => set({ activeProfileEval }),
+  pushToast: (notice) =>
+    set((s) => {
+      const id = toastCounter++;
+      const next = [...s.toasts.slice(-3), { id, ...notice }];
+      return { toasts: next };
+    }),
+  dismissToast: (id) =>
+    set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
+
+  onServerReady: (serverInfo) => set({ serverInfo }),
+  onDevicesUpdated: (d) =>
+    set({ devices: d.devices, unauthorizedSerials: d.unauthorizedSerials }),
+  onDeviceDisconnected: () =>
+    set({
+      activeDevice: null,
+      users: [],
+      activeUserId: null,
+      rows: [],
+      counts: EMPTY_COUNTS,
+      dynamicProtections: null,
+      coverage: EMPTY_COVERAGE,
+      selectedPackages: {},
+      focusedPackage: null,
+      detailsCache: {},
+      inspectingPackages: {},
+      iconStates: {},
+      dryRunLoading: false,
+      dryRunReport: null,
+      loadingPackages: false,
+    }),
+  onDeviceSelected: (d) =>
+    set((s) => {
+      if (d.viewGen < s.activeViewGen) return s;
+      return {
+        activeViewGen: d.viewGen,
+        activeSessionGen: d.sessionGen,
+        activeDevice: d.device,
+        users: d.users,
+        activeUserId: d.preferredUserId,
+        unresolvedJournalCount: d.unresolvedJournalCount,
+        rows: [],
+        counts: EMPTY_COUNTS,
+        selectedPackages: {},
+        focusedPackage: null,
+        detailsCache: {},
+        inspectingPackages: {},
+        iconStates: {},
+        dryRunReport: null,
+        activeSnapshotDiff: null,
+        activeUndoProposal: null,
+        activeProfileEval: null,
+        loadingPackages: d.preferredUserId !== null,
+        dryRunLoading: false,
+      };
+    }),
+  onPackagesLoaded: (p) =>
+    set((s) => {
+      if (p.viewGen < s.activeViewGen) return s;
+      const validIds = new Set(p.rows.map((r) => r.packageId));
+      const keptSel: Record<string, true> = {};
+      for (const k of Object.keys(s.selectedPackages)) {
+        if (validIds.has(k)) keptSel[k] = true;
+      }
+      const nextFocus =
+        s.focusedPackage && validIds.has(s.focusedPackage)
+          ? s.focusedPackage
+          : (p.rows.find((r) => !r.safetyLocked && r.tier === 'recommended')?.packageId ??
+            p.rows[0]?.packageId ??
+            null);
+      return {
+        activeViewGen: p.viewGen,
+        activeUserId: p.userId,
+        rows: p.rows,
+        counts: p.counts,
+        dynamicProtections: p.dynamic,
+        coverage: p.coverage,
+        lastScanMs: p.elapsedMs,
+        lastScanRoundTrips: p.roundTrips,
+        loadingPackages: false,
+        selectedPackages: keptSel,
+        focusedPackage: nextFocus,
+      };
+    }),
+  onPackagesReclassified: (p) =>
+    set((s) => {
+      if (p.viewGen !== s.activeViewGen) return s;
+      return { rows: p.rows, coverage: p.coverage };
+    }),
+  onPackageDelta: (d) =>
+    set((s) => {
+      if (d.viewGen !== s.activeViewGen) return s;
+      let nextRows: PackageRowDto[];
+      const nextSel = { ...s.selectedPackages };
+      if (!d.present) {
+        nextRows = s.rows.filter((r) => r.packageId !== d.packageId);
+        delete nextSel[d.packageId];
+      } else {
+        nextRows = s.rows.map((r) =>
+          r.packageId === d.packageId
+            ? {
+                ...r,
+                origin: d.origin ?? r.origin,
+                state: d.state ?? r.state,
+              }
+            : r,
+        );
+      }
+      return {
+        rows: nextRows,
+        counts: recomputeCounts(nextRows),
+        selectedPackages: nextSel,
+      };
+    }),
+  onPackageDetails: (d) =>
+    set((s) => {
+      if (d.viewGen !== s.activeViewGen) return s;
+      const nextInsp = { ...s.inspectingPackages };
+      delete nextInsp[d.details.packageId];
+      return {
+        inspectingPackages: nextInsp,
+        detailsCache: { ...s.detailsCache, [d.details.packageId]: d.details },
+      };
+    }),
+  onIconEvent: (e) =>
+    set((s) => {
+      if (e.viewGen !== s.activeViewGen) return s;
+      return {
+        iconStates: {
+          ...s.iconStates,
+          [e.packageId]: {
+            status: e.status,
+            cacheKey: e.cacheKey ?? undefined,
+            sizeBytes: e.sizeBytes ?? undefined,
+          },
+        },
+      };
+    }),
+  onIconCacheCleared: () => set({ iconStates: {} }),
+  onBatchProgress: (p) =>
+    set((s) => ({
+      dryRunReport: null,
+      batchProgress: {
+        running: true,
+        preparingSnapshot: p.preparingSnapshot,
+        cancelRequested: p.kind === 'preparing' ? false : s.batchProgress.cancelRequested,
+        stepIndex: p.stepIndex,
+        totalSteps: p.totalSteps,
+        completedSteps: p.completedSteps,
+        succeeded: p.succeeded,
+        failed: p.failed,
+        packageId: p.packageId,
+        friendlyName: p.friendlyName,
+        action: p.action,
+      },
+    })),
+  onBatchFinished: (f) =>
+    set((s) => {
+      const id = toastCounter++;
+      let notice: NoticeDto;
+      if (f.status === 'completed') {
+        notice = {
+          level: 'success',
+          en: `Completed ${f.succeeded} of ${f.total} app(s).`,
+          vi: `Hoàn tất: đã xử lý ${f.succeeded}/${f.total} ứng dụng.`,
+        };
+      } else if (f.status === 'cancelled') {
+        notice = {
+          level: 'info',
+          en: `Stopped: ${f.succeeded} completed, ${Math.max(0, f.total - f.succeeded)} skipped.`,
+          vi: `Đã dừng: ${f.succeeded} hoàn tất, ${Math.max(0, f.total - f.succeeded)} bỏ qua.`,
+        };
+      } else if (f.status === 'partialFailure') {
+        notice = {
+          level: 'error',
+          en: `Finished with notices: ${f.succeeded} succeeded, ${f.failed} failed.`,
+          vi: `Hoàn tất một phần: ${f.succeeded} thành công, ${f.failed} lỗi.`,
+        };
+      } else {
+        notice = {
+          level: 'error',
+          en: `Interrupted after ${f.succeeded}/${f.total} app(s). Check Recovery to sync device.`,
+          vi: `Gián đoạn sau ${f.succeeded}/${f.total} ứng dụng. Mở Khôi phục để kiểm tra máy.`,
+        };
+      }
+      return {
+        batchProgress: { ...EMPTY_BATCH },
+        selectedPackages: {},
+        toasts: [...s.toasts.slice(-3), { id, ...notice }],
+      };
+    }),
+  onApkInstall: (apkInstall) =>
+    set((s) => {
+      if (!apkInstall.running && apkInstall.outcome) {
+        const id = toastCounter++;
+        const lbl = apkInstall.label ?? 'APK';
+        const notice: NoticeDto =
+          apkInstall.outcome === 'succeeded'
+            ? {
+                level: 'success',
+                en: `Installed ${lbl} successfully.`,
+                vi: `Đã cài đặt ${lbl} thành công.`,
+              }
+            : {
+                level: 'error',
+                en: `Install ${lbl}: ${apkInstall.detail ?? apkInstall.outcome}`,
+                vi: `Cài đặt ${lbl}: ${apkInstall.detail ?? apkInstall.outcome}`,
+              };
+        return {
+          apkInstall,
+          toasts: [...s.toasts.slice(-3), { id, ...notice }],
+        };
+      }
+      return { apkInstall };
+    }),
+  onTaskBusy: (task) =>
+    set((s) => ({
+      activeTask: task.busy ? task : s.activeTask?.kind === task.kind ? null : s.activeTask,
+    })),
+  onHistoryLoaded: (h) =>
+    set({ historyOperations: h.operations, snapshots: h.snapshots }),
+  onJournalReconciled: () => set({ unresolvedJournalCount: 0 }),
+  onCatalogStatus: (c) =>
+    set({ installedCatalogs: c.installedCatalogs, catalogUpdating: c.updating }),
+}));

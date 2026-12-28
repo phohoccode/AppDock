@@ -10,6 +10,7 @@ pub mod apk_install;
 pub mod commands;
 pub mod error;
 pub mod executor;
+pub mod icons;
 pub mod planner;
 pub mod profile;
 pub mod recovery;
@@ -28,6 +29,12 @@ pub use error::{CoreError, CoreResult};
 pub use executor::{
     BatchExecutionReport, BatchExecutor, BatchProgressUpdate, BatchStepPhase, DeviceLockRegistry,
     ExecutionOptions, StepExecutionOutcome, StepExecutionRecord,
+};
+pub use icons::{
+    AUTO_ICON_MAX_APK_USB_BYTES, AUTO_ICON_MAX_APK_WIFI_BYTES, DecodedAppIcon,
+    ICON_CACHE_MAX_BYTES, ICON_CACHE_MAX_ENTRIES, ICON_NORMALIZED_PX, MANUAL_ICON_MAX_APK_BYTES,
+    compute_icon_cache_key, compute_icon_cache_key_scoped, extract_icon_from_apk_file,
+    load_cached_icon_png, load_cached_icon_png_bytes,
 };
 pub use planner::{DryRunOutput, DryRunPlanner, DryRunReport, DryRunStepPreview};
 pub use profile::{

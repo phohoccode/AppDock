@@ -9,3 +9,9 @@
 Thumbs.db
 .vscode/
 .idea/
+
+# Frontend & Tauri generated build outputs
+ui/node_modules/
+ui/dist/
+crates/appdock-desktop/gen/
+

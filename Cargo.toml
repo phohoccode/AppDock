@@ -8,6 +8,7 @@ members = [
     "crates/appdock-core",
     "crates/appdock-classify",
     "crates/appdock-gui",
+    "crates/appdock-desktop",
     "crates/appdock-cli",
 ]
 
@@ -28,13 +29,18 @@ appdock-safety = { path = "crates/appdock-safety" }
 appdock-core = { path = "crates/appdock-core" }
 appdock-classify = { path = "crates/appdock-classify" }
 
-# GUI (Phase 3–4; single glow backend chosen via empirical A/B benchmark vs wgpu)
+# GUI (Legacy egui kept in parallel during Tauri v2 migration)
 eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts"] }
 egui = "0.38"
 egui_extras = "0.38"
 image = { version = "0.25", default-features = false, features = ["png", "webp"] }
 lucide-icons = { version = "1.96", default-features = false }
 rfd = "0.18"
+
+# Desktop v2 (Tauri v2 thin Rust host over shared Rust Core)
+tauri = { version = "2", features = [] }
+tauri-build = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
 
 # Async & concurrency
 async-trait = "0.1"
