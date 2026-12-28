@@ -1,7 +1,7 @@
 //! UI view state, precomputed filter/sort index (never clones full list per frame),
 //! and event reducer enforcing stale `view_gen` filtering.
 
-use crate::backend::{OperationHistoryEntry, PackageRowView, UiEvent};
+use crate::backend::{ActiveTaskKind, OperationHistoryEntry, PackageRowView, UiEvent};
 use crate::i18n::Language;
 use crate::theme::ThemeMode;
 use appdock_adb::AdbServerInfo;
@@ -13,11 +13,12 @@ use appdock_classify::{
     ClassificationEngine, ClassificationTier, CoverageSummary, InstalledCatalogInfo,
 };
 use appdock_core::{
-    ApkExportReport, ApkInstallReport, BatchExecutionReport, DryRunReport, ProfileEvaluation,
-    SinglePackageLiveState, SnapshotDiff, UndoPlanProposal,
+    ApkExportReport, ApkInstallOutcome, ApkInstallReport, BatchExecutionReport, BatchStepPhase,
+    DryRunReport, ProfileEvaluation, SinglePackageLiveState, SnapshotDiff, StepExecutionOutcome,
+    UndoPlanProposal,
 };
-use appdock_safety::{DynamicProtectionSnapshot, SafetyMode, UserAcknowledgments};
-use appdock_store::PackageStateSnapshot;
+use appdock_safety::{DynamicProtectionSnapshot, PackageAction, SafetyMode, UserAcknowledgments};
+use appdock_store::{JournalOperationStatus, PackageStateSnapshot};
 use std::collections::{BTreeSet, HashMap};
 
 /// 4 clean Apple-style top-level navigation spaces.
@@ -57,6 +58,28 @@ pub struct DryRunModalState {
     pub ack: UserAcknowledgments,
     pub capture_snapshot_first: bool,
     pub show_adb_commands: bool,
+}
+
+/// Live step-by-step progress state for batch mutations (remove/disable/enable/restore).
+#[derive(Debug, Clone, Default)]
+pub struct BatchProgressState {
+    pub running: bool,
+    pub preparing_snapshot: bool,
+    pub cancel_requested: bool,
+    pub current_step: usize,
+    pub total_steps: usize,
+    pub completed_steps: usize,
+    pub succeeded: usize,
+    pub failed: usize,
+    pub current_package: Option<PackageId>,
+    pub current_action: Option<PackageAction>,
+}
+
+/// Active non-batch foreground task indicator (export APK, save state, Wi-Fi, sync).
+#[derive(Debug, Clone)]
+pub struct ActiveTaskState {
+    pub kind: ActiveTaskKind,
+    pub subject: Option<String>,
 }
 
 /// Debug-safe wrapper around `egui::TextureHandle` so `AppState` keeps `#[derive(Debug)]`.
@@ -126,8 +149,12 @@ pub struct AppState {
     pub dry_run_modal: DryRunModalState,
     pub batch_running: bool,
     pub batch_total_steps: usize,
+    pub batch_progress: BatchProgressState,
+    pub active_task: Option<ActiveTaskState>,
     pub last_batch_report: Option<BatchExecutionReport>,
     pub apk_install_running: bool,
+    pub apk_install_label: Option<String>,
+    pub apk_install_splits: usize,
     pub last_install_report: Option<ApkInstallReport>,
     pub last_export_report: Option<ApkExportReport>,
     pub active_profile_eval: Option<ProfileEvaluation>,
@@ -136,6 +163,7 @@ pub struct AppState {
     pub active_snapshot_diff: Option<SnapshotDiff>,
     pub active_undo_proposal: Option<UndoPlanProposal>,
     pub history_operations: Vec<OperationHistoryEntry>,
+    pub expanded_history_ops: BTreeSet<String>,
     pub snapshots: Vec<PackageStateSnapshot>,
 
     // Catalog & Wireless inputs
@@ -204,8 +232,12 @@ impl Default for AppState {
             },
             batch_running: false,
             batch_total_steps: 0,
+            batch_progress: BatchProgressState::default(),
+            active_task: None,
             last_batch_report: None,
             apk_install_running: false,
+            apk_install_label: None,
+            apk_install_splits: 0,
             last_install_report: None,
             last_export_report: None,
             active_profile_eval: None,
@@ -214,6 +246,7 @@ impl Default for AppState {
             active_snapshot_diff: None,
             active_undo_proposal: None,
             history_operations: Vec::new(),
+            expanded_history_ops: BTreeSet::new(),
             snapshots: Vec::new(),
             baseline_rules: 0,
             baseline_version: String::new(),
@@ -417,71 +450,227 @@ impl AppState {
                     show_adb_commands: false,
                 };
             }
+            UiEvent::BatchPreparing {
+                total_steps,
+                capturing_snapshot,
+            } => {
+                self.batch_running = true;
+                self.batch_total_steps = total_steps;
+                self.batch_progress = BatchProgressState {
+                    running: true,
+                    preparing_snapshot: capturing_snapshot,
+                    cancel_requested: false,
+                    current_step: 0,
+                    total_steps,
+                    completed_steps: 0,
+                    succeeded: 0,
+                    failed: 0,
+                    current_package: None,
+                    current_action: None,
+                };
+                self.dry_run_modal.report = None;
+                self.error_banner = None;
+            }
             UiEvent::BatchStarted { total_steps, .. } => {
                 self.batch_running = true;
                 self.batch_total_steps = total_steps;
+                self.batch_progress.running = true;
+                self.batch_progress.preparing_snapshot = false;
+                self.batch_progress.total_steps = total_steps;
                 self.dry_run_modal.report = None;
+            }
+            UiEvent::BatchStepProgress(upd) => {
+                self.batch_progress.running = true;
+                self.batch_progress.preparing_snapshot = false;
+                self.batch_progress.current_step = upd.step_index;
+                self.batch_progress.total_steps = upd.total_steps;
+                self.batch_progress.succeeded = upd.succeeded_so_far;
+                self.batch_progress.failed = upd.failed_so_far;
+                self.batch_progress.current_package = Some(upd.package_id);
+                self.batch_progress.current_action = Some(upd.action);
+                if matches!(upd.phase, BatchStepPhase::Finished(_)) {
+                    self.batch_progress.completed_steps = upd.step_index;
+                }
             }
             UiEvent::BatchFinished { report } => {
                 self.batch_running = false;
-                self.status_banner = Some(format!(
-                    "Finished {} change(s): {:?}",
-                    report.records.len(),
-                    report.status,
-                ));
+                self.batch_progress.running = false;
+                self.batch_progress.preparing_snapshot = false;
+                self.batch_progress.cancel_requested = false;
+                let total = report.records.len();
+                let ok_count = report
+                    .records
+                    .iter()
+                    .filter(|r| r.outcome == StepExecutionOutcome::Committed)
+                    .count();
+                let fail_count = report
+                    .records
+                    .iter()
+                    .filter(|r| {
+                        matches!(
+                            r.outcome,
+                            StepExecutionOutcome::Failed | StepExecutionOutcome::Uncertain
+                        )
+                    })
+                    .count();
+                let lang = self.lang;
+                let msg = match report.status {
+                    JournalOperationStatus::Completed => match lang {
+                        Language::English => format!("Completed {ok_count} of {total} app(s)."),
+                        Language::Vietnamese => {
+                            format!("Hoàn tất: đã xử lý {ok_count}/{total} ứng dụng.")
+                        }
+                    },
+                    JournalOperationStatus::Cancelled => match lang {
+                        Language::English => format!(
+                            "Stopped: {ok_count} completed, {} skipped.",
+                            total.saturating_sub(ok_count)
+                        ),
+                        Language::Vietnamese => format!(
+                            "Đã dừng: {ok_count} hoàn tất, {} bỏ qua.",
+                            total.saturating_sub(ok_count)
+                        ),
+                    },
+                    JournalOperationStatus::PartialFailure => match lang {
+                        Language::English => format!(
+                            "Finished with notices: {ok_count} succeeded, {fail_count} failed."
+                        ),
+                        Language::Vietnamese => {
+                            format!("Hoàn tất một phần: {ok_count} thành công, {fail_count} lỗi.")
+                        }
+                    },
+                    JournalOperationStatus::Interrupted => match lang {
+                        Language::English => format!(
+                            "Connection interrupted after {ok_count}/{total} app(s). Check Recovery to sync device state."
+                        ),
+                        Language::Vietnamese => format!(
+                            "Mất kết nối sau {ok_count}/{total} ứng dụng. Mở Khôi phục để kiểm tra lại máy."
+                        ),
+                    },
+                    JournalOperationStatus::Running | JournalOperationStatus::Planned => match lang
+                    {
+                        Language::English => format!("Updated {ok_count}/{total} app(s)."),
+                        Language::Vietnamese => {
+                            format!("Đã cập nhật {ok_count}/{total} ứng dụng.")
+                        }
+                    },
+                };
+                self.status_banner = Some(msg);
                 self.last_batch_report = Some(report);
                 self.selected_packages.clear();
             }
+            UiEvent::TaskBusyChanged {
+                kind,
+                subject,
+                busy,
+            } => {
+                if busy {
+                    self.active_task = Some(ActiveTaskState { kind, subject });
+                } else if self.active_task.as_ref().is_some_and(|t| t.kind == kind) {
+                    self.active_task = None;
+                }
+            }
             UiEvent::SnapshotCaptured(snap) => {
-                self.status_banner = Some(format!(
-                    "State saved for {} apps (app data is not included).",
-                    snap.packages.len()
-                ));
+                let count = snap.packages.len();
+                self.status_banner = Some(match self.lang {
+                    Language::English => {
+                        format!("Saved state for {count} apps (app data is not included).")
+                    }
+                    Language::Vietnamese => {
+                        format!("Đã lưu trạng thái của {count} ứng dụng (không gồm dữ liệu app).")
+                    }
+                });
             }
             UiEvent::SnapshotDiffReady { view_gen, diff } => {
                 if view_gen != self.active_view_gen {
                     return;
                 }
-                self.status_banner = Some(format!(
-                    "Found {} app state change(s) since this snapshot.",
-                    diff.state_changes.len(),
-                ));
+                let n = diff.state_changes.len();
+                self.status_banner = Some(match self.lang {
+                    Language::English => {
+                        format!("Found {n} app state change(s) since this saved state.")
+                    }
+                    Language::Vietnamese => {
+                        format!("Phát hiện {n} ứng dụng thay đổi so với trạng thái đã lưu.")
+                    }
+                });
                 self.active_snapshot_diff = Some(diff);
             }
             UiEvent::RecoveryScriptsWritten(w) => {
-                self.status_banner = Some(format!(
-                    "Saved emergency recovery scripts ({} apps) to {}.",
-                    w.restorable_package_count,
-                    w.bat_path.parent().map_or_else(
-                        || w.bat_path.display().to_string(),
-                        |p| p.display().to_string()
-                    )
-                ));
+                let folder = w.bat_path.parent().map_or_else(
+                    || w.bat_path.display().to_string(),
+                    |p| p.display().to_string(),
+                );
+                let n = w.restorable_package_count;
+                self.status_banner = Some(match self.lang {
+                    Language::English => {
+                        format!("Saved recovery scripts ({n} apps) to {folder}.")
+                    }
+                    Language::Vietnamese => {
+                        format!("Đã xuất script khôi phục ({n} ứng dụng) vào {folder}.")
+                    }
+                });
             }
             UiEvent::ApkInstallStarted {
                 source_label,
                 split_count,
             } => {
                 self.apk_install_running = true;
-                self.status_banner = Some(format!(
-                    "Installing {source_label} ({split_count} file(s))..."
-                ));
+                self.apk_install_label = Some(source_label);
+                self.apk_install_splits = split_count;
+                self.error_banner = None;
             }
             UiEvent::ApkInstallFinished(rep) => {
                 self.apk_install_running = false;
-                self.status_banner = Some(format!(
-                    "Install {} — {:?}: {}",
-                    rep.source_label, rep.outcome, rep.detail
-                ));
+                self.apk_install_label = None;
+                self.apk_install_splits = 0;
+                let msg = match (rep.outcome, self.lang) {
+                    (ApkInstallOutcome::Succeeded, Language::English) => {
+                        format!("Installed {} successfully.", rep.source_label)
+                    }
+                    (ApkInstallOutcome::Succeeded, Language::Vietnamese) => {
+                        format!("Đã cài đặt {} thành công.", rep.source_label)
+                    }
+                    (ApkInstallOutcome::Failed, Language::English) => {
+                        format!("Could not install {}: {}", rep.source_label, rep.detail)
+                    }
+                    (ApkInstallOutcome::Failed, Language::Vietnamese) => {
+                        format!("Không thể cài đặt {}: {}", rep.source_label, rep.detail)
+                    }
+                    (ApkInstallOutcome::Uncertain, Language::English) => {
+                        format!(
+                            "Connection interrupted while installing {}.",
+                            rep.source_label
+                        )
+                    }
+                    (ApkInstallOutcome::Uncertain, Language::Vietnamese) => {
+                        format!("Mất kết nối khi đang cài đặt {}.", rep.source_label)
+                    }
+                    (ApkInstallOutcome::Cancelled, Language::English) => {
+                        format!("Cancelled installing {}.", rep.source_label)
+                    }
+                    (ApkInstallOutcome::Cancelled, Language::Vietnamese) => {
+                        format!("Đã hủy cài đặt {}.", rep.source_label)
+                    }
+                };
+                if rep.outcome == ApkInstallOutcome::Succeeded {
+                    self.status_banner = Some(msg);
+                } else {
+                    self.error_banner = Some(msg);
+                }
                 self.last_install_report = Some(rep);
             }
             UiEvent::ApkExportFinished(rep) => {
-                self.status_banner = Some(format!(
-                    "Exported {} ({} file(s)) to {}",
-                    rep.package_id,
-                    rep.files.len(),
-                    rep.output_path.display()
-                ));
+                let n = rep.files.len();
+                let out = rep.output_path.display().to_string();
+                self.status_banner = Some(match self.lang {
+                    Language::English => {
+                        format!("Exported {} ({n} file(s)) to {out}", rep.package_id)
+                    }
+                    Language::Vietnamese => {
+                        format!("Đã xuất {} ({n} tệp) vào {out}", rep.package_id)
+                    }
+                });
                 self.last_export_report = Some(rep);
             }
             UiEvent::ProfileEvaluated {
@@ -491,25 +680,49 @@ impl AppState {
                 if view_gen != self.active_view_gen {
                     return;
                 }
-                self.status_banner = Some(format!(
-                    "Profile '{}' ready: {} app(s) can be updated.",
-                    evaluation.profile_name,
-                    evaluation.plan_requests.len(),
-                ));
+                let n = evaluation.plan_requests.len();
+                self.status_banner = Some(match self.lang {
+                    Language::English => {
+                        format!(
+                            "Profile '{}' ready: {n} app(s) can be applied.",
+                            evaluation.profile_name
+                        )
+                    }
+                    Language::Vietnamese => {
+                        format!(
+                            "Cấu hình '{}' sẵn sàng: {n} ứng dụng có thể áp dụng.",
+                            evaluation.profile_name
+                        )
+                    }
+                });
                 self.active_profile_eval = Some(evaluation);
             }
             UiEvent::JournalReconciled(rep) => {
                 self.unresolved_journal_count = 0;
-                self.status_banner = Some(format!(
-                    "Synced {} interrupted item(s) with your device.",
-                    rep.reconciled_items.len()
-                ));
+                let n = rep.reconciled_items.len();
+                self.status_banner = Some(match self.lang {
+                    Language::English => format!("Checked device and synced {n} item(s)."),
+                    Language::Vietnamese => format!("Đã kiểm tra máy và đồng bộ {n} mục."),
+                });
             }
             UiEvent::UndoProposalReady(prop) => {
-                self.status_banner = Some(format!(
-                    "Undo ready for {} app(s).",
-                    prop.reversible_requests.len(),
-                ));
+                let n = prop.reversible_requests.len();
+                self.status_banner = Some(match self.lang {
+                    Language::English => {
+                        if n > 0 {
+                            format!("Undo ready for {n} app(s).")
+                        } else {
+                            "No apps in this history entry can be automatically restored.".into()
+                        }
+                    }
+                    Language::Vietnamese => {
+                        if n > 0 {
+                            format!("Sẵn sàng hoàn tác cho {n} ứng dụng.")
+                        } else {
+                            "Các ứng dụng trong mục này không thể tự động hoàn tác.".into()
+                        }
+                    }
+                });
                 self.active_undo_proposal = Some(prop);
             }
             UiEvent::HistoryLoaded {
@@ -555,7 +768,12 @@ impl AppState {
                 self.loading_packages = false;
                 self.dry_run_loading = false;
                 self.batch_running = false;
+                self.batch_progress.running = false;
+                self.batch_progress.preparing_snapshot = false;
+                self.batch_progress.cancel_requested = false;
+                self.active_task = None;
                 self.apk_install_running = false;
+                self.apk_install_label = None;
                 self.error_banner = Some(msg);
             }
         }

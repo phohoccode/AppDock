@@ -26,8 +26,8 @@ pub use commands::{
 };
 pub use error::{CoreError, CoreResult};
 pub use executor::{
-    BatchExecutionReport, BatchExecutor, DeviceLockRegistry, ExecutionOptions,
-    StepExecutionOutcome, StepExecutionRecord,
+    BatchExecutionReport, BatchExecutor, BatchProgressUpdate, BatchStepPhase, DeviceLockRegistry,
+    ExecutionOptions, StepExecutionOutcome, StepExecutionRecord,
 };
 pub use planner::{DryRunOutput, DryRunPlanner, DryRunReport, DryRunStepPreview};
 pub use profile::{

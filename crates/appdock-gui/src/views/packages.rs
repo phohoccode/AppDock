@@ -12,7 +12,7 @@ use crate::theme::{Palette, ThemeMode, tier_pill_colors};
 use crate::ui_kit::{
     CONTROL_H, app_icon, danger_icon_button, humanize_package_id, icon_text, lock_badge,
     pill_badge, primary_icon_button, search_input, secondary_icon_button, segmented_control,
-    semibold, sort_header_button, tier_plain_label, toggle_icon_button,
+    semibold, sort_header_button, split_summary_urls, tier_plain_label, toggle_icon_button,
 };
 use appdock_android::{PackageInstallState, PackageOrigin};
 use appdock_classify::ClassificationTier;
@@ -276,8 +276,30 @@ pub fn render_packages_view(ui: &mut egui::Ui, state: &mut AppState, controller:
     let mut newly_focused: Option<appdock_android::PackageId> = None;
     let mut icons_to_request: Vec<(appdock_android::PackageId, String)> = Vec::new();
 
-    // 4. Contextual Bottom Selection Bar (reserved FIRST via Panel::bottom so it is never clipped!)
+    // 4. Smart Contextual Bottom Selection Bar (only shows actions applicable to selected apps!)
     if has_selection {
+        let mut has_enabled = false;
+        let mut has_disabled = false;
+        let mut has_restorable_sys = false;
+        for r in &state.rows {
+            if state.selected_packages.contains(&r.package.package_id) {
+                match r.package.state {
+                    PackageInstallState::Enabled => has_enabled = true,
+                    PackageInstallState::Disabled => has_disabled = true,
+                    PackageInstallState::UninstalledForUser => {
+                        if r.package.origin != PackageOrigin::User {
+                            has_restorable_sys = true;
+                        }
+                    }
+                }
+            }
+        }
+        let has_removable = has_enabled || has_disabled;
+        let action_btn_count = usize::from(has_enabled)
+            + usize::from(has_removable)
+            + usize::from(has_disabled)
+            + usize::from(has_restorable_sys);
+
         egui::Panel::bottom("selection_action_bar")
             .frame(egui::Frame::NONE.inner_margin(Margin {
                 left: 0,
@@ -295,7 +317,8 @@ pub fn render_packages_view(ui: &mut egui::Ui, state: &mut AppState, controller:
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         let busy = state.batch_running || state.dry_run_loading;
-                        let single_row = ui.available_width() >= 640.0;
+                        let min_single_row_w = if action_btn_count <= 2 { 440.0 } else { 640.0 };
+                        let single_row = ui.available_width() >= min_single_row_w;
 
                         if single_row {
                             ui.allocate_ui_with_layout(
@@ -328,13 +351,14 @@ pub fn render_packages_view(ui: &mut egui::Ui, state: &mut AppState, controller:
                                         |ui| {
                                             ui.spacing_mut().item_spacing.x = 8.0;
                                             ui.add_enabled_ui(!busy, |ui| {
-                                                if danger_icon_button(
-                                                    ui,
-                                                    pal,
-                                                    Some(Icon::Trash2),
-                                                    lang.pick("Remove", "Gỡ bỏ"),
-                                                )
-                                                .clicked()
+                                                if has_removable
+                                                    && danger_icon_button(
+                                                        ui,
+                                                        pal,
+                                                        Some(Icon::Trash2),
+                                                        lang.pick("Remove", "Gỡ bỏ"),
+                                                    )
+                                                    .clicked()
                                                 {
                                                     trigger_batch_dry_run(
                                                         state,
@@ -344,13 +368,14 @@ pub fn render_packages_view(ui: &mut egui::Ui, state: &mut AppState, controller:
                                                         },
                                                     );
                                                 }
-                                                if primary_icon_button(
-                                                    ui,
-                                                    pal,
-                                                    Some(Icon::Ban),
-                                                    lang.pick("Disable", "Tắt"),
-                                                )
-                                                .clicked()
+                                                if has_enabled
+                                                    && primary_icon_button(
+                                                        ui,
+                                                        pal,
+                                                        Some(Icon::Ban),
+                                                        lang.pick("Disable", "Tắt"),
+                                                    )
+                                                    .clicked()
                                                 {
                                                     trigger_batch_dry_run(
                                                         state,
@@ -358,13 +383,14 @@ pub fn render_packages_view(ui: &mut egui::Ui, state: &mut AppState, controller:
                                                         PackageAction::Disable,
                                                     );
                                                 }
-                                                if secondary_icon_button(
-                                                    ui,
-                                                    pal,
-                                                    Some(Icon::Play),
-                                                    lang.pick("Enable", "Bật lại"),
-                                                )
-                                                .clicked()
+                                                if has_disabled
+                                                    && secondary_icon_button(
+                                                        ui,
+                                                        pal,
+                                                        Some(Icon::Play),
+                                                        lang.pick("Enable", "Bật lại"),
+                                                    )
+                                                    .clicked()
                                                 {
                                                     trigger_batch_dry_run(
                                                         state,
@@ -372,13 +398,14 @@ pub fn render_packages_view(ui: &mut egui::Ui, state: &mut AppState, controller:
                                                         PackageAction::Enable,
                                                     );
                                                 }
-                                                if secondary_icon_button(
-                                                    ui,
-                                                    pal,
-                                                    Some(Icon::RotateCcw),
-                                                    lang.pick("Restore", "Khôi phục"),
-                                                )
-                                                .clicked()
+                                                if has_restorable_sys
+                                                    && secondary_icon_button(
+                                                        ui,
+                                                        pal,
+                                                        Some(Icon::RotateCcw),
+                                                        lang.pick("Restore", "Khôi phục"),
+                                                    )
+                                                    .clicked()
                                                 {
                                                     trigger_batch_dry_run(
                                                         state,
@@ -423,13 +450,14 @@ pub fn render_packages_view(ui: &mut egui::Ui, state: &mut AppState, controller:
                                 ui.horizontal_wrapped(|ui| {
                                     ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
                                     ui.add_enabled_ui(!busy, |ui| {
-                                        if primary_icon_button(
-                                            ui,
-                                            pal,
-                                            Some(Icon::Ban),
-                                            lang.pick("Disable", "Tắt"),
-                                        )
-                                        .clicked()
+                                        if has_enabled
+                                            && primary_icon_button(
+                                                ui,
+                                                pal,
+                                                Some(Icon::Ban),
+                                                lang.pick("Disable", "Tắt"),
+                                            )
+                                            .clicked()
                                         {
                                             trigger_batch_dry_run(
                                                 state,
@@ -437,13 +465,14 @@ pub fn render_packages_view(ui: &mut egui::Ui, state: &mut AppState, controller:
                                                 PackageAction::Disable,
                                             );
                                         }
-                                        if danger_icon_button(
-                                            ui,
-                                            pal,
-                                            Some(Icon::Trash2),
-                                            lang.pick("Remove", "Gỡ bỏ"),
-                                        )
-                                        .clicked()
+                                        if has_removable
+                                            && danger_icon_button(
+                                                ui,
+                                                pal,
+                                                Some(Icon::Trash2),
+                                                lang.pick("Remove", "Gỡ bỏ"),
+                                            )
+                                            .clicked()
                                         {
                                             trigger_batch_dry_run(
                                                 state,
@@ -453,13 +482,14 @@ pub fn render_packages_view(ui: &mut egui::Ui, state: &mut AppState, controller:
                                                 },
                                             );
                                         }
-                                        if secondary_icon_button(
-                                            ui,
-                                            pal,
-                                            Some(Icon::Play),
-                                            lang.pick("Enable", "Bật lại"),
-                                        )
-                                        .clicked()
+                                        if has_disabled
+                                            && secondary_icon_button(
+                                                ui,
+                                                pal,
+                                                Some(Icon::Play),
+                                                lang.pick("Enable", "Bật lại"),
+                                            )
+                                            .clicked()
                                         {
                                             trigger_batch_dry_run(
                                                 state,
@@ -467,13 +497,14 @@ pub fn render_packages_view(ui: &mut egui::Ui, state: &mut AppState, controller:
                                                 PackageAction::Enable,
                                             );
                                         }
-                                        if secondary_icon_button(
-                                            ui,
-                                            pal,
-                                            Some(Icon::RotateCcw),
-                                            lang.pick("Restore", "Khôi phục"),
-                                        )
-                                        .clicked()
+                                        if has_restorable_sys
+                                            && secondary_icon_button(
+                                                ui,
+                                                pal,
+                                                Some(Icon::RotateCcw),
+                                                lang.pick("Restore", "Khôi phục"),
+                                            )
+                                            .clicked()
                                         {
                                             trigger_batch_dry_run(
                                                 state,
@@ -761,6 +792,16 @@ pub fn render_inspector(ui: &mut egui::Ui, state: &mut AppState, controller: &Gu
         return;
     };
 
+    // Auto-inspect any focused package (including initial auto-focus) — no redundant manual button!
+    if state.active_device.is_some()
+        && !state.details_cache.contains_key(&focused_id)
+        && state.inspecting_packages.insert(focused_id.clone())
+    {
+        controller.send(UiCommand::InspectPackage {
+            package_id: focused_id.clone(),
+        });
+    }
+
     // Reserve 14px for the vertical scrollbar so nothing clips at the right edge!
     let content_w = (ui.available_width() - 14.0).max(180.0);
 
@@ -835,11 +876,12 @@ pub fn render_inspector(ui: &mut egui::Ui, state: &mut AppState, controller: &Gu
 
             ui.add_space(10.0);
 
-            // Single Deduplicated Safety & Recommendation Block
-            let summary = match lang {
+            // Single Deduplicated Safety & Recommendation Block (strips raw URLs to Technical Details!)
+            let raw_summary = match lang {
                 Language::English => row.classification.summary_en.trim(),
                 Language::Vietnamese => row.classification.summary_vi.trim(),
             };
+            let (summary, summary_urls) = split_summary_urls(raw_summary);
             let impact = match lang {
                 Language::English => row.classification.impact_en.trim(),
                 Language::Vietnamese => row.classification.impact_vi.trim(),
@@ -863,7 +905,7 @@ pub fn render_inspector(ui: &mut egui::Ui, state: &mut AppState, controller: &Gu
                         });
                         ui.add_space(4.0);
                         ui.add(
-                            Label::new(RichText::new(summary).size(13.0).color(pal.text_primary))
+                            Label::new(RichText::new(&summary).size(13.0).color(pal.text_primary))
                                 .wrap(),
                         );
                     });
@@ -878,11 +920,11 @@ pub fn render_inspector(ui: &mut egui::Ui, state: &mut AppState, controller: &Gu
                 ui.add_space(8.0);
                 if !summary.is_empty() {
                     ui.add(
-                        Label::new(RichText::new(summary).size(13.5).color(pal.text_primary))
+                        Label::new(RichText::new(&summary).size(13.5).color(pal.text_primary))
                             .wrap(),
                     );
                 }
-                if !impact.is_empty() && impact != summary {
+                if !impact.is_empty() && impact != summary.as_str() {
                     ui.add_space(4.0);
                     ui.add(
                         Label::new(RichText::new(impact).size(12.5).color(pal.text_muted)).wrap(),
@@ -1117,28 +1159,13 @@ pub fn render_inspector(ui: &mut egui::Ui, state: &mut AppState, controller: &Gu
             } else if state.inspecting_packages.contains(&focused_id) {
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
-                    ui.spinner();
+                    ui.add(egui::Spinner::new().size(15.0).color(pal.accent));
                     ui.label(
-                        RichText::new(lang.pick("Loading info...", "Đang tải..."))
+                        RichText::new(lang.pick("Loading info...", "Đang tải thông tin..."))
                             .size(13.0)
                             .color(pal.text_muted),
                     );
                 });
-            } else {
-                ui.add_space(4.0);
-                if secondary_icon_button(
-                    ui,
-                    pal,
-                    Some(Icon::RefreshCw),
-                    lang.pick("Load Version & Permissions", "Tải phiên bản & quyền"),
-                )
-                .clicked()
-                {
-                    state.inspecting_packages.insert(focused_id.clone());
-                    controller.send(UiCommand::InspectPackage {
-                        package_id: focused_id.clone(),
-                    });
-                }
             }
 
             // Technical details neatly tucked away in a disclosure
@@ -1160,6 +1187,14 @@ pub fn render_inspector(ui: &mut egui::Ui, state: &mut AppState, controller: &Gu
                     lang.pick("APK Path", "Đường dẫn"),
                     &row.package.base_apk_path,
                 );
+                if !summary_urls.is_empty() {
+                    ui.add_space(4.0);
+                    for url in &summary_urls {
+                        ui.add(
+                            Label::new(RichText::new(url).size(11.5).color(pal.text_muted)).wrap(),
+                        );
+                    }
+                }
                 if row.package.state != PackageInstallState::UninstalledForUser {
                     ui.add_space(4.0);
                     if secondary_icon_button(

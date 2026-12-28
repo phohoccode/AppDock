@@ -57,6 +57,7 @@ struct MockAdbState {
     users_pkgs: BTreeMap<u32, BTreeMap<String, MockPkg>>,
     mutation_commands: Vec<String>,
     scan_delay_u0_ms: u64,
+    mutation_delay_ms: u64,
 }
 
 impl MockAdbState {
@@ -132,6 +133,7 @@ impl MockAdbState {
             users_pkgs,
             mutation_commands: Vec::new(),
             scan_delay_u0_ms: 0,
+            mutation_delay_ms: 0,
         }
     }
 }
@@ -272,6 +274,7 @@ fn handle_shell_command(state: &Arc<Mutex<MockAdbState>>, cmd: &str) -> (String,
             .last()
             .unwrap_or("")
             .trim_matches('\'');
+        let delay = st.mutation_delay_ms;
         if let Some(pkgs) = st.users_pkgs.get_mut(&uid)
             && let Some(p) = pkgs.get_mut(pkg_name)
         {
@@ -279,7 +282,7 @@ fn handle_shell_command(state: &Arc<Mutex<MockAdbState>>, cmd: &str) -> (String,
             return (
                 format!("Package {pkg_name} new state: disabled-user\n"),
                 0,
-                0,
+                delay,
             );
         }
         return ("Error: package not found\n".into(), 1, 0);
@@ -827,4 +830,179 @@ async fn refresh_devices_reloads_packages_for_already_selected_device() {
 
     assert!(ctrl.current_view_gen() > gen_first);
     assert_eq!(ui_state.rows.len(), 6);
+}
+
+#[tokio::test]
+async fn batch_execution_emits_live_step_progress_and_instant_cancel_works() {
+    let mock_state = Arc::new(Mutex::new(MockAdbState::new()));
+    {
+        let mut st = mock_state.lock().unwrap();
+        st.users_pkgs.get_mut(&0).unwrap().insert(
+            "com.example.extra".into(),
+            MockPkg {
+                origin: PackageOrigin::User,
+                state: PackageInstallState::Enabled,
+                base_apk: "/data/app/Extra/base.apk".into(),
+            },
+        );
+    }
+    let port = spawn_mock_adb(Arc::clone(&mock_state)).await;
+    let client = Arc::new(AdbClient::new(
+        format!("127.0.0.1:{port}"),
+        None,
+        AdbLimits::default(),
+    ));
+    let store = AppDockStore::open_in_memory().unwrap();
+    let classify = ClassificationEngine::with_cleanroom_baseline().unwrap();
+
+    let mut ctrl = GuiController::spawn_on_current_runtime(client, store, classify);
+    let mut ui_state = AppState::default();
+
+    ctrl.send(UiCommand::RefreshDevices);
+    wait_for_event(&mut ctrl, &mut ui_state, |ev| {
+        matches!(ev, UiEvent::PackagesLoaded { .. })
+    })
+    .await;
+
+    // Build 2-step plan: disable `com.facebook.system` + disable `com.example.extra`
+    ctrl.send(UiCommand::BuildDryRun {
+        mode: SafetyMode::Safe,
+        downgrade_system_uninstall: true,
+        items: vec![
+            PlanItemRequest {
+                package_id: PackageId::parse("com.facebook.system").unwrap(),
+                action: PackageAction::Disable,
+                known_needed_by: vec![],
+            },
+            PlanItemRequest {
+                package_id: PackageId::parse("com.example.extra").unwrap(),
+                action: PackageAction::Disable,
+                known_needed_by: vec![],
+            },
+        ],
+    });
+    wait_for_event(&mut ctrl, &mut ui_state, |ev| {
+        matches!(ev, UiEvent::DryRunReady { .. })
+    })
+    .await;
+    let plan_id = ui_state
+        .dry_run_modal
+        .report
+        .as_ref()
+        .unwrap()
+        .plan_id
+        .clone();
+
+    // Add a short delay on shell commands so we can observe step 1 running and cancel before step 2!
+    mock_state.lock().unwrap().mutation_delay_ms = 80;
+
+    ctrl.send(UiCommand::ExecutePlan {
+        plan_id,
+        ack: UserAcknowledgments::default(),
+        capture_snapshot_first: false,
+    });
+
+    let mut saw_preparing = false;
+    let mut saw_step1_running = false;
+    let mut cancelled_sent = false;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < deadline {
+        let ev = tokio::time::timeout(Duration::from_secs(5), ctrl.recv_event())
+            .await
+            .expect("timed out waiting for batch event")
+            .expect("channel closed");
+        match &ev {
+            UiEvent::BatchPreparing { total_steps, .. } => {
+                assert_eq!(*total_steps, 2);
+                saw_preparing = true;
+            }
+            UiEvent::BatchStepProgress(upd) => {
+                if upd.step_index == 1 && !cancelled_sent {
+                    saw_step1_running = true;
+                    // Cancel immediately via shared token while backend actor is busy inside execute!
+                    assert!(
+                        ctrl.cancel_active_batch(),
+                        "active batch cancellation token must be immediately reachable"
+                    );
+                    cancelled_sent = true;
+                }
+            }
+            UiEvent::BatchFinished { report } => {
+                let status = report.status;
+                ui_state.apply_event(ev);
+                assert_eq!(
+                    status,
+                    appdock_store::JournalOperationStatus::Cancelled,
+                    "batch must halt cleanly before step 2 after instant cancellation"
+                );
+                break;
+            }
+            _ => {}
+        }
+        ui_state.apply_event(ev);
+    }
+
+    assert!(saw_preparing, "must emit BatchPreparing immediately");
+    assert!(saw_step1_running, "must emit live step 1 progress update");
+    assert!(!ui_state.batch_progress.running);
+    assert!(
+        ui_state.batch_progress.succeeded <= 1,
+        "step 2 must never execute after instant cancel"
+    );
+    assert!(
+        mock_state.lock().unwrap().mutation_commands.len() <= 1,
+        "at most step 1 may have mutated before cancel halted batch"
+    );
+}
+
+#[test]
+fn friendly_formatters_hide_uuids_nanoseconds_and_raw_debug_warnings() {
+    use appdock_gui::ui_kit::{
+        format_friendly_timestamp, friendly_action_str, friendly_snapshot_label, split_summary_urls,
+    };
+    use appdock_gui::views::dry_run::format_safety_warning;
+    use appdock_safety::SafetyWarning;
+
+    // 1. Snapshot label strips raw UUIDs
+    let lbl_vi = friendly_snapshot_label(
+        "Auto pre-operation (f1e3f65f-aeaa-4f93-9194-30a56e7d79d4)",
+        Language::Vietnamese,
+    );
+    assert!(!lbl_vi.contains("f1e3f65f"));
+    assert_eq!(lbl_vi, "Tự động lưu trước thao tác");
+
+    let lbl_en = friendly_snapshot_label("Saved state", Language::English);
+    assert_eq!(lbl_en, "Manual save");
+
+    // 2. Timestamp strips nanoseconds and ISO 'T'/'Z'
+    let ts_vi = format_friendly_timestamp("2026-12-28T14:35:56.9965207Z", Language::Vietnamese);
+    assert!(!ts_vi.contains("T14:"));
+    assert!(!ts_vi.contains("9965207"));
+    assert!(ts_vi.contains("28/12/2026"));
+
+    // 3. Action strings are localized
+    assert_eq!(
+        friendly_action_str("UninstallForUser", Language::Vietnamese),
+        "Đã gỡ"
+    );
+    assert_eq!(
+        friendly_action_str("Disable", Language::English),
+        "Disabled"
+    );
+
+    // 4. URLs are separated cleanly from Inspector summary
+    let (clean, urls) = split_summary_urls(
+        "RRO = Runtime Resources Overlay.\nhttps://source.android.com/devices/architecture/rros\nMore info.",
+    );
+    assert!(!clean.contains("https://"));
+    assert_eq!(urls.len(), 1);
+
+    // 5. Safety warnings render human prose, never Rust Debug syntax
+    let w = SafetyWarning::IrreversibleUserDataLoss {
+        package_id: PackageId::parse("com.example.demo").unwrap(),
+        keep_data: false,
+    };
+    let rendered = format_safety_warning(&w, Language::Vietnamese);
+    assert!(!rendered.contains("IrreversibleUserDataLoss"));
+    assert!(rendered.contains("xóa vĩnh viễn"));
 }

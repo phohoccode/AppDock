@@ -8,6 +8,7 @@ use crate::i18n::Language;
 use crate::theme::{Palette, lucide_family, semibold_family};
 use appdock_android::PackageOrigin;
 use appdock_classify::ClassificationTier;
+use appdock_safety::PackageAction;
 use egui::{
     Align, Color32, CornerRadius, FontId, Layout, Margin, Rect, RichText, Stroke, TextFormat, Ui,
     Vec2, text::LayoutJob,
@@ -16,6 +17,23 @@ use lucide_icons::Icon;
 
 /// Single source of truth for inline toolbar control height (buttons, search, segmented, inputs).
 pub const CONTROL_H: f32 = 34.0;
+
+/// Standard centered column width for form/settings/recovery pages (Apple System Settings style).
+pub const CENTERED_PAGE_W: f32 = 840.0;
+
+/// Returns the optical cap-height center Y of a font using a neutral uppercase reference (`"H"`).
+/// Prevents Vietnamese stacked diacritics (`ế`, `ồ`, `ệ`) or descenders (`g`, `p`, `y`) from
+/// shifting text vertically out of alignment with adjacent Lucide icons.
+fn optical_text_center_y(ui: &Ui, font_id: FontId) -> f32 {
+    let ref_galley = ui
+        .painter()
+        .layout_no_wrap("H".to_owned(), font_id, Color32::WHITE);
+    if ref_galley.mesh_bounds.is_finite() {
+        ref_galley.mesh_bounds.center().y
+    } else {
+        ref_galley.size().y * 0.5
+    }
+}
 
 /// Semibold `RichText` using the system semibold font family.
 pub fn semibold(text: impl Into<String>, size: f32, color: Color32) -> RichText {
@@ -80,7 +98,8 @@ pub fn icon_label_job(
 }
 
 /// Paints an optically-centered button where BOTH the Lucide icon and Semibold text
-/// align on the exact same vertical centerline via `mesh_bounds.center().y`.
+/// align on the exact same optical centerline (cap-height reference `"H"` for text,
+/// geometric `mesh_bounds` center for icon — immune to Vietnamese diacritics & descenders).
 #[allow(clippy::too_many_arguments)]
 fn painted_icon_button(
     ui: &mut Ui,
@@ -98,12 +117,10 @@ fn painted_icon_button(
     pad_x: f32,
     align_left: bool,
 ) -> egui::Response {
+    let text_font = FontId::new(text_size, semibold_family());
     let text_galley = (!label.is_empty()).then(|| {
-        ui.painter().layout_no_wrap(
-            label.to_owned(),
-            FontId::new(text_size, semibold_family()),
-            text_color,
-        )
+        ui.painter()
+            .layout_no_wrap(label.to_owned(), text_font.clone(), text_color)
     });
     let icon_galley = icon.map(|ic| {
         ui.painter().layout_no_wrap(
@@ -118,7 +135,13 @@ fn painted_icon_button(
     } else {
         0.0
     };
-    let icon_w = icon_galley.as_ref().map_or(0.0, |g| g.size().x);
+    let icon_w = icon_galley.as_ref().map_or(0.0, |g| {
+        if g.mesh_bounds.is_finite() {
+            g.mesh_bounds.width()
+        } else {
+            g.size().x
+        }
+    });
     let text_w = text_galley.as_ref().map_or(0.0, |g| g.size().x);
     let total_w = (pad_x * 2.0 + icon_w + gap + text_w).max(min_width).ceil();
 
@@ -165,8 +188,13 @@ fn painted_icon_button(
             } else {
                 icon_color.gamma_multiply(0.5)
             };
+            let min_x = if ig.mesh_bounds.is_finite() {
+                ig.mesh_bounds.min.x
+            } else {
+                0.0
+            };
             let iy = cy - ig.mesh_bounds.center().y;
-            ui.painter().galley(egui::pos2(x, iy), ig, ic_col);
+            ui.painter().galley(egui::pos2(x - min_x, iy), ig, ic_col);
             x += icon_w + gap;
         }
         if let Some(tg) = text_galley {
@@ -175,11 +203,69 @@ fn painted_icon_button(
             } else {
                 text_color.gamma_multiply(0.5)
             };
-            let ty = cy - tg.mesh_bounds.center().y;
+            let ty = cy - optical_text_center_y(ui, text_font);
             ui.painter().galley(egui::pos2(x, ty), tg, tx_col);
         }
     }
     resp
+}
+
+/// Renders a vertically scrollable, horizontally centered page column (macOS System Settings feel).
+/// Both page header and cards share the exact same aligned width, while the scrollbar stays cleanly
+/// at the outer edge without overlapping card borders.
+pub fn centered_scroll_page<R>(
+    ui: &mut Ui,
+    max_width: f32,
+    add_contents: impl FnOnce(&mut Ui) -> R,
+) -> R {
+    egui::ScrollArea::vertical()
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            let gutter = 14.0;
+            let avail_w = (ui.available_width() - gutter).max(320.0);
+            let col_w = avail_w.min(max_width);
+            let side_pad = ((avail_w - col_w) * 0.5).max(0.0);
+            ui.horizontal_top(|ui| {
+                if side_pad > 0.5 {
+                    ui.add_space(side_pad);
+                }
+                ui.vertical(|ui| {
+                    ui.set_width(col_w);
+                    ui.set_max_width(col_w);
+                    let r = add_contents(ui);
+                    ui.add_space(24.0);
+                    r
+                })
+                .inner
+            })
+            .inner
+        })
+        .inner
+}
+
+/// Flush-left form label vertically centered beside a 34px control (fixed column width so every
+/// control in a card snaps to the exact same left vertical line).
+pub fn form_row<R>(
+    ui: &mut Ui,
+    pal: Palette,
+    label_width: f32,
+    label: &str,
+    add_control: impl FnOnce(&mut Ui) -> R,
+) -> R {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 12.0;
+        ui.allocate_ui_with_layout(
+            Vec2::new(label_width, CONTROL_H),
+            Layout::left_to_right(Align::Center),
+            |ui| {
+                ui.set_min_width(label_width);
+                ui.set_max_width(label_width);
+                ui.label(semibold(label, 14.0, pal.text_muted));
+            },
+        );
+        add_control(ui)
+    })
+    .inner
 }
 
 /// Clean Apple-style rounded card with hairline border and generous padding.
@@ -196,17 +282,19 @@ pub fn card<R>(ui: &mut Ui, pal: Palette, add_contents: impl FnOnce(&mut Ui) -> 
         .inner
 }
 
-/// Sleek Apple-style compact pill badge (exact 22px tall everywhere, even inside TableBuilder!).
+/// Sleek Apple-style compact pill badge (exact 22px tall everywhere, optically centered via cap-height).
 pub fn pill_badge(ui: &mut Ui, text: &str, fg: Color32, bg: Color32) -> egui::Response {
     let font_id = FontId::new(11.5, semibold_family());
-    let galley = ui.painter().layout_no_wrap(text.to_owned(), font_id, fg);
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.to_owned(), font_id.clone(), fg);
     let size = Vec2::new((galley.size().x + 16.0).ceil(), 22.0);
     let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::hover());
     if ui.is_rect_visible(rect) {
         ui.painter().rect_filled(rect, CornerRadius::same(6), bg);
         let text_pos = egui::pos2(
-            rect.center().x - galley.mesh_bounds.center().x,
-            rect.center().y - galley.mesh_bounds.center().y,
+            rect.center().x - galley.size().x * 0.5,
+            rect.center().y - optical_text_center_y(ui, font_id),
         );
         ui.painter().galley(text_pos, galley, fg);
     }
@@ -607,30 +695,39 @@ pub fn status_icon_row(
     text: &str,
     text_color: Color32,
 ) {
+    let text_font = FontId::new(13.0, semibold_family());
     let ig = ui.painter().layout_no_wrap(
         char::from(icon).to_string(),
         FontId::new(14.5, lucide_family()),
         icon_color,
     );
-    let tg = ui.painter().layout_no_wrap(
-        text.to_owned(),
-        FontId::new(13.0, semibold_family()),
-        text_color,
-    );
+    let tg = ui
+        .painter()
+        .layout_no_wrap(text.to_owned(), text_font.clone(), text_color);
+    let icon_w = if ig.mesh_bounds.is_finite() {
+        ig.mesh_bounds.width()
+    } else {
+        ig.size().x
+    };
+    let min_x = if ig.mesh_bounds.is_finite() {
+        ig.mesh_bounds.min.x
+    } else {
+        0.0
+    };
     let gap = 8.0;
-    let total_w = (ig.size().x + gap + tg.size().x).ceil();
+    let total_w = (icon_w + gap + tg.size().x).ceil();
     let (rect, _) = ui.allocate_exact_size(Vec2::new(total_w, 22.0), egui::Sense::hover());
     if ui.is_rect_visible(rect) {
         let cy = rect.center().y;
         let ix = rect.left();
-        let tx = ix + ig.size().x + gap;
+        let tx = ix + icon_w + gap;
         ui.painter().galley(
-            egui::pos2(ix, cy - ig.mesh_bounds.center().y),
+            egui::pos2(ix - min_x, cy - ig.mesh_bounds.center().y),
             ig,
             icon_color,
         );
         ui.painter().galley(
-            egui::pos2(tx, cy - tg.mesh_bounds.center().y),
+            egui::pos2(tx, cy - optical_text_center_y(ui, text_font)),
             tg,
             text_color,
         );
@@ -892,6 +989,158 @@ fn smart_squircle_style(
         let (fg, bg) = table[(hash as usize) % 6];
         (fg, bg, None)
     }
+}
+
+/// Plain-language localized action label for Review Changes & Recovery views.
+pub const fn friendly_action_label(action: PackageAction, lang: Language) -> &'static str {
+    match (action, lang) {
+        (PackageAction::Disable, Language::English) => "Disable",
+        (PackageAction::Disable, Language::Vietnamese) => "Tắt",
+        (PackageAction::Enable, Language::English) => "Enable",
+        (PackageAction::Enable, Language::Vietnamese) => "Bật lại",
+        (PackageAction::UninstallForUser { .. }, Language::English) => "Remove",
+        (PackageAction::UninstallForUser { .. }, Language::Vietnamese) => "Gỡ bỏ",
+        (PackageAction::RestoreExisting, Language::English) => "Restore",
+        (PackageAction::RestoreExisting, Language::Vietnamese) => "Khôi phục",
+        (PackageAction::UninstallSystemUpdate, Language::English) => "Reset Updates",
+        (PackageAction::UninstallSystemUpdate, Language::Vietnamese) => "Gỡ bản cập nhật",
+    }
+}
+
+/// Present-continuous localized verb used inside the live Progress Sheet.
+pub const fn friendly_action_progress_verb(action: PackageAction, lang: Language) -> &'static str {
+    match (action, lang) {
+        (PackageAction::Disable, Language::English) => "Disabling",
+        (PackageAction::Disable, Language::Vietnamese) => "Đang tắt",
+        (PackageAction::Enable, Language::English) => "Enabling",
+        (PackageAction::Enable, Language::Vietnamese) => "Đang bật lại",
+        (PackageAction::UninstallForUser { .. }, Language::English) => "Removing",
+        (PackageAction::UninstallForUser { .. }, Language::Vietnamese) => "Đang gỡ bỏ",
+        (PackageAction::RestoreExisting, Language::English) => "Restoring",
+        (PackageAction::RestoreExisting, Language::Vietnamese) => "Đang khôi phục",
+        (PackageAction::UninstallSystemUpdate, Language::English) => "Resetting updates for",
+        (PackageAction::UninstallSystemUpdate, Language::Vietnamese) => "Đang gỡ cập nhật",
+    }
+}
+
+/// Translates stored SQLite journal action strings (`"UninstallForUser"`, `"Disable"`, etc.)
+/// into natural localized labels for Recent Activity.
+pub fn friendly_action_str(raw: &str, lang: Language) -> &'static str {
+    if raw.starts_with("UninstallForUser") {
+        lang.pick("Removed", "Đã gỡ")
+    } else if raw == "Disable" {
+        lang.pick("Disabled", "Đã tắt")
+    } else if raw == "Enable" {
+        lang.pick("Enabled", "Đã bật lại")
+    } else if raw == "RestoreExisting" {
+        lang.pick("Restored", "Đã khôi phục")
+    } else if raw == "UninstallSystemUpdate" {
+        lang.pick("Reset updates", "Gỡ cập nhật")
+    } else {
+        lang.pick("Updated", "Đã cập nhật")
+    }
+}
+
+/// Formats an RFC-3339 / ISO-8601 timestamp into clean human-readable time (no nanoseconds/T/Z).
+pub fn format_friendly_timestamp(iso: &str, lang: Language) -> String {
+    if let Ok(ts) = iso.trim().parse::<jiff::Timestamp>() {
+        let local = ts.to_zoned(jiff::tz::TimeZone::system());
+        let dt = local.datetime();
+        let tz_suffix = if local.offset() == jiff::tz::Offset::UTC {
+            " UTC"
+        } else {
+            ""
+        };
+        return match lang {
+            Language::Vietnamese => format!(
+                "{:02}/{:02}/{:04} · {:02}:{:02}{tz_suffix}",
+                dt.day(),
+                dt.month(),
+                dt.year(),
+                dt.hour(),
+                dt.minute()
+            ),
+            Language::English => {
+                let month = match dt.month() {
+                    1 => "Jan",
+                    2 => "Feb",
+                    3 => "Mar",
+                    4 => "Apr",
+                    5 => "May",
+                    6 => "Jun",
+                    7 => "Jul",
+                    8 => "Aug",
+                    9 => "Sep",
+                    10 => "Oct",
+                    11 => "Nov",
+                    12 => "Dec",
+                    _ => "",
+                };
+                format!(
+                    "{month} {:02}, {:04} · {:02}:{:02}{tz_suffix}",
+                    dt.day(),
+                    dt.year(),
+                    dt.hour(),
+                    dt.minute()
+                )
+            }
+        };
+    }
+    // Fallback for already-formatted timestamps (e.g. `2026-12-28 10:32:14`)
+    iso.trim().to_string()
+}
+
+/// Converts internal snapshot labels containing raw UUIDs (`Auto pre-operation (<uuid>)`,
+/// `CLI pre-op (<uuid>)`, `Saved state`) into clean, user-friendly titles.
+pub fn friendly_snapshot_label(raw: &str, lang: Language) -> String {
+    let trimmed = raw.trim();
+    if trimmed.starts_with("Auto pre-operation") {
+        lang.pick("Auto-saved before changes", "Tự động lưu trước thao tác")
+            .to_string()
+    } else if trimmed.starts_with("CLI pre-op") {
+        lang.pick("Auto-saved (CLI)", "Tự động lưu (CLI)")
+            .to_string()
+    } else if trimmed.eq_ignore_ascii_case("Saved state") || trimmed.is_empty() {
+        lang.pick("Manual save", "Lưu thủ công").to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+/// Separates raw `http://` / `https://` reference URLs from a catalog summary so the main
+/// Inspector description stays clean and concise while links remain accessible in Technical Details.
+pub fn split_summary_urls(raw: &str) -> (String, Vec<String>) {
+    let mut clean_lines = Vec::new();
+    let mut urls = Vec::new();
+
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+            urls.push(trimmed.to_string());
+            continue;
+        }
+        // Also extract inline URLs without breaking surrounding sentence flow
+        let mut kept_words = Vec::new();
+        for tok in trimmed.split_whitespace() {
+            let stripped =
+                tok.trim_matches(|c| matches!(c, '(' | ')' | '[' | ']' | '<' | '>' | ',' | '.'));
+            if stripped.starts_with("http://") || stripped.starts_with("https://") {
+                urls.push(stripped.to_string());
+            } else {
+                kept_words.push(tok);
+            }
+        }
+        let cleaned = kept_words.join(" ");
+        let cleaned = cleaned.trim_end_matches(':').trim();
+        if !cleaned.is_empty() {
+            clean_lines.push(cleaned.to_string());
+        }
+    }
+
+    (clean_lines.join("\n"), urls)
 }
 
 /// Plain-language user-facing tier labels (avoids cryptic jargon while preserving accuracy).

@@ -11,13 +11,14 @@ pub mod packages;
 pub mod profiles;
 pub mod settings;
 
-use crate::backend::{GuiController, UiCommand};
+use crate::backend::{ActiveTaskKind, GuiController, UiCommand};
 use crate::i18n::Language;
 use crate::state::{AppState, CategoryFilter, NavTab};
 use crate::theme::{Palette, ThemeMode, apply_theme, configure_unicode_fonts};
 use crate::ui_kit::{
-    CONTROL_H, icon_label_job, icon_text, nav_item_button, primary_icon_button,
-    secondary_icon_button, semibold, status_icon_row,
+    CONTROL_H, app_icon, friendly_action_progress_verb, humanize_package_id, icon_label_job,
+    icon_text, nav_item_button, pill_badge, primary_icon_button, secondary_icon_button, semibold,
+    status_icon_row,
 };
 use appdock_adb::AdbConnectionKind;
 use appdock_core::ApkInstallOptions;
@@ -162,6 +163,30 @@ impl AppDockApp {
                     self.state.selected_packages.insert(pid.clone());
                     self.state.focused_package = Some(pid);
                 }
+            }
+            if self.frames_after_load == 0
+                && std::env::var_os("APPDOCK_SCREENSHOT_SHOW_PROGRESS").is_some()
+            {
+                let sample_pkg = self
+                    .state
+                    .rows
+                    .iter()
+                    .find(|r| !r.classification.safety_locked)
+                    .map(|r| r.package.package_id.clone());
+                self.state.batch_progress = crate::state::BatchProgressState {
+                    running: true,
+                    preparing_snapshot: false,
+                    cancel_requested: false,
+                    current_step: 4,
+                    total_steps: 14,
+                    completed_steps: 3,
+                    succeeded: 3,
+                    failed: 0,
+                    current_package: sample_pkg,
+                    current_action: Some(appdock_safety::PackageAction::UninstallForUser {
+                        keep_data: false,
+                    }),
+                };
             }
             self.frames_after_load += 1;
             if self.frames_after_load >= 6 && !self.screenshot_requested {
@@ -319,7 +344,7 @@ impl eframe::App for AppDockApp {
                         }
                     });
 
-                    // Refresh reloads BOTH devices and active user's app list!
+                    // Refresh reloads devices + active user's app list (and history on Recovery tab!)
                     ui.add_enabled_ui(!self.state.loading_packages, |ui| {
                         if secondary_icon_button(
                             ui,
@@ -337,6 +362,9 @@ impl eframe::App for AppDockApp {
                                 self.state.loading_packages = true;
                             }
                             self.controller.send(UiCommand::RefreshDevices);
+                            if self.state.active_tab == NavTab::Recovery {
+                                self.controller.send(UiCommand::RefreshHistory);
+                            }
                         }
                     });
 
@@ -398,44 +426,67 @@ impl eframe::App for AppDockApp {
                 });
             });
 
-        // 2. Optional Active Task Strip (appears ONLY while checking safety plan, applying batch, or installing)
-        if self.state.batch_running || self.state.apk_install_running || self.state.dry_run_loading
+        // 2. Calm Lightweight Activity Strip (for quick tasks: safety check, export, snapshot, Wi-Fi)
+        if !self.state.batch_progress.running
+            && !self.state.apk_install_running
+            && (self.state.dry_run_loading || self.state.active_task.is_some())
         {
             egui::Panel::bottom("active_task_bar")
                 .frame(
                     egui::Frame::new()
                         .fill(pal.bg_card)
-                        .inner_margin(Margin::symmetric(16, 8))
+                        .inner_margin(Margin::symmetric(16, 9))
                         .stroke(Stroke::new(1.0, pal.border)),
                 )
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        ui.spinner();
-                        let label = if self.state.batch_running {
-                            format!(
-                                "{} ({})",
-                                lang.pick("Applying changes...", "Đang áp dụng thay đổi..."),
-                                self.state.batch_total_steps
-                            )
-                        } else if self.state.apk_install_running {
-                            lang.pick("Installing APK...", "Đang cài đặt APK...")
-                                .to_string()
-                        } else {
+                        ui.spacing_mut().item_spacing.x = 10.0;
+                        ui.add(egui::Spinner::new().size(16.0).color(pal.accent));
+                        let label = if self.state.dry_run_loading {
                             lang.pick("Checking safety rules...", "Đang kiểm tra an toàn...")
                                 .to_string()
+                        } else if let Some(ref task) = self.state.active_task {
+                            match task.kind {
+                                ActiveTaskKind::SavingState => lang
+                                    .pick("Saving app state...", "Đang lưu trạng thái ứng dụng...")
+                                    .to_string(),
+                                ActiveTaskKind::ExportingApk => {
+                                    let name = task
+                                        .subject
+                                        .as_deref()
+                                        .map(humanize_package_id)
+                                        .unwrap_or_default();
+                                    if name.is_empty() {
+                                        lang.pick("Exporting APK...", "Đang xuất tệp APK...")
+                                            .to_string()
+                                    } else {
+                                        format!(
+                                            "{} {name}...",
+                                            lang.pick("Exporting APK for", "Đang xuất APK:")
+                                        )
+                                    }
+                                }
+                                ActiveTaskKind::ConnectingWifi => {
+                                    let ep = task.subject.as_deref().unwrap_or("");
+                                    format!(
+                                        "{} {ep}...",
+                                        lang.pick("Connecting to", "Đang kết nối tới")
+                                    )
+                                }
+                                ActiveTaskKind::PairingWifi => lang
+                                    .pick("Pairing wireless device...", "Đang ghép đôi thiết bị...")
+                                    .to_string(),
+                                ActiveTaskKind::SyncingDevice => lang
+                                    .pick(
+                                        "Checking device state...",
+                                        "Đang đối chiếu trạng thái thiết bị...",
+                                    )
+                                    .to_string(),
+                            }
+                        } else {
+                            String::new()
                         };
                         ui.label(semibold(label, 13.5, pal.accent));
-                        if self.state.batch_running
-                            && secondary_icon_button(
-                                ui,
-                                pal,
-                                Some(Icon::X),
-                                lang.pick("Cancel", "Hủy"),
-                            )
-                            .clicked()
-                        {
-                            self.controller.send(UiCommand::CancelActiveBatch);
-                        }
                     });
                 });
         }
@@ -686,7 +737,7 @@ impl eframe::App for AppDockApp {
                         packages::render_packages_view(ui, &mut self.state, &self.controller);
                     }
                     NavTab::Recovery => {
-                        history::render_history_view(ui, &self.state, &self.controller);
+                        history::render_history_view(ui, &mut self.state, &self.controller);
                     }
                     NavTab::Profiles => {
                         profiles::render_profiles_view(ui, &mut self.state, &self.controller);
@@ -703,6 +754,9 @@ impl eframe::App for AppDockApp {
 
         // Review Changes Confirmation Sheet
         dry_run::render_dry_run_modal(&ctx, &mut self.state, &self.controller);
+
+        // Live Step-by-Step Progress Sheet (Batch Execution & APK Installation)
+        render_progress_modal(&ctx, &mut self.state, &self.controller);
 
         // Optional automated screenshot capture
         self.handle_optional_screenshot(&ctx);
@@ -793,4 +847,249 @@ fn detect_graphics_adapter(cc: &eframe::CreationContext<'_>) -> String {
         return "OpenGL (glow)".to_string();
     }
     "Default".to_string()
+}
+
+/// Centered Apple-style Progress Sheet shown while executing batch changes or installing APKs.
+/// Displays exact `completed / total` progress bar, active app icon + name, live tally pills,
+/// and an immediately responsive Stop button (`controller.cancel_active_batch()`).
+fn render_progress_modal(ctx: &egui::Context, state: &mut AppState, controller: &GuiController) {
+    let show_batch = state.batch_progress.running;
+    let show_install = state.apk_install_running;
+    if !show_batch && !show_install {
+        return;
+    }
+
+    let pal = Palette::for_mode(state.theme);
+    let dark = state.theme == ThemeMode::Dark;
+    let lang = state.lang;
+
+    let title = if show_install {
+        lang.pick("Installing APK", "Đang cài đặt APK")
+    } else if state.batch_progress.preparing_snapshot {
+        lang.pick("Preparing Changes", "Đang chuẩn bị")
+    } else if let Some(act) = state.batch_progress.current_action {
+        match act {
+            appdock_safety::PackageAction::UninstallForUser { .. } => {
+                lang.pick("Removing Apps", "Đang gỡ ứng dụng")
+            }
+            appdock_safety::PackageAction::Disable => {
+                lang.pick("Disabling Apps", "Đang tắt ứng dụng")
+            }
+            appdock_safety::PackageAction::Enable => {
+                lang.pick("Enabling Apps", "Đang bật lại ứng dụng")
+            }
+            appdock_safety::PackageAction::RestoreExisting => {
+                lang.pick("Restoring Apps", "Đang khôi phục ứng dụng")
+            }
+            appdock_safety::PackageAction::UninstallSystemUpdate => {
+                lang.pick("Resetting Updates", "Đang gỡ bản cập nhật")
+            }
+        }
+    } else {
+        lang.pick("Applying Changes", "Đang áp dụng thay đổi")
+    };
+
+    // Subtle dimmed modal scrim blocking accidental background clicks
+    let screen = ctx.content_rect();
+    egui::Area::new(egui::Id::unique("progress_modal_scrim"))
+        .order(egui::Order::Middle)
+        .fixed_pos(screen.min)
+        .show(ctx, |ui| {
+            let (rect, _) = ui.allocate_exact_size(screen.size(), egui::Sense::click());
+            ui.painter()
+                .rect_filled(rect, 0.0, egui::Color32::from_black_alpha(72));
+        });
+
+    egui::Window::new(title)
+        .order(egui::Order::Foreground)
+        .fade_in(false)
+        .collapsible(false)
+        .resizable(false)
+        .default_width(440.0)
+        .min_width(420.0)
+        .max_width(440.0)
+        .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+        .frame(
+            egui::Frame::window(&ctx.global_style())
+                .fill(pal.bg_card)
+                .stroke(Stroke::new(1.0, pal.border))
+                .corner_radius(CornerRadius::same(14))
+                .inner_margin(Margin::same(20)),
+        )
+        .show(ctx, |ui| {
+            if show_install {
+                let pkg_name = state.apk_install_label.as_deref().unwrap_or("package.apk");
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 10.0;
+                    ui.add(egui::Spinner::new().size(20.0).color(pal.accent));
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        ui.label(semibold(pkg_name, 14.5, pal.text_primary));
+                        let sub = if state.apk_install_splits > 1 {
+                            format!(
+                                "{} ({} {})",
+                                lang.pick(
+                                    "Transferring and verifying package...",
+                                    "Đang chuyển và xác minh gói cài đặt..."
+                                ),
+                                state.apk_install_splits,
+                                lang.pick("files", "tệp")
+                            )
+                        } else {
+                            lang.pick(
+                                "Transferring and verifying package...",
+                                "Đang chuyển và xác minh gói cài đặt...",
+                            )
+                            .to_string()
+                        };
+                        ui.label(egui::RichText::new(sub).size(12.5).color(pal.text_muted));
+                    });
+                });
+                ui.add_space(12.0);
+                ui.add(
+                    egui::ProgressBar::new(0.5)
+                        .animate(true)
+                        .desired_height(7.0)
+                        .fill(pal.accent)
+                        .corner_radius(CornerRadius::same(4)),
+                );
+                return;
+            }
+
+            let bp = state.batch_progress.clone();
+            let total = bp.total_steps.max(1);
+            let done = bp.completed_steps.min(total);
+            let active_step = bp.current_step.clamp(1, total);
+
+            if bp.preparing_snapshot {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 10.0;
+                    ui.add(egui::Spinner::new().size(18.0).color(pal.accent));
+                    ui.label(semibold(
+                        lang.pick(
+                            "Saving app state before applying changes...",
+                            "Đang lưu trạng thái ứng dụng trước khi thực hiện...",
+                        ),
+                        14.0,
+                        pal.text_primary,
+                    ));
+                });
+                ui.add_space(12.0);
+                ui.add(
+                    egui::ProgressBar::new(0.15)
+                        .animate(true)
+                        .desired_height(7.0)
+                        .fill(pal.accent)
+                        .corner_radius(CornerRadius::same(4)),
+                );
+            } else {
+                let frac = (done as f32 / total as f32).clamp(0.0, 1.0);
+                let pct = (frac * 100.0).round() as u32;
+
+                // Top counter row: "Đang xử lý 3 / 14" ... "21%"
+                ui.horizontal(|ui| {
+                    let verb = bp.current_action.map_or_else(
+                        || lang.pick("Processing", "Đang xử lý"),
+                        |a| friendly_action_progress_verb(a, lang),
+                    );
+                    ui.label(semibold(
+                        format!("{verb} {active_step} / {total}"),
+                        14.5,
+                        pal.text_primary,
+                    ));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(semibold(format!("{pct}%"), 13.5, pal.accent));
+                    });
+                });
+
+                ui.add_space(8.0);
+                ui.add(
+                    egui::ProgressBar::new(frac)
+                        .desired_height(8.0)
+                        .fill(pal.accent)
+                        .corner_radius(CornerRadius::same(4)),
+                );
+
+                // Current app tile with icon + name
+                if let Some(ref pid) = bp.current_package {
+                    ui.add_space(12.0);
+                    let friendly = humanize_package_id(pid.as_str());
+                    egui::Frame::new()
+                        .fill(pal.bg_surface)
+                        .stroke(Stroke::new(1.0, pal.border))
+                        .corner_radius(CornerRadius::same(10))
+                        .inner_margin(Margin::symmetric(12, 9))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 10.0;
+                                app_icon(
+                                    ui,
+                                    pal,
+                                    dark,
+                                    state.icon_texture(pid),
+                                    pid.as_str(),
+                                    &friendly,
+                                    None,
+                                    28.0,
+                                );
+                                ui.vertical(|ui| {
+                                    ui.spacing_mut().item_spacing.y = 1.0;
+                                    ui.add(
+                                        egui::Label::new(semibold(
+                                            &friendly,
+                                            14.0,
+                                            pal.text_primary,
+                                        ))
+                                        .truncate(),
+                                    );
+                                    ui.add(
+                                        egui::Label::new(
+                                            egui::RichText::new(pid.as_str())
+                                                .size(12.0)
+                                                .color(pal.text_muted),
+                                        )
+                                        .truncate(),
+                                    );
+                                });
+                            });
+                        });
+                }
+
+                // Live tally + Stop button
+                ui.add_space(12.0);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    pill_badge(
+                        ui,
+                        &format!("{} {}", bp.succeeded, lang.pick("done", "thành công")),
+                        pal.success,
+                        pal.success_soft,
+                    );
+                    if bp.failed > 0 {
+                        pill_badge(
+                            ui,
+                            &format!("{} {}", bp.failed, lang.pick("failed", "lỗi")),
+                            pal.danger,
+                            pal.danger_soft,
+                        );
+                    }
+
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let stopping = bp.cancel_requested;
+                        ui.add_enabled_ui(!stopping, |ui| {
+                            let lbl = if stopping {
+                                lang.pick("Stopping...", "Đang dừng...")
+                            } else {
+                                lang.pick("Stop", "Dừng lại")
+                            };
+                            if secondary_icon_button(ui, pal, Some(Icon::X), lbl).clicked() {
+                                controller.cancel_active_batch();
+                                state.batch_progress.cancel_requested = true;
+                            }
+                        });
+                    });
+                });
+            }
+        });
 }

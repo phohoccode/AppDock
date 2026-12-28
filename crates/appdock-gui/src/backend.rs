@@ -26,10 +26,10 @@ use appdock_classify::{
 };
 use appdock_core::{
     ApkExportFormat, ApkExportReport, ApkExporter, ApkInstallOptions, ApkInstallOutcome,
-    ApkInstallReport, ApkInstaller, BatchExecutionReport, BatchExecutor, DeviceLockRegistry,
-    DryRunPlanner, DryRunReport, ExecutionOptions, ProfileEngine, ProfileEvaluation,
-    ReconciliationReport, RecoveryEngine, SinglePackageLiveState, SnapshotDiff, SnapshotEngine,
-    UndoPlanProposal, WrittenRecoveryScripts, force_stop_package, launch_package,
+    ApkInstallReport, ApkInstaller, BatchExecutionReport, BatchExecutor, BatchProgressUpdate,
+    DeviceLockRegistry, DryRunPlanner, DryRunReport, ExecutionOptions, ProfileEngine,
+    ProfileEvaluation, ReconciliationReport, RecoveryEngine, SinglePackageLiveState, SnapshotDiff,
+    SnapshotEngine, UndoPlanProposal, WrittenRecoveryScripts, force_stop_package, launch_package,
     verify_single_package_state,
 };
 use appdock_safety::{
@@ -41,8 +41,8 @@ use appdock_store::{
 };
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 use tokio::sync::{Semaphore, mpsc};
 use tokio_util::sync::CancellationToken;
@@ -72,6 +72,16 @@ impl PackageRowView {
             search_haystack,
         }
     }
+}
+
+/// Lightweight foreground task indicator for non-batch operations (export, snapshot, Wi-Fi).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActiveTaskKind {
+    SavingState,
+    ExportingApk,
+    ConnectingWifi,
+    PairingWifi,
+    SyncingDevice,
 }
 
 /// Summary of an operation and its journal items for History view.
@@ -231,12 +241,22 @@ pub enum UiEvent {
         view_gen: u64,
         report: DryRunReport,
     },
+    BatchPreparing {
+        total_steps: usize,
+        capturing_snapshot: bool,
+    },
     BatchStarted {
         plan_id: String,
         total_steps: usize,
     },
+    BatchStepProgress(BatchProgressUpdate),
     BatchFinished {
         report: BatchExecutionReport,
+    },
+    TaskBusyChanged {
+        kind: ActiveTaskKind,
+        subject: Option<String>,
+        busy: bool,
     },
     SnapshotCaptured(PackageStateSnapshot),
     SnapshotDiffReady {
@@ -283,6 +303,7 @@ pub struct GuiController {
     cmd_tx: mpsc::UnboundedSender<UiCommand>,
     evt_rx: mpsc::UnboundedReceiver<UiEvent>,
     active_view_gen: Arc<AtomicU64>,
+    active_batch_cancel: Arc<StdMutex<Option<CancellationToken>>>,
     _runtime: Option<tokio::runtime::Runtime>,
 }
 
@@ -306,6 +327,7 @@ impl GuiController {
         let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
         let (evt_tx, evt_rx) = mpsc::unbounded_channel();
         let active_view_gen = Arc::new(AtomicU64::new(0));
+        let active_batch_cancel = Arc::new(StdMutex::new(None));
 
         let actor = BackendActor::new(
             adb.clone(),
@@ -318,6 +340,7 @@ impl GuiController {
             evt_tx,
             repaint_cb,
             Arc::clone(&active_view_gen),
+            Arc::clone(&active_batch_cancel),
         );
         rt.spawn(actor.run(cmd_rx));
 
@@ -325,6 +348,7 @@ impl GuiController {
             cmd_tx,
             evt_rx,
             active_view_gen,
+            active_batch_cancel,
             _runtime: Some(rt),
         })
     }
@@ -339,6 +363,7 @@ impl GuiController {
         let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
         let (evt_tx, evt_rx) = mpsc::unbounded_channel();
         let active_view_gen = Arc::new(AtomicU64::new(0));
+        let active_batch_cancel = Arc::new(StdMutex::new(None));
 
         let actor = BackendActor::new(
             transport,
@@ -351,6 +376,7 @@ impl GuiController {
             evt_tx,
             Arc::new(|| {}),
             Arc::clone(&active_view_gen),
+            Arc::clone(&active_batch_cancel),
         );
         tokio::spawn(actor.run(cmd_rx));
 
@@ -358,12 +384,31 @@ impl GuiController {
             cmd_tx,
             evt_rx,
             active_view_gen,
+            active_batch_cancel,
             _runtime: None,
         }
     }
 
     pub fn send(&self, cmd: UiCommand) {
+        if matches!(cmd, UiCommand::CancelActiveBatch) {
+            self.cancel_active_batch();
+            return;
+        }
         let _ = self.cmd_tx.send(cmd);
+    }
+
+    /// Immediately signals cooperative cancellation to any in-flight batch/install operation
+    /// without waiting behind `cmd_rx` in the backend actor loop.
+    pub fn cancel_active_batch(&self) -> bool {
+        let guard = self
+            .active_batch_cancel
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(ref token) = *guard {
+            token.cancel();
+            return true;
+        }
+        false
     }
 
     pub fn drain_events(&mut self) -> Vec<UiEvent> {
@@ -408,7 +453,7 @@ struct BackendActor {
     /// Sealed execution plans live strictly inside the backend (GUI cannot forge/mutate them).
     pending_plans: HashMap<String, ValidatedExecutionPlan>,
     view_cancel: CancellationToken,
-    batch_cancel: Option<CancellationToken>,
+    active_batch_cancel: Arc<StdMutex<Option<CancellationToken>>>,
 }
 
 impl BackendActor {
@@ -424,6 +469,7 @@ impl BackendActor {
         evt_tx: mpsc::UnboundedSender<UiEvent>,
         repaint_cb: Arc<dyn Fn() + Send + Sync>,
         active_view_gen: Arc<AtomicU64>,
+        active_batch_cancel: Arc<StdMutex<Option<CancellationToken>>>,
     ) -> Self {
         let external_label = catalog_mgr.as_ref().and_then(|m| {
             m.installed_catalogs()
@@ -454,8 +500,16 @@ impl BackendActor {
             last_packages: Vec::new(),
             pending_plans: HashMap::new(),
             view_cancel: CancellationToken::new(),
-            batch_cancel: None,
+            active_batch_cancel,
         }
+    }
+
+    fn set_active_batch_cancel(&self, token: Option<CancellationToken>) {
+        let mut guard = self
+            .active_batch_cancel
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *guard = token;
     }
 
     fn emit(&self, ev: UiEvent) {
@@ -484,7 +538,12 @@ impl BackendActor {
             self.handle_command(cmd).await;
         }
         self.view_cancel.cancel();
-        if let Some(bc) = self.batch_cancel.take() {
+        if let Some(bc) = self
+            .active_batch_cancel
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+        {
             bc.cancel();
         }
     }
@@ -523,12 +582,12 @@ impl BackendActor {
                     .await;
             }
             UiCommand::CancelActiveBatch => {
-                if let Some(ref c) = self.batch_cancel {
+                if let Some(ref c) = *self
+                    .active_batch_cancel
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                {
                     c.cancel();
-                    self.emit(UiEvent::StatusNotice(
-                        "Cancellation requested; waiting for in-flight step to finish cleanly."
-                            .into(),
-                    ));
                 }
             }
             UiCommand::CaptureSnapshot { label } => self.cmd_capture_snapshot(label).await,
@@ -1183,6 +1242,12 @@ impl BackendActor {
             return;
         };
 
+        let total_steps = plan.steps().len();
+        self.emit(UiEvent::BatchPreparing {
+            total_steps,
+            capturing_snapshot: capture_snapshot_first,
+        });
+
         let snapshot_id = if capture_snapshot_first {
             let snap_res = SnapshotEngine::capture_snapshot(
                 self.transport.as_ref(),
@@ -1196,7 +1261,6 @@ impl BackendActor {
             match snap_res {
                 Ok(snap) => {
                     let id = snap.snapshot_id.clone();
-                    self.emit(UiEvent::SnapshotCaptured(snap));
                     Some(id)
                 }
                 Err(e) => {
@@ -1211,14 +1275,16 @@ impl BackendActor {
         };
 
         let batch_cancel = CancellationToken::new();
-        self.batch_cancel = Some(batch_cancel.clone());
+        self.set_active_batch_cancel(Some(batch_cancel.clone()));
         self.emit(UiEvent::BatchStarted {
             plan_id: plan.plan_id().to_string(),
-            total_steps: plan.steps().len(),
+            total_steps,
         });
 
         let sess_gen = Arc::clone(&self.session_gen);
-        let exec_res = BatchExecutor::execute(
+        let prog_tx = self.evt_tx.clone();
+        let prog_repaint = Arc::clone(&self.repaint_cb);
+        let exec_res = BatchExecutor::execute_with_progress(
             self.transport.as_ref(),
             &mut self.store,
             &self.locks,
@@ -1230,9 +1296,13 @@ impl BackendActor {
             },
             move || sess_gen.load(Ordering::SeqCst),
             batch_cancel,
+            move |upd| {
+                let _ = prog_tx.send(UiEvent::BatchStepProgress(upd));
+                (prog_repaint)();
+            },
         )
         .await;
-        self.batch_cancel = None;
+        self.set_active_batch_cancel(None);
 
         match exec_res {
             Ok(report) => {
@@ -1272,6 +1342,11 @@ impl BackendActor {
         let (Some(dev), Some(uid)) = (self.selected_device.clone(), self.selected_user_id) else {
             return;
         };
+        self.emit(UiEvent::TaskBusyChanged {
+            kind: ActiveTaskKind::SavingState,
+            subject: None,
+            busy: true,
+        });
         let res = SnapshotEngine::capture_snapshot(
             self.transport.as_ref(),
             &mut self.store,
@@ -1281,6 +1356,11 @@ impl BackendActor {
             self.view_cancel.clone(),
         )
         .await;
+        self.emit(UiEvent::TaskBusyChanged {
+            kind: ActiveTaskKind::SavingState,
+            subject: None,
+            busy: false,
+        });
         match res {
             Ok(snap) => {
                 self.emit(UiEvent::SnapshotCaptured(snap));
@@ -1294,6 +1374,11 @@ impl BackendActor {
         let Some(dev) = self.selected_device.clone() else {
             return;
         };
+        self.emit(UiEvent::TaskBusyChanged {
+            kind: ActiveTaskKind::SyncingDevice,
+            subject: None,
+            busy: true,
+        });
         let res = RecoveryEngine::reconcile_device_journal(
             self.transport.as_ref(),
             &mut self.store,
@@ -1301,6 +1386,11 @@ impl BackendActor {
             self.view_cancel.clone(),
         )
         .await;
+        self.emit(UiEvent::TaskBusyChanged {
+            kind: ActiveTaskKind::SyncingDevice,
+            subject: None,
+            busy: false,
+        });
         match res {
             Ok(rep) => {
                 self.emit(UiEvent::JournalReconciled(rep));
@@ -1555,7 +1645,18 @@ impl BackendActor {
         let Some(ref adb) = self.raw_adb else {
             return;
         };
-        match adb.connect_wifi(endpoint).await {
+        self.emit(UiEvent::TaskBusyChanged {
+            kind: ActiveTaskKind::ConnectingWifi,
+            subject: Some(endpoint.to_string()),
+            busy: true,
+        });
+        let res = adb.connect_wifi(endpoint).await;
+        self.emit(UiEvent::TaskBusyChanged {
+            kind: ActiveTaskKind::ConnectingWifi,
+            subject: None,
+            busy: false,
+        });
+        match res {
             Ok(msg) => {
                 info!(endpoint, msg, "Wireless ADB connected");
                 self.emit(UiEvent::StatusNotice(msg));
@@ -1569,7 +1670,18 @@ impl BackendActor {
         let Some(ref adb) = self.raw_adb else {
             return;
         };
-        match adb.pair_wireless(endpoint, code).await {
+        self.emit(UiEvent::TaskBusyChanged {
+            kind: ActiveTaskKind::PairingWifi,
+            subject: Some(endpoint.to_string()),
+            busy: true,
+        });
+        let res = adb.pair_wireless(endpoint, code).await;
+        self.emit(UiEvent::TaskBusyChanged {
+            kind: ActiveTaskKind::PairingWifi,
+            subject: None,
+            busy: false,
+        });
+        match res {
             Ok(msg) => {
                 info!(endpoint, msg, "Wireless Debugging paired");
                 self.emit(UiEvent::StatusNotice(msg));
@@ -1602,7 +1714,7 @@ impl BackendActor {
         });
 
         let cancel = CancellationToken::new();
-        self.batch_cancel = Some(cancel.clone());
+        self.set_active_batch_cancel(Some(cancel.clone()));
         let res = ApkInstaller::install(
             self.transport.as_ref(),
             &mut self.store,
@@ -1614,7 +1726,7 @@ impl BackendActor {
             cancel,
         )
         .await;
-        self.batch_cancel = None;
+        self.set_active_batch_cancel(None);
 
         match res {
             Ok(report) => {
@@ -1643,7 +1755,12 @@ impl BackendActor {
             self.emit(UiEvent::ErrorNotice("No active device selected.".into()));
             return;
         };
-        match ApkExporter::export_package(
+        self.emit(UiEvent::TaskBusyChanged {
+            kind: ActiveTaskKind::ExportingApk,
+            subject: Some(package_id.as_str().to_string()),
+            busy: true,
+        });
+        let res = ApkExporter::export_package(
             self.transport.as_ref(),
             &dev,
             uid,
@@ -1652,8 +1769,13 @@ impl BackendActor {
             format,
             self.view_cancel.clone(),
         )
-        .await
-        {
+        .await;
+        self.emit(UiEvent::TaskBusyChanged {
+            kind: ActiveTaskKind::ExportingApk,
+            subject: None,
+            busy: false,
+        });
+        match res {
             Ok(report) => self.emit(UiEvent::ApkExportFinished(report)),
             Err(e) => self.emit(UiEvent::ErrorNotice(format!("APK export failed: {e}"))),
         }

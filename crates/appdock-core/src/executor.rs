@@ -19,7 +19,8 @@ use crate::snapshot::live_matches_target;
 use appdock_adb::{AdbError, AdbTransport};
 use appdock_android::PackageId;
 use appdock_safety::{
-    UserAcknowledgments, ValidatedExecutionPlan, ValidatedStep, probe_dynamic_protections,
+    PackageAction, UserAcknowledgments, ValidatedExecutionPlan, ValidatedStep,
+    probe_dynamic_protections,
 };
 use appdock_store::{AppDockStore, JournalOperationRecord, JournalOperationStatus, NewJournalItem};
 use jiff::Timestamp;
@@ -97,6 +98,24 @@ pub enum StepExecutionOutcome {
     Interrupted,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BatchStepPhase {
+    Running,
+    Finished(StepExecutionOutcome),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BatchProgressUpdate {
+    /// 1-based index of the step being processed.
+    pub step_index: usize,
+    pub total_steps: usize,
+    pub package_id: PackageId,
+    pub action: PackageAction,
+    pub phase: BatchStepPhase,
+    pub succeeded_so_far: usize,
+    pub failed_so_far: usize,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StepExecutionRecord {
     pub item_id: i64,
@@ -137,6 +156,39 @@ impl BatchExecutor {
     where
         T: AdbTransport + ?Sized,
         G: Fn() -> u64,
+    {
+        Self::execute_with_progress(
+            transport,
+            store,
+            locks,
+            plan,
+            ack,
+            options,
+            current_session_generation,
+            cancel,
+            |_| {},
+        )
+        .await
+    }
+
+    /// Executes a sealed [`ValidatedExecutionPlan`] while reporting per-step progress updates
+    /// immediately before and after each package mutation.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn execute_with_progress<T, G, F>(
+        transport: &T,
+        store: &mut AppDockStore,
+        locks: &DeviceLockRegistry,
+        plan: &ValidatedExecutionPlan,
+        ack: UserAcknowledgments,
+        options: ExecutionOptions,
+        current_session_generation: G,
+        cancel: CancellationToken,
+        mut on_progress: F,
+    ) -> CoreResult<BatchExecutionReport>
+    where
+        T: AdbTransport + ?Sized,
+        G: Fn() -> u64,
+        F: FnMut(BatchProgressUpdate),
     {
         // 1. Plan freshness, acknowledgments, and non-empty check.
         plan.check_freshness(Timestamp::now())?;
@@ -280,8 +332,11 @@ impl BatchExecutor {
         }
 
         // 8. Execute sequentially with cancellation, TOCTOU checks, write-ahead journal, and post-checks.
-        let mut records = Vec::with_capacity(planned_rows.len());
+        let total_steps = planned_rows.len();
+        let mut records = Vec::with_capacity(total_steps);
         let mut had_failure = false;
+        let mut succeeded_so_far = 0usize;
+        let mut failed_so_far = 0usize;
         let mut halted_status: Option<JournalOperationStatus> = None;
 
         for (pos, (item_id, step, cmds)) in planned_rows.iter().enumerate() {
@@ -297,6 +352,16 @@ impl BatchExecutor {
                 halted_status = Some(JournalOperationStatus::Cancelled);
                 break;
             }
+
+            on_progress(BatchProgressUpdate {
+                step_index: pos + 1,
+                total_steps,
+                package_id: step.package_id.clone(),
+                action: step.effective_action,
+                phase: BatchStepPhase::Running,
+                succeeded_so_far,
+                failed_so_far,
+            });
 
             // Re-check session generation (detects reconnect during batch!).
             let cur_gen = current_session_generation();
@@ -344,16 +409,27 @@ impl BatchExecutor {
                     break;
                 }
                 Err(e) => {
-                    let msg = format!("Lost device before step '{}': {e}", step.package_id);
-                    warn!(op_id = %op_id, "{msg}");
-                    mark_remaining_items(
-                        store,
-                        &planned_rows[pos..],
-                        &mut records,
-                        StepExecutionOutcome::Interrupted,
-                        &msg,
-                    )?;
-                    halted_status = Some(JournalOperationStatus::Interrupted);
+                    if cancel.is_cancelled() {
+                        mark_remaining_items(
+                            store,
+                            &planned_rows[pos..],
+                            &mut records,
+                            StepExecutionOutcome::Skipped,
+                            "Cancelled by user before step executed",
+                        )?;
+                        halted_status = Some(JournalOperationStatus::Cancelled);
+                    } else {
+                        let msg = format!("Lost device before step '{}': {e}", step.package_id);
+                        warn!(op_id = %op_id, "{msg}");
+                        mark_remaining_items(
+                            store,
+                            &planned_rows[pos..],
+                            &mut records,
+                            StepExecutionOutcome::Interrupted,
+                            &msg,
+                        )?;
+                        halted_status = Some(JournalOperationStatus::Interrupted);
+                    }
                     break;
                 }
             }
@@ -372,18 +448,29 @@ impl BatchExecutor {
             {
                 Ok(st) => st,
                 Err(e) => {
-                    let msg = format!(
-                        "Failed pre-step verification for '{}': {e}",
-                        step.package_id
-                    );
-                    mark_remaining_items(
-                        store,
-                        &planned_rows[pos..],
-                        &mut records,
-                        StepExecutionOutcome::Interrupted,
-                        &msg,
-                    )?;
-                    halted_status = Some(JournalOperationStatus::Interrupted);
+                    if cancel.is_cancelled() {
+                        mark_remaining_items(
+                            store,
+                            &planned_rows[pos..],
+                            &mut records,
+                            StepExecutionOutcome::Skipped,
+                            "Cancelled by user before step executed",
+                        )?;
+                        halted_status = Some(JournalOperationStatus::Cancelled);
+                    } else {
+                        let msg = format!(
+                            "Failed pre-step verification for '{}': {e}",
+                            step.package_id
+                        );
+                        mark_remaining_items(
+                            store,
+                            &planned_rows[pos..],
+                            &mut records,
+                            StepExecutionOutcome::Interrupted,
+                            &msg,
+                        )?;
+                        halted_status = Some(JournalOperationStatus::Interrupted);
+                    }
                     break;
                 }
             };
@@ -408,6 +495,16 @@ impl BatchExecutor {
                     cross_user_note: None,
                 });
                 had_failure = true;
+                failed_so_far += 1;
+                on_progress(BatchProgressUpdate {
+                    step_index: pos + 1,
+                    total_steps,
+                    package_id: step.package_id.clone(),
+                    action: step.effective_action,
+                    phase: BatchStepPhase::Finished(StepExecutionOutcome::Skipped),
+                    succeeded_so_far,
+                    failed_so_far,
+                });
                 continue;
             }
 
@@ -486,6 +583,16 @@ impl BatchExecutor {
                     detail: Some(uncertain_msg),
                     cross_user_note: None,
                 });
+                failed_so_far += 1;
+                on_progress(BatchProgressUpdate {
+                    step_index: pos + 1,
+                    total_steps,
+                    package_id: step.package_id.clone(),
+                    action: step.effective_action,
+                    phase: BatchStepPhase::Finished(StepExecutionOutcome::Uncertain),
+                    succeeded_so_far,
+                    failed_so_far,
+                });
                 // Remaining unstarted items stay `Pending` / marked Interrupted so recovery knows cleanly.
                 if pos + 1 < planned_rows.len() {
                     mark_remaining_items(
@@ -525,6 +632,16 @@ impl BatchExecutor {
                         observed_after_state: None,
                         detail: Some(msg),
                         cross_user_note: None,
+                    });
+                    failed_so_far += 1;
+                    on_progress(BatchProgressUpdate {
+                        step_index: pos + 1,
+                        total_steps,
+                        package_id: step.package_id.clone(),
+                        action: step.effective_action,
+                        phase: BatchStepPhase::Finished(StepExecutionOutcome::Uncertain),
+                        succeeded_so_far,
+                        failed_so_far,
                     });
                     if pos + 1 < planned_rows.len() {
                         mark_remaining_items(
@@ -580,6 +697,16 @@ impl BatchExecutor {
                     detail: None,
                     cross_user_note: cross_note,
                 });
+                succeeded_so_far += 1;
+                on_progress(BatchProgressUpdate {
+                    step_index: pos + 1,
+                    total_steps,
+                    package_id: step.package_id.clone(),
+                    action: step.effective_action,
+                    phase: BatchStepPhase::Finished(StepExecutionOutcome::Committed),
+                    succeeded_so_far,
+                    failed_so_far,
+                });
             } else {
                 let err_msg = cmd_error.unwrap_or_else(|| {
                     format!(
@@ -603,6 +730,16 @@ impl BatchExecutor {
                     cross_user_note: cross_note,
                 });
                 had_failure = true;
+                failed_so_far += 1;
+                on_progress(BatchProgressUpdate {
+                    step_index: pos + 1,
+                    total_steps,
+                    package_id: step.package_id.clone(),
+                    action: step.effective_action,
+                    phase: BatchStepPhase::Finished(StepExecutionOutcome::Failed),
+                    succeeded_so_far,
+                    failed_so_far,
+                });
 
                 if options.stop_on_item_failure && pos + 1 < planned_rows.len() {
                     mark_remaining_items(

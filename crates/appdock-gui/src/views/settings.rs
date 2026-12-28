@@ -1,15 +1,16 @@
 //! Apple macOS System Settings style view:
-//! - Uniform 34px controls & official Lucide vector icons
+//! - Centered 840px layout aligned with Recovery & Profiles
+//! - Flush-left form labels vertically centered beside exact 34px controls
 //! - Friendly validation hints when Connect/Pair inputs are empty
-//! - Collapsible Technical Diagnostics (ADB server, scan telemetry, live probes)
+//! - Fully localized collapsible Technical Diagnostics
 
 use crate::backend::{GuiController, UiCommand};
 use crate::i18n::Language;
 use crate::state::AppState;
 use crate::theme::{Palette, ThemeMode};
 use crate::ui_kit::{
-    card, primary_icon_button, secondary_icon_button, segmented_control, semibold, status_icon_row,
-    text_input,
+    CENTERED_PAGE_W, card, centered_scroll_page, form_row, primary_icon_button,
+    secondary_icon_button, segmented_control, semibold, status_icon_row, text_input,
 };
 use crate::views::catalogs;
 use appdock_safety::SafetyMode;
@@ -20,18 +21,15 @@ pub fn render_settings_view(ui: &mut egui::Ui, state: &mut AppState, controller:
     let pal = Palette::for_mode(state.theme);
     let lang = state.lang;
 
-    ui.label(semibold(
-        lang.pick("Settings", "Cài đặt"),
-        22.0,
-        pal.text_primary,
-    ));
-    ui.add_space(14.0);
+    centered_scroll_page(ui, CENTERED_PAGE_W, |ui| {
+        ui.label(semibold(
+            lang.pick("Settings", "Cài đặt"),
+            22.0,
+            pal.text_primary,
+        ));
+        ui.add_space(16.0);
 
-    egui::ScrollArea::vertical().show(ui, |ui| {
-        let max_w = (ui.available_width() - 12.0).min(780.0);
-        ui.set_max_width(max_w);
-
-        // 1. Appearance & Language
+        // 1. Appearance & Language (flush-left labels!)
         card(ui, pal, |ui| {
             ui.label(semibold(
                 lang.pick("Appearance & Language", "Giao diện & Ngôn ngữ"),
@@ -40,39 +38,29 @@ pub fn render_settings_view(ui: &mut egui::Ui, state: &mut AppState, controller:
             ));
             ui.add_space(12.0);
 
-            ui.horizontal(|ui| {
-                ui.add_sized(
-                    [150.0, 34.0],
-                    Label::new(semibold(
-                        lang.pick("Appearance", "Chủ đề"),
-                        14.0,
-                        pal.text_muted,
-                    )),
-                );
-                segmented_control(
-                    ui,
-                    pal,
-                    &mut state.theme,
-                    &[
-                        (ThemeMode::Light, lang.pick("Light", "Sáng")),
-                        (ThemeMode::Dark, lang.pick("Dark", "Tối")),
-                    ],
-                );
-            });
+            form_row(
+                ui,
+                pal,
+                160.0,
+                lang.pick("Appearance", "Chủ đề"),
+                |ui| {
+                    segmented_control(
+                        ui,
+                        pal,
+                        &mut state.theme,
+                        &[
+                            (ThemeMode::Light, lang.pick("Light", "Sáng")),
+                            (ThemeMode::Dark, lang.pick("Dark", "Tối")),
+                        ],
+                    );
+                },
+            );
 
             ui.add_space(8.0);
             ui.separator();
             ui.add_space(8.0);
 
-            ui.horizontal(|ui| {
-                ui.add_sized(
-                    [150.0, 34.0],
-                    Label::new(semibold(
-                        lang.pick("Language", "Ngôn ngữ"),
-                        14.0,
-                        pal.text_muted,
-                    )),
-                );
+            form_row(ui, pal, 160.0, lang.pick("Language", "Ngôn ngữ"), |ui| {
                 segmented_control(
                     ui,
                     pal,
@@ -96,27 +84,25 @@ pub fn render_settings_view(ui: &mut egui::Ui, state: &mut AppState, controller:
             ));
             ui.add_space(12.0);
 
-            ui.horizontal(|ui| {
-                ui.add_sized(
-                    [150.0, 34.0],
-                    Label::new(semibold(
-                        lang.pick("Protection Mode", "Chế độ bảo vệ"),
-                        14.0,
-                        pal.text_muted,
-                    )),
-                );
-                segmented_control(
-                    ui,
-                    pal,
-                    &mut state.safety_mode,
-                    &[
-                        (SafetyMode::Safe, lang.pick("Safe Mode", "An toàn")),
-                        (SafetyMode::Expert, lang.pick("Expert Mode", "Chuyên gia")),
-                    ],
-                );
-            });
+            form_row(
+                ui,
+                pal,
+                160.0,
+                lang.pick("Protection Mode", "Chế độ bảo vệ"),
+                |ui| {
+                    segmented_control(
+                        ui,
+                        pal,
+                        &mut state.safety_mode,
+                        &[
+                            (SafetyMode::Safe, lang.pick("Safe Mode", "An toàn")),
+                            (SafetyMode::Expert, lang.pick("Expert Mode", "Chuyên gia")),
+                        ],
+                    );
+                },
+            );
 
-            ui.add_space(8.0);
+            ui.add_space(10.0);
             ui.add(
                 Label::new(
                     RichText::new(lang.pick(
@@ -142,7 +128,7 @@ pub fn render_settings_view(ui: &mut egui::Ui, state: &mut AppState, controller:
 
         ui.add_space(14.0);
 
-        // 3. Wireless Connection (exact 34px inputs + buttons, clear validation hints!)
+        // 3. Wireless Connection (exact 34px inputs + optically centered buttons)
         card(ui, pal, |ui| {
             ui.label(semibold(
                 lang.pick("Wireless Connection", "Kết nối không dây (Wi-Fi)"),
@@ -164,6 +150,7 @@ pub fn render_settings_view(ui: &mut egui::Ui, state: &mut AppState, controller:
             ui.add_space(10.0);
 
             ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
                 text_input(
                     ui,
                     pal,
@@ -171,13 +158,8 @@ pub fn render_settings_view(ui: &mut egui::Ui, state: &mut AppState, controller:
                     "192.168.1.42:5555",
                     230.0,
                 );
-                if primary_icon_button(
-                    ui,
-                    pal,
-                    Some(Icon::Wifi),
-                    lang.pick("Connect", "Kết nối"),
-                )
-                .clicked()
+                if primary_icon_button(ui, pal, Some(Icon::Wifi), lang.pick("Connect", "Kết nối"))
+                    .clicked()
                 {
                     let ep = state.wifi_connect_input.trim().to_string();
                     if ep.is_empty() {
@@ -205,6 +187,7 @@ pub fn render_settings_view(ui: &mut egui::Ui, state: &mut AppState, controller:
             ));
             ui.add_space(6.0);
             ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
                 text_input(
                     ui,
                     pal,
@@ -246,7 +229,7 @@ pub fn render_settings_view(ui: &mut egui::Ui, state: &mut AppState, controller:
 
         ui.add_space(14.0);
 
-        // 5. Collapsible Technical Diagnostics
+        // 5. Collapsible Technical Diagnostics (100% localized)
         card(ui, pal, |ui| {
             egui::CollapsingHeader::new(semibold(
                 lang.pick("Diagnostics & Connection Details", "Chẩn đoán & Chi tiết kết nối"),
@@ -261,8 +244,8 @@ pub fn render_settings_view(ui: &mut egui::Ui, state: &mut AppState, controller:
                         Icon::ShieldCheck,
                         pal.success,
                         &format!(
-                            "ADB {} (v{}, {:?})",
-                            srv.addr, srv.protocol_version, srv.ownership
+                            "ADB {} (v{})",
+                            srv.addr, srv.protocol_version
                         ),
                         pal.text_primary,
                     );
@@ -279,11 +262,13 @@ pub fn render_settings_view(ui: &mut egui::Ui, state: &mut AppState, controller:
                 if let (Some(ms), Some(rt)) = (state.last_scan_ms, state.last_scan_round_trips) {
                     ui.label(
                         RichText::new(format!(
-                            "{}: {} apps · {} ms ({} ADB round-trip)",
+                            "{}: {} {} · {} ms ({} {})",
                             lang.pick("Last scan", "Lần quét gần nhất"),
                             state.counts.total,
+                            lang.pick("apps", "ứng dụng"),
                             ms,
-                            rt
+                            rt,
+                            lang.pick("ADB requests", "lượt truy vấn ADB")
                         ))
                         .size(13.0)
                         .color(pal.text_muted),
@@ -294,11 +279,13 @@ pub fn render_settings_view(ui: &mut egui::Ui, state: &mut AppState, controller:
                     ui.add_space(4.0);
                     ui.label(
                         RichText::new(format!(
-                            "Active Home: {}  |  Active Keyboard: {}",
+                            "{}: {}  ·  {}: {}",
+                            lang.pick("Home screen", "Màn hình chính"),
                             dyn_snap
                                 .active_launcher
                                 .as_ref()
                                 .map_or("—", |p| p.as_str()),
+                            lang.pick("Keyboard", "Bàn phím"),
                             dyn_snap.active_ime.as_ref().map_or("—", |p| p.as_str())
                         ))
                         .size(12.5)
@@ -306,14 +293,15 @@ pub fn render_settings_view(ui: &mut egui::Ui, state: &mut AppState, controller:
                     );
                 }
 
-                ui.add_space(6.0);
+                ui.add_space(8.0);
                 ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing.x = 10.0;
                     ui.label(
                         RichText::new(format!(
-                            "{}: {} {} (LRU 50 MB / 1,000)",
-                            lang.pick("Loaded app icons", "Icon ứng dụng đã tải"),
+                            "{}: {} {}",
+                            lang.pick("Cached app icons", "Icon ứng dụng đã lưu đệm"),
                             state.icon_textures.len(),
-                            lang.pick("in memory", "trong bộ nhớ"),
+                            lang.pick("loaded", "đang nạp"),
                         ))
                         .size(12.5)
                         .color(pal.text_muted),
@@ -330,7 +318,7 @@ pub fn render_settings_view(ui: &mut egui::Ui, state: &mut AppState, controller:
                     }
                 });
 
-                ui.add_space(4.0);
+                ui.add_space(6.0);
                 ui.add(
                     Label::new(
                         RichText::new(lang.pick(
@@ -344,7 +332,5 @@ pub fn render_settings_view(ui: &mut egui::Ui, state: &mut AppState, controller:
                 );
             });
         });
-
-        ui.add_space(20.0);
     });
 }

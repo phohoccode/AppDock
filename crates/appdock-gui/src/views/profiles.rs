@@ -4,7 +4,10 @@ use crate::backend::{GuiController, UiCommand};
 use crate::i18n::Language;
 use crate::state::AppState;
 use crate::theme::Palette;
-use crate::ui_kit::{card, primary_icon_button, secondary_icon_button, semibold, text_input};
+use crate::ui_kit::{
+    CENTERED_PAGE_W, card, centered_scroll_page, form_row, primary_icon_button,
+    secondary_icon_button, semibold, text_input,
+};
 use appdock_safety::PackageAction;
 use egui::{CornerRadius, Label, Margin, RichText, Stroke};
 use lucide_icons::Icon;
@@ -12,70 +15,80 @@ use lucide_icons::Icon;
 pub fn render_profiles_view(ui: &mut egui::Ui, state: &mut AppState, controller: &GuiController) {
     let pal = Palette::for_mode(state.theme);
     let lang = state.lang;
+    let has_dev = state.active_device.is_some();
 
-    ui.label(semibold(
-        lang.pick("Profiles", "Cấu hình"),
-        22.0,
-        pal.text_primary,
-    ));
-    ui.add_space(4.0);
-    ui.add(
-        Label::new(
-            RichText::new(lang.pick(
-                "Save your disabled apps as a reusable profile. Every profile is checked for safety before applying to another phone.",
-                "Lưu danh sách ứng dụng đã dọn thành cấu hình dùng lại. Mọi cấu hình đều được kiểm tra an toàn trước khi áp dụng sang máy khác.",
-            ))
-            .size(13.5)
-            .color(pal.text_muted),
-        )
-        .wrap(),
-    );
-    ui.add_space(14.0);
+    centered_scroll_page(ui, CENTERED_PAGE_W, |ui| {
+        ui.label(semibold(
+            lang.pick("Profiles", "Cấu hình"),
+            22.0,
+            pal.text_primary,
+        ));
+        ui.add_space(4.0);
+        ui.add(
+            Label::new(
+                RichText::new(lang.pick(
+                    "Save your disabled apps as a reusable profile. Every profile is checked for safety before applying to another phone.",
+                    "Lưu danh sách ứng dụng đã dọn thành cấu hình dùng lại. Mọi cấu hình đều được kiểm tra an toàn trước khi áp dụng sang máy khác.",
+                ))
+                .size(13.5)
+                .color(pal.text_muted),
+            )
+            .wrap(),
+        );
+        ui.add_space(16.0);
 
-    egui::ScrollArea::vertical().show(ui, |ui| {
-        let max_w = (ui.available_width() - 12.0).min(820.0);
-        ui.set_max_width(max_w);
+        if !has_dev {
+            egui::Frame::new()
+                .fill(pal.bg_card)
+                .stroke(Stroke::new(1.0, pal.border))
+                .corner_radius(CornerRadius::same(10))
+                .inner_margin(Margin::symmetric(14, 10))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(
+                        RichText::new(lang.pick(
+                            "Connect an Android phone to save or apply cleanup profiles.",
+                            "Hãy kết nối điện thoại Android để lưu hoặc áp dụng cấu hình dọn ứng dụng.",
+                        ))
+                        .size(13.5)
+                        .color(pal.text_muted),
+                    );
+                });
+            ui.add_space(14.0);
+        }
 
-        // 1. Save Profile Card
+        // 1. Save Profile Card (flush-left form labels, zero useless "(0)" button!)
         card(ui, pal, |ui| {
             ui.label(semibold(
                 lang.pick("Save Profile", "Lưu cấu hình"),
                 15.5,
                 pal.text_primary,
             ));
-            ui.add_space(10.0);
+            ui.add_space(12.0);
 
-            ui.horizontal(|ui| {
-                ui.add_sized(
-                    [80.0, 34.0],
-                    Label::new(semibold(lang.pick("Name", "Tên"), 13.5, pal.text_muted)),
-                );
+            form_row(ui, pal, 96.0, lang.pick("Name", "Tên"), |ui| {
                 text_input(
                     ui,
                     pal,
                     &mut state.profile_name_input,
                     lang.pick("Profile name", "Tên cấu hình"),
-                    280.0,
+                    300.0,
                 );
             });
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                ui.add_sized(
-                    [80.0, 34.0],
-                    Label::new(semibold(lang.pick("Note", "Ghi chú"), 13.5, pal.text_muted)),
-                );
+            ui.add_space(8.0);
+            form_row(ui, pal, 96.0, lang.pick("Note", "Ghi chú"), |ui| {
                 text_input(
                     ui,
                     pal,
                     &mut state.profile_desc_input,
                     lang.pick("Optional description...", "Mô tả ngắn (tùy chọn)..."),
-                    360.0,
+                    380.0,
                 );
             });
 
-            ui.add_space(12.0);
+            ui.add_space(14.0);
             ui.horizontal_wrapped(|ui| {
-                let has_dev = state.active_device.is_some();
+                ui.spacing_mut().item_spacing.x = 8.0;
                 ui.add_enabled_ui(has_dev, |ui| {
                     if primary_icon_button(
                         ui,
@@ -98,8 +111,9 @@ pub fn render_profiles_view(ui: &mut egui::Ui, state: &mut AppState, controller:
                         });
                     }
 
+                    // Show "Save Selected Apps" ONLY when the user has actually selected apps
                     let sel_count = state.selected_packages.len();
-                    ui.add_enabled_ui(sel_count > 0, |ui| {
+                    if sel_count > 0 {
                         let lbl = format!(
                             "{} ({sel_count})...",
                             lang.pick("Save Selected Apps", "Lưu app đã chọn")
@@ -118,7 +132,7 @@ pub fn render_profiles_view(ui: &mut egui::Ui, state: &mut AppState, controller:
                                 default_action: PackageAction::Disable,
                             });
                         }
-                    });
+                    }
                 });
             });
         });
@@ -134,7 +148,7 @@ pub fn render_profiles_view(ui: &mut egui::Ui, state: &mut AppState, controller:
                     pal.text_primary,
                 ));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.add_enabled_ui(state.active_device.is_some(), |ui| {
+                    ui.add_enabled_ui(has_dev, |ui| {
                         if secondary_icon_button(
                             ui,
                             pal,
@@ -233,7 +247,7 @@ pub fn render_profiles_view(ui: &mut egui::Ui, state: &mut AppState, controller:
                 ui.add_space(6.0);
                 ui.label(
                     RichText::new(lang.pick(
-                        "Load an .appdock-profile.json file to preview which apps match this device.",
+                        "Choose an .appdock-profile.json file to preview which apps match this phone.",
                         "Chọn tệp .appdock-profile.json để xem trước các ứng dụng tương thích trên máy này.",
                     ))
                     .size(13.5)

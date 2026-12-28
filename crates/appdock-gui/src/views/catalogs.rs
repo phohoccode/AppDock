@@ -18,9 +18,14 @@ pub fn render_catalogs_section(
 ) {
     let pal = Palette::for_mode(state.theme);
     let lang = state.lang;
+    let has_external = state
+        .installed_catalogs
+        .iter()
+        .any(|c| c.kind == CatalogKind::ExternalCommunityUadNg);
 
     card(ui, pal, |ui| {
         ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
             ui.label(semibold(
                 lang.pick(
                     "App Recognition Database",
@@ -30,7 +35,7 @@ pub fn render_catalogs_section(
                 pal.text_primary,
             ));
             if state.catalog_updating {
-                ui.spinner();
+                ui.add(egui::Spinner::new().size(16.0).color(pal.accent));
                 ui.label(
                     RichText::new(lang.pick("Updating...", "Đang cập nhật..."))
                         .size(13.0)
@@ -67,7 +72,7 @@ pub fn render_catalogs_section(
                 13.5,
                 pal.text_primary,
             ));
-            ui.add_space(4.0);
+            ui.add_space(5.0);
             ui.add(
                 egui::ProgressBar::new(frac)
                     .desired_height(7.0)
@@ -82,31 +87,29 @@ pub fn render_catalogs_section(
             egui::Frame::new()
                 .fill(pal.bg_surface)
                 .stroke(Stroke::new(1.0, pal.border))
-                .corner_radius(CornerRadius::same(9))
-                .inner_margin(Margin::symmetric(12, 10))
+                .corner_radius(CornerRadius::same(10))
+                .inner_margin(Margin::symmetric(14, 10))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(semibold(&cat.display_name, 14.0, pal.text_primary));
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        let title = if cat.kind == CatalogKind::AppDockCleanRoom {
+                            lang.pick(
+                                "AppDock Built-in Database",
+                                "Cơ sở dữ liệu mặc định AppDock",
+                            )
+                        } else {
+                            lang.pick(
+                                "Community Database (UAD-NG)",
+                                "Cơ sở dữ liệu cộng đồng (UAD-NG)",
+                            )
+                        };
+                        ui.label(semibold(title, 14.0, pal.text_primary));
                         pill_badge(
                             ui,
-                            &format!("{} {}", cat.entry_count, lang.pick("apps", "gói")),
+                            &format!("{} {}", cat.entry_count, lang.pick("apps", "ứng dụng")),
                             pal.accent,
                             pal.accent_soft,
-                        );
-                        pill_badge(
-                            ui,
-                            &cat.license,
-                            if cat.license == "Apache-2.0" {
-                                pal.success
-                            } else {
-                                pal.warning
-                            },
-                            if cat.license == "Apache-2.0" {
-                                pal.success_soft
-                            } else {
-                                pal.warning_soft
-                            },
                         );
                         if !cat.enabled {
                             pill_badge(
@@ -119,8 +122,41 @@ pub fn render_catalogs_section(
                     });
 
                     if cat.kind == CatalogKind::ExternalCommunityUadNg {
-                        ui.add_space(8.0);
+                        ui.add_space(10.0);
                         ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing.x = 8.0;
+                            ui.add_enabled_ui(!state.catalog_updating, |ui| {
+                                if primary_icon_button(
+                                    ui,
+                                    pal,
+                                    Some(Icon::Download),
+                                    lang.pick("Update", "Cập nhật"),
+                                )
+                                .clicked()
+                                {
+                                    controller.send(UiCommand::DownloadExternalUadFeed {
+                                        url: OFFICIAL_UAD_NG_JSON_URL.to_string(),
+                                        consent_acknowledged: true,
+                                    });
+                                }
+                                if secondary_icon_button(
+                                    ui,
+                                    pal,
+                                    Some(Icon::FolderOpen),
+                                    lang.pick("Import File...", "Nhập tệp..."),
+                                )
+                                .clicked()
+                                    && let Some(path) = rfd::FileDialog::new()
+                                        .add_filter("JSON", &["json"])
+                                        .pick_file()
+                                {
+                                    controller.send(UiCommand::LoadExternalUadFeed {
+                                        path,
+                                        license_acknowledged: true,
+                                    });
+                                }
+                            });
+
                             if cat.enabled {
                                 if secondary_icon_button(
                                     ui,
@@ -134,7 +170,7 @@ pub fn render_catalogs_section(
                                         enabled: false,
                                     });
                                 }
-                            } else if primary_icon_button(
+                            } else if secondary_icon_button(
                                 ui,
                                 pal,
                                 Some(Icon::Play),
@@ -146,18 +182,17 @@ pub fn render_catalogs_section(
                                     .send(UiCommand::SetExternalCatalogEnabled { enabled: true });
                             }
 
-                            ui.add_enabled_ui(cat.has_rollback, |ui| {
-                                if secondary_icon_button(
+                            if cat.has_rollback
+                                && secondary_icon_button(
                                     ui,
                                     pal,
                                     Some(Icon::RotateCcw),
                                     lang.pick("Rollback", "Bản trước"),
                                 )
                                 .clicked()
-                                {
-                                    controller.send(UiCommand::RollbackExternalCatalog);
-                                }
-                            });
+                            {
+                                controller.send(UiCommand::RollbackExternalCatalog);
+                            }
 
                             if secondary_icon_button(
                                 ui,
@@ -172,86 +207,87 @@ pub fn render_catalogs_section(
                         });
                     }
                 });
+            ui.add_space(8.0);
+        }
+
+        // Only expand the full first-time GPL-3.0 consent & install block when UAD-NG is NOT installed yet
+        if !has_external {
             ui.add_space(6.0);
+            ui.separator();
+            ui.add_space(10.0);
+
+            ui.label(semibold(
+                lang.pick(
+                    "Optional Community Database (UAD-NG)",
+                    "Cơ sở dữ liệu cộng đồng tùy chọn (UAD-NG)",
+                ),
+                14.0,
+                pal.text_primary,
+            ));
+            ui.add_space(4.0);
+            ui.add(
+                Label::new(
+                    RichText::new(match lang {
+                        Language::English => UAD_NG_LICENSE_NOTICE_EN,
+                        Language::Vietnamese => UAD_NG_LICENSE_NOTICE_VI,
+                    })
+                    .size(12.5)
+                    .color(pal.text_muted),
+                )
+                .wrap(),
+            );
+            ui.add_space(6.0);
+            ui.checkbox(
+                &mut state.external_license_ack,
+                RichText::new(lang.pick(
+                    "I accept the GPL-3.0 license and consent to load UAD-NG data locally",
+                    "Tôi đồng ý giấy phép GPL-3.0 để tải/nạp dữ liệu UAD-NG cục bộ",
+                ))
+                .size(13.0),
+            );
+            ui.add_space(8.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                ui.add_enabled_ui(
+                    state.external_license_ack && !state.catalog_updating,
+                    |ui| {
+                        if primary_icon_button(
+                            ui,
+                            pal,
+                            Some(Icon::Download),
+                            lang.pick("Download Latest", "Tải bản mới nhất"),
+                        )
+                        .clicked()
+                        {
+                            controller.send(UiCommand::DownloadExternalUadFeed {
+                                url: OFFICIAL_UAD_NG_JSON_URL.to_string(),
+                                consent_acknowledged: true,
+                            });
+                        }
+                        if secondary_icon_button(
+                            ui,
+                            pal,
+                            Some(Icon::FolderOpen),
+                            lang.pick("Import Local JSON...", "Nhập tệp JSON..."),
+                        )
+                        .clicked()
+                            && let Some(path) = rfd::FileDialog::new()
+                                .add_filter("JSON", &["json"])
+                                .pick_file()
+                        {
+                            controller.send(UiCommand::LoadExternalUadFeed {
+                                path,
+                                license_acknowledged: true,
+                            });
+                        }
+                    },
+                );
+            });
         }
 
         ui.add_space(8.0);
-        ui.separator();
-        ui.add_space(8.0);
-
-        ui.label(semibold(
-            lang.pick(
-                "Optional Community Database (UAD-NG)",
-                "Cơ sở dữ liệu cộng đồng tùy chọn (UAD-NG)",
-            ),
-            14.0,
-            pal.text_primary,
-        ));
-        ui.add_space(4.0);
-        ui.add(
-            Label::new(
-                RichText::new(match lang {
-                    Language::English => UAD_NG_LICENSE_NOTICE_EN,
-                    Language::Vietnamese => UAD_NG_LICENSE_NOTICE_VI,
-                })
-                .size(12.5)
-                .color(pal.text_muted),
-            )
-            .wrap(),
-        );
-        ui.add_space(6.0);
-        ui.checkbox(
-            &mut state.external_license_ack,
-            RichText::new(lang.pick(
-                "I accept the GPL-3.0 license and consent to load UAD-NG data locally",
-                "Tôi đồng ý giấy phép GPL-3.0 để tải/nạp dữ liệu UAD-NG cục bộ",
-            ))
-            .size(13.0),
-        );
-        ui.add_space(8.0);
-        ui.horizontal_wrapped(|ui| {
-            ui.add_enabled_ui(
-                state.external_license_ack && !state.catalog_updating,
-                |ui| {
-                    if primary_icon_button(
-                        ui,
-                        pal,
-                        Some(Icon::Download),
-                        lang.pick("Download Latest (HTTPS)", "Tải bản mới nhất (HTTPS)"),
-                    )
-                    .clicked()
-                    {
-                        controller.send(UiCommand::DownloadExternalUadFeed {
-                            url: OFFICIAL_UAD_NG_JSON_URL.to_string(),
-                            consent_acknowledged: true,
-                        });
-                    }
-                    if secondary_icon_button(
-                        ui,
-                        pal,
-                        Some(Icon::FolderOpen),
-                        lang.pick("Import Local JSON...", "Nhập tệp JSON..."),
-                    )
-                    .clicked()
-                        && let Some(path) = rfd::FileDialog::new()
-                            .add_filter("JSON", &["json"])
-                            .pick_file()
-                    {
-                        controller.send(UiCommand::LoadExternalUadFeed {
-                            path,
-                            license_acknowledged: true,
-                        });
-                    }
-                },
-            );
-        });
-
-        ui.add_space(10.0);
         egui::CollapsingHeader::new(semibold(
-            lang.pick(
-                "Provenance & Coverage Details",
-                "Chi tiết nguồn dữ liệu & độ phủ",
-            ),
+            lang.pick("License & Coverage Details", "Chi tiết giấy phép & độ phủ"),
             13.0,
             pal.text_muted,
         ))
@@ -259,14 +295,19 @@ pub fn render_catalogs_section(
             if cov.total_packages > 0 {
                 ui.label(
                     RichText::new(format!(
-                        "Safe to Clean: {} · Optional: {} · Advanced: {} · Expert: {} · Protected: {} · Unknown: {} · Conflicts resolved: {}",
+                        "{}: {} · {}: {} · {}: {} · {}: {} · {}: {} · {}: {}",
+                        lang.pick("Safe to Clean", "Nên dọn"),
                         cov.recommended,
+                        lang.pick("Optional", "Tùy chọn"),
                         cov.optional,
+                        lang.pick("Advanced", "Nâng cao"),
                         cov.advanced,
+                        lang.pick("Expert", "Chuyên sâu"),
                         cov.expert,
+                        lang.pick("Protected", "Hệ thống lõi"),
                         cov.unsafe_tier,
+                        lang.pick("Unknown", "Chưa rõ"),
                         cov.unknown_packages,
-                        cov.conflict_count
                     ))
                     .size(12.5)
                     .color(pal.text_muted),
@@ -281,9 +322,10 @@ pub fn render_catalogs_section(
                 ui.add(
                     Label::new(
                         RichText::new(format!(
-                            "{} ({}) — {} · SHA-256: {}",
+                            "{} ({}) · {} · {} · SHA-256: {}",
                             cat.display_name,
                             cat.version,
+                            cat.license,
                             sig_lbl,
                             &cat.sha256[..16.min(cat.sha256.len())]
                         ))
