@@ -71,9 +71,13 @@ impl SignatureStatus {
                 format!("Ed25519 Verified (key {key_fingerprint})")
             }
             Self::NotProvidedByUpstream => {
-                "SHA-256 + Schema Verified (No upstream Ed25519 signature)".into()
+                "TLS + Schema Checked · Local SHA-256 Cache Guard Only (No upstream Ed25519 signature)"
+                    .into()
             }
-            Self::LocalUnverified => "Local Import (SHA-256 + Schema Verified)".into(),
+            Self::LocalUnverified => {
+                "Local Import · Schema Checked & Local SHA-256 Cache Guard Only (Unverified source)"
+                    .into()
+            }
         }
     }
 
@@ -84,9 +88,12 @@ impl SignatureStatus {
                 format!("Đã xác thực Ed25519 (khóa {key_fingerprint})")
             }
             Self::NotProvidedByUpstream => {
-                "Đã kiểm tra SHA-256 & Schema (Upstream không ký Ed25519)".into()
+                "Kiểm tra TLS & Schema · SHA-256 chỉ bảo vệ cache cục bộ (Upstream không ký Ed25519)"
+                    .into()
             }
-            Self::LocalUnverified => "Nạp cục bộ (Đã kiểm tra SHA-256 & Schema)".into(),
+            Self::LocalUnverified => {
+                "Nạp cục bộ · Kiểm tra Schema & SHA-256 cache (Nguồn chưa ký xác thực)".into()
+            }
         }
     }
 }

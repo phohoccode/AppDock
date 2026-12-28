@@ -201,7 +201,7 @@ pub(crate) async fn start_local_adb_server(adb_bin: &Path, port: Option<u16>) ->
     cmd.arg("start-server")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::piped());
+        .stderr(Stdio::null());
 
     #[cfg(target_os = "windows")]
     {
@@ -209,18 +209,16 @@ pub(crate) async fn start_local_adb_server(adb_bin: &Path, port: Option<u16>) ->
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
 
-    let output = tokio::time::timeout(Duration::from_secs(10), cmd.output())
+    let status = tokio::time::timeout(Duration::from_secs(10), cmd.status())
         .await
         .map_err(|_| AdbError::ServerStartFailed("timed out running adb start-server".into()))?
         .map_err(|e| {
             AdbError::ServerStartFailed(format!("failed spawning adb start-server: {e}"))
         })?;
 
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+    if !status.success() {
         return Err(AdbError::ServerStartFailed(format!(
-            "adb start-server exited with {}: {}",
-            output.status, stderr
+            "adb start-server exited with {status}"
         )));
     }
     debug!("Local ADB daemon started cleanly");

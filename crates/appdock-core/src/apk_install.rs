@@ -137,6 +137,7 @@ impl ApkInstaller {
         }
 
         let mut splits = Vec::with_capacity(inputs.len());
+        let mut seen_hashes = std::collections::HashSet::with_capacity(inputs.len());
         let mut total_bytes = 0u64;
 
         for (idx, path) in inputs.iter().enumerate() {
@@ -147,6 +148,12 @@ impl ApkInstaller {
                 )));
             }
             let validated = validate_single_apk_file(path, idx)?;
+            if !seen_hashes.insert(validated.sha256.clone()) {
+                return Err(CoreError::InvalidApk(format!(
+                    "Duplicate APK split '{}' detected in the same install request (identical SHA-256).",
+                    path.display()
+                )));
+            }
             total_bytes = total_bytes
                 .checked_add(validated.size_bytes)
                 .ok_or_else(|| CoreError::InvalidApk("Total APK size overflow".into()))?;
@@ -816,11 +823,17 @@ pub fn validate_single_apk_file(path: &Path, index: usize) -> CoreResult<Validat
         )));
     }
 
-    // 1. Structural ZIP + binary AndroidManifest.xml verification.
+    // 1. Structural ZIP header consistency + binary AndroidManifest.xml verification.
     let f = File::open(path)?;
     let mut archive = zip::ZipArchive::new(f).map_err(|e| {
         CoreError::InvalidApk(format!(
             "APK '{}' is malformed or not a ZIP archive: {e}",
+            path.display()
+        ))
+    })?;
+    archive.validate_header_consistency().map_err(|e| {
+        CoreError::ArchiveSecurity(format!(
+            "APK '{}' failed ZIP local/central header consistency check: {e}",
             path.display()
         ))
     })?;

@@ -79,15 +79,34 @@ pub struct RecoveryEngine;
 impl RecoveryEngine {
     /// Generates offline Emergency Recovery Scripts (`.bat` for Windows, `.sh` for Linux/macOS)
     /// for all Disabled and Uninstalled-for-User system packages on `(device, user_id)`.
+    ///
+    /// Security & anti-misoperation guards built into both scripts:
+    /// - Verifies `adb` binary availability before running
+    /// - Queries live `ro.serialno` (fallback `ro.boot.serialno`) and ABORTS unless it matches
+    ///   `device.physical_serial` (prevents operating on a swapped device or reassigned Wi-Fi IP)
+    /// - Verifies target Android user profile (`UserInfo{<user_id>:`) exists before running
+    /// - Requires explicit interactive confirmation (overridable via `--yes`)
+    /// - Strictly scopes to validated `PackageId`s and NEVER claims to restore user app data
     pub fn generate_recovery_scripts(
         device: &DeviceFingerprint,
         user_id: u32,
         packages: &[ScannedPackage],
     ) -> EmergencyRecoveryScripts {
-        let safe_serial: String = device
+        let safe_transport: String = device
             .transport_serial
             .chars()
             .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | ':' | '-' | '_'))
+            .collect();
+        let safe_physical: String = device
+            .physical_serial
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | ':' | '-' | '_'))
+            .collect();
+        let safe_model: String = device
+            .display_name
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.'))
+            .take(64)
             .collect();
         let user_flag = if device.sdk_int == 0 || device.sdk_int >= 21 {
             format!(" --user {user_id}")
@@ -95,45 +114,7 @@ impl RecoveryEngine {
             String::new()
         };
 
-        let mut bat = String::new();
-        let mut sh = String::new();
-
-        let _ = writeln!(bat, "@echo off");
-        let _ = writeln!(bat, "REM AppDock Emergency Recovery Script (Windows)");
-        let _ = writeln!(
-            bat,
-            "REM Device: {} | Physical Serial: {} | User: {user_id}",
-            device.display_name, device.physical_serial
-        );
-        let _ = writeln!(
-            bat,
-            "REM NOTE: Re-enables disabled apps and restores uninstalled SYSTEM packages only."
-        );
-        let _ = writeln!(
-            bat,
-            "REM User-installed apps and /data/data application data cannot be restored via ADB."
-        );
-        let _ = writeln!(bat, "echo Restoring packages for user {user_id}...");
-
-        let _ = writeln!(sh, "#!/usr/bin/env sh");
-        let _ = writeln!(sh, "# AppDock Emergency Recovery Script (Linux/macOS)");
-        let _ = writeln!(
-            sh,
-            "# Device: {} | Physical Serial: {} | User: {user_id}",
-            device.display_name, device.physical_serial
-        );
-        let _ = writeln!(
-            sh,
-            "# NOTE: Re-enables disabled apps and restores uninstalled SYSTEM packages only."
-        );
-        let _ = writeln!(
-            sh,
-            "# User-installed apps and /data/data application data cannot be restored via ADB."
-        );
-        let _ = writeln!(sh, "set -u");
-        let _ = writeln!(sh, "echo \"Restoring packages for user {user_id}...\"");
-
-        let mut count = 0usize;
+        let mut cmds: Vec<String> = Vec::new();
         for pkg in packages {
             let pid = pkg.package_id.as_str();
             if PackageId::parse(pid).is_err() {
@@ -156,17 +137,162 @@ impl RecoveryEngine {
                 }
                 _ => None,
             };
-
-            if let Some(shell_cmd) = cmd {
-                let _ = writeln!(bat, "adb -s {safe_serial} shell {shell_cmd}");
-                let _ = writeln!(sh, "adb -s '{safe_serial}' shell {shell_cmd}");
-                count += 1;
+            if let Some(c) = cmd {
+                cmds.push(c);
             }
         }
+        let count = cmds.len();
 
-        let _ = writeln!(bat, "echo Done ({count} package restore commands).");
-        let _ = writeln!(bat, "pause");
-        let _ = writeln!(sh, "echo \"Done ({count} package restore commands).\"");
+        // --- Windows Batch (.bat) with strict device, user, and confirmation guards ---
+        let mut bat = String::new();
+        let _ = writeln!(bat, "@echo off");
+        let _ = writeln!(bat, "setlocal enabledelayedexpansion");
+        let _ = writeln!(bat, "REM AppDock Emergency Recovery Script (Windows)");
+        let _ = writeln!(
+            bat,
+            "REM Target Device: {safe_model} | Physical Serial: {safe_physical} | User: {user_id}"
+        );
+        let _ = writeln!(
+            bat,
+            "REM Scope: Re-enables disabled apps and restores uninstalled SYSTEM packages ONLY ({count} command(s))."
+        );
+        let _ = writeln!(
+            bat,
+            "REM LIMITATION: Does NOT restore uninstalled User apps or /data/data application data."
+        );
+        let _ = writeln!(bat, "set \"EXPECTED_PHYSICAL={safe_physical}\"");
+        let _ = writeln!(bat, "set \"TARGET_TRANSPORT={safe_transport}\"");
+        let _ = writeln!(bat, "set \"TARGET_USER={user_id}\"");
+        let _ = writeln!(bat, "where adb >nul 2>&1");
+        let _ = writeln!(
+            bat,
+            "if errorlevel 1 (echo ERROR: adb not found in PATH. Install Android Platform Tools first. & exit /b 1)"
+        );
+        let _ = writeln!(bat, "set \"LIVE_SERIAL=\"");
+        let _ = writeln!(
+            bat,
+            "for /f \"usebackq delims=\" %%i in (`adb -s \"%TARGET_TRANSPORT%\" shell getprop ro.serialno 2^>nul`) do set \"LIVE_SERIAL=%%i\""
+        );
+        let _ = writeln!(bat, "set \"LIVE_SERIAL=!LIVE_SERIAL: =!\"");
+        let _ = writeln!(
+            bat,
+            "if \"!LIVE_SERIAL!\"==\"\" for /f \"usebackq delims=\" %%i in (`adb -s \"%TARGET_TRANSPORT%\" shell getprop ro.boot.serialno 2^>nul`) do set \"LIVE_SERIAL=%%i\""
+        );
+        let _ = writeln!(
+            bat,
+            "if /i not \"!LIVE_SERIAL!\"==\"%EXPECTED_PHYSICAL%\" ("
+        );
+        let _ = writeln!(
+            bat,
+            "    echo ERROR: Device identity mismatch! Expected physical serial '%EXPECTED_PHYSICAL%', got '!LIVE_SERIAL!'."
+        );
+        let _ = writeln!(
+            bat,
+            "    echo Refusing to run recovery commands on the wrong device."
+        );
+        let _ = writeln!(bat, "    exit /b 1");
+        let _ = writeln!(bat, ")");
+        let _ = writeln!(
+            bat,
+            "adb -s \"%TARGET_TRANSPORT%\" shell pm list users 2>nul | findstr /c:\"UserInfo{{%TARGET_USER%:\" >nul"
+        );
+        let _ = writeln!(
+            bat,
+            "if errorlevel 1 (echo ERROR: Android user %TARGET_USER% not found on device. Aborting. & exit /b 1)"
+        );
+        let _ = writeln!(
+            bat,
+            "echo Verified device: {safe_model} (serial=%EXPECTED_PHYSICAL%, user=%TARGET_USER%)."
+        );
+        let _ = writeln!(
+            bat,
+            "echo Ready to run {count} package restore command(s). User app data (/data/data) is NOT restored."
+        );
+        let _ = writeln!(bat, "if /i not \"%~1\"==\"--yes\" (");
+        let _ = writeln!(bat, "    set /p CONFIRM=\"Proceed with recovery? [y/N]: \"");
+        let _ = writeln!(
+            bat,
+            "    if /i not \"!CONFIRM!\"==\"y\" (echo Aborted by user. & exit /b 0)"
+        );
+        let _ = writeln!(bat, ")");
+        for shell_cmd in &cmds {
+            let _ = writeln!(bat, "adb -s \"%TARGET_TRANSPORT%\" shell {shell_cmd}");
+        }
+        let _ = writeln!(bat, "echo Done ({count} package restore command(s)).");
+        let _ = writeln!(bat, "if /i not \"%~1\"==\"--yes\" pause");
+
+        // --- POSIX Shell (.sh) with strict device, user, and confirmation guards ---
+        let mut sh = String::new();
+        let _ = writeln!(sh, "#!/usr/bin/env sh");
+        let _ = writeln!(sh, "# AppDock Emergency Recovery Script (Linux/macOS)");
+        let _ = writeln!(
+            sh,
+            "# Target Device: {safe_model} | Physical Serial: {safe_physical} | User: {user_id}"
+        );
+        let _ = writeln!(
+            sh,
+            "# Scope: Re-enables disabled apps and restores uninstalled SYSTEM packages ONLY ({count} command(s))."
+        );
+        let _ = writeln!(
+            sh,
+            "# LIMITATION: Does NOT restore uninstalled User apps or /data/data application data."
+        );
+        let _ = writeln!(sh, "set -eu");
+        let _ = writeln!(sh, "EXPECTED_PHYSICAL='{safe_physical}'");
+        let _ = writeln!(sh, "TARGET_TRANSPORT='{safe_transport}'");
+        let _ = writeln!(sh, "TARGET_USER='{user_id}'");
+        let _ = writeln!(
+            sh,
+            "command -v adb >/dev/null 2>&1 || {{ echo 'ERROR: adb not found in PATH.' >&2; exit 1; }}"
+        );
+        let _ = writeln!(
+            sh,
+            "LIVE_SERIAL=\"$(adb -s \"$TARGET_TRANSPORT\" shell getprop ro.serialno 2>/dev/null | tr -d '\\r\\n ')\""
+        );
+        let _ = writeln!(
+            sh,
+            "if [ -z \"$LIVE_SERIAL\" ]; then LIVE_SERIAL=\"$(adb -s \"$TARGET_TRANSPORT\" shell getprop ro.boot.serialno 2>/dev/null | tr -d '\\r\\n ')\"; fi"
+        );
+        let _ = writeln!(
+            sh,
+            "if [ \"$LIVE_SERIAL\" != \"$EXPECTED_PHYSICAL\" ]; then"
+        );
+        let _ = writeln!(
+            sh,
+            "  echo \"ERROR: Device identity mismatch! Expected '$EXPECTED_PHYSICAL', got '$LIVE_SERIAL'.\" >&2"
+        );
+        let _ = writeln!(sh, "  exit 1");
+        let _ = writeln!(sh, "fi");
+        let _ = writeln!(
+            sh,
+            "if ! adb -s \"$TARGET_TRANSPORT\" shell pm list users 2>/dev/null | grep -Fq \"UserInfo{{$TARGET_USER:\"; then"
+        );
+        let _ = writeln!(
+            sh,
+            "  echo \"ERROR: Android user $TARGET_USER not found on device.\" >&2"
+        );
+        let _ = writeln!(sh, "  exit 1");
+        let _ = writeln!(sh, "fi");
+        let _ = writeln!(
+            sh,
+            "echo \"Verified device: {safe_model} (serial=$EXPECTED_PHYSICAL, user=$TARGET_USER).\""
+        );
+        let _ = writeln!(
+            sh,
+            "echo \"Ready to run {count} package restore command(s). User app data (/data/data) is NOT restored.\""
+        );
+        let _ = writeln!(sh, "if [ \"${{1:-}}\" != '--yes' ]; then");
+        let _ = writeln!(sh, "  printf 'Proceed with recovery? [y/N]: '");
+        let _ = writeln!(sh, "  read -r CONFIRM");
+        let _ = writeln!(
+            sh,
+            "  case \"$CONFIRM\" in y|Y) ;; *) echo 'Aborted by user.'; exit 0 ;; esac"
+        );
+        let _ = writeln!(sh, "fi");
+        for shell_cmd in &cmds {
+            let _ = writeln!(sh, "adb -s \"$TARGET_TRANSPORT\" shell {shell_cmd}");
+        }
+        let _ = writeln!(sh, "echo \"Done ({count} package restore command(s)).\"");
 
         EmergencyRecoveryScripts {
             windows_bat: bat,

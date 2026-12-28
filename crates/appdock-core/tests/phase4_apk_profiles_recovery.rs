@@ -606,10 +606,12 @@ async fn apk_and_split_apk_export_integrity_roundtrip_and_selinux_denial() {
         let mut g = st.lock().unwrap();
         g.pm_paths.insert(
             "com.example.single".into(),
-            vec!["/data/app/single/base.apk".into()],
+            vec!["/data/app/~~AfxXoUBtFZHJjQs2HGJW2A==/com.example.single-PyAgOh_DKnyaCYWr1qG1FQ==/base.apk".into()],
         );
-        g.remote_files
-            .insert("/data/app/single/base.apk".into(), base_bytes.clone());
+        g.remote_files.insert(
+            "/data/app/~~AfxXoUBtFZHJjQs2HGJW2A==/com.example.single-PyAgOh_DKnyaCYWr1qG1FQ==/base.apk".into(),
+            base_bytes.clone(),
+        );
 
         g.pm_paths.insert(
             "com.example.split".into(),
@@ -889,12 +891,35 @@ fn emergency_recovery_scripts_scope_user_and_exclude_user_apps() {
 
     let bat = std::fs::read_to_string(&written.bat_path).unwrap();
     let sh = std::fs::read_to_string(&written.sh_path).unwrap();
+    assert!(bat.contains("EXPECTED_PHYSICAL=MZ4D8TSG"));
+    assert!(bat.contains("getprop ro.serialno"));
+    assert!(bat.contains("UserInfo{%TARGET_USER%:"));
     assert!(bat.contains("pm enable --user 10 com.heytap.market"));
     assert!(bat.contains("cmd package install-existing --user 10 com.facebook.system"));
     assert!(!bat.contains("com.user.game"));
     assert!(bat.contains("/data/data"));
-    assert!(sh.contains("adb -s '192.168.2.194:5555' shell pm enable --user 10 com.heytap.market"));
+    assert!(sh.contains("EXPECTED_PHYSICAL='MZ4D8TSG'"));
+    assert!(sh.contains("getprop ro.serialno"));
+    assert!(sh.contains("UserInfo{$TARGET_USER:"));
+    assert!(
+        sh.contains("adb -s \"$TARGET_TRANSPORT\" shell pm enable --user 10 com.heytap.market")
+    );
 
     // Silence unused BTreeMap import if not needed directly
     let _ = BTreeMap::<u32, u32>::new();
+}
+
+#[test]
+fn split_apk_consistency_rejects_duplicate_identical_splits() {
+    let dir = TempDir::new().unwrap();
+    let a = dir.path().join("base.apk");
+    let b = dir.path().join("copy_of_base.apk");
+    let bytes = make_valid_apk_bytes("identical");
+    std::fs::write(&a, &bytes).unwrap();
+    std::fs::write(&b, &bytes).unwrap();
+
+    assert!(matches!(
+        ApkInstaller::prepare_and_validate(&[a, b]),
+        Err(CoreError::InvalidApk(ref m)) if m.contains("Duplicate APK split")
+    ));
 }

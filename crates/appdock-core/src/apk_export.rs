@@ -254,9 +254,9 @@ fn validate_remote_apk_path(path: &str) -> CoreResult<()> {
             "Rejected unsafe remote APK path '{path}'."
         )));
     }
-    let all_safe = path
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '.' | '_' | '-' | '@' | '=' | '+'));
+    let all_safe = path.chars().all(|c| {
+        c.is_ascii_alphanumeric() || matches!(c, '/' | '.' | '_' | '-' | '@' | '=' | '+' | '~')
+    });
     if !all_safe {
         return Err(CoreError::ExportFailed(format!(
             "Rejected remote APK path with unsupported characters: '{path}'."
