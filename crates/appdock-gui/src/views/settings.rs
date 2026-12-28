@@ -1,215 +1,326 @@
-//! Settings and Wireless ADB management views.
+//! Apple macOS System Settings style view:
+//! - Uniform 34px controls & official Lucide vector icons
+//! - Friendly validation hints when Connect/Pair inputs are empty
+//! - Collapsible Technical Diagnostics (ADB server, scan telemetry, live probes)
 
 use crate::backend::{GuiController, UiCommand};
 use crate::i18n::Language;
 use crate::state::AppState;
 use crate::theme::{Palette, ThemeMode};
-use appdock_classify::{UAD_NG_LICENSE_NOTICE_EN, UAD_NG_LICENSE_NOTICE_VI};
-use egui::RichText;
+use crate::ui_kit::{
+    card, primary_icon_button, secondary_icon_button, segmented_control, semibold, status_icon_row,
+    text_input,
+};
+use crate::views::catalogs;
+use appdock_safety::SafetyMode;
+use egui::{Label, RichText};
+use lucide_icons::Icon;
 
 pub fn render_settings_view(ui: &mut egui::Ui, state: &mut AppState, controller: &GuiController) {
     let pal = Palette::for_mode(state.theme);
     let lang = state.lang;
 
-    ui.heading(lang.pick("Settings", "Cài đặt"));
-    ui.add_space(8.0);
+    ui.label(semibold(
+        lang.pick("Settings", "Cài đặt"),
+        22.0,
+        pal.text_primary,
+    ));
+    ui.add_space(14.0);
 
     egui::ScrollArea::vertical().show(ui, |ui| {
-        // Appearance & Language
-        egui::Frame::new()
-            .fill(pal.bg_card)
-            .stroke(egui::Stroke::new(1.0, pal.border))
-            .corner_radius(6)
-            .inner_margin(12)
-            .show(ui, |ui| {
-                ui.label(RichText::new(lang.pick("Interface", "Giao diện")).strong());
-                ui.horizontal(|ui| {
-                    ui.label(lang.pick("Language:", "Ngôn ngữ:"));
-                    ui.selectable_value(&mut state.lang, Language::English, "English (Default)");
-                    ui.selectable_value(&mut state.lang, Language::Vietnamese, "Tiếng Việt");
-                });
-                ui.horizontal(|ui| {
-                    ui.label(lang.pick("Theme:", "Chủ đề:"));
-                    ui.selectable_value(
-                        &mut state.theme,
-                        ThemeMode::Dark,
-                        lang.pick("Dark", "Tối"),
-                    );
-                    ui.selectable_value(
-                        &mut state.theme,
-                        ThemeMode::Light,
-                        lang.pick("Light", "Sáng"),
-                    );
-                });
-                ui.checkbox(
-                    &mut state.downgrade_system_uninstall_in_safe,
-                    lang.pick(
-                        "In Safe Mode, automatically downgrade system package Uninstall to Disable",
-                        "Trong Chế độ An toàn, tự chuyển gỡ gói hệ thống sang Vô hiệu hóa (Disable)",
-                    ),
-                );
-            });
+        let max_w = (ui.available_width() - 12.0).min(780.0);
+        ui.set_max_width(max_w);
 
-        ui.add_space(10.0);
+        // 1. Appearance & Language
+        card(ui, pal, |ui| {
+            ui.label(semibold(
+                lang.pick("Appearance & Language", "Giao diện & Ngôn ngữ"),
+                15.5,
+                pal.text_primary,
+            ));
+            ui.add_space(12.0);
 
-        // Classification Catalog & Optional External UAD-NG Feed (License-compliant)
-        egui::Frame::new()
-            .fill(pal.bg_card)
-            .stroke(egui::Stroke::new(1.0, pal.border))
-            .corner_radius(6)
-            .inner_margin(12)
-            .show(ui, |ui| {
-                ui.label(
-                    RichText::new(lang.pick(
-                        "Classification Catalogs (Offline-First)",
-                        "Cơ sở dữ liệu Phân loại (Hoạt động Offline)",
-                    ))
-                    .strong(),
-                );
-                ui.label(format!(
-                    "• AppDock Clean-Room Baseline (Apache-2.0): v{} ({} rules)",
-                    state.baseline_version, state.baseline_rules
-                ));
-                if let Some(ref ext_lbl) = state.external_label {
-                    ui.horizontal(|ui| {
-                        ui.label(format!(
-                            "• External Feed: {ext_lbl} ({} entries, GPL-3.0)",
-                            state.external_rules
-                        ));
-                        if ui.small_button(lang.pick("Remove", "Gỡ nguồn")).clicked() {
-                            controller.send(UiCommand::ClearExternalUadFeed);
-                        }
-                    });
-                }
-
-                ui.add_space(6.0);
-                ui.label(
-                    RichText::new(match lang {
-                        Language::English => UAD_NG_LICENSE_NOTICE_EN,
-                        Language::Vietnamese => UAD_NG_LICENSE_NOTICE_VI,
-                    })
-                    .small()
-                    .color(pal.text_muted),
-                );
-                ui.checkbox(
-                    &mut state.external_license_ack,
-                    lang.pick(
-                        "I acknowledge the GPL-3.0 upstream notice for importing an external uad_lists.json file",
-                        "Tôi đã đọc thông báo giấy phép GPL-3.0 khi nhập tệp uad_lists.json bên ngoài",
-                    ),
-                );
-                ui.add_enabled_ui(state.external_license_ack, |ui| {
-                    if ui
-                        .button(lang.pick(
-                            "Import Local uad_lists.json...",
-                            "Nhập tệp uad_lists.json cục bộ...",
-                        ))
-                        .clicked()
-                        && let Some(path) = rfd::FileDialog::new()
-                            .add_filter("JSON", &["json"])
-                            .pick_file()
-                    {
-                        controller.send(UiCommand::LoadExternalUadFeed {
-                            path,
-                            license_acknowledged: true,
-                        });
-                    }
-                });
-            });
-
-        ui.add_space(10.0);
-
-        // ADB Server Non-Interference Status
-        egui::Frame::new()
-            .fill(pal.bg_card)
-            .stroke(egui::Stroke::new(1.0, pal.border))
-            .corner_radius(6)
-            .inner_margin(12)
-            .show(ui, |ui| {
-                ui.label(RichText::new("ADB Server").strong());
-                if let Some(ref srv) = state.server_info {
-                    ui.label(format!(
-                        "Address: {} | Protocol v{} | Ownership: {:?}",
-                        srv.addr, srv.protocol_version, srv.ownership
-                    ));
-                }
-                ui.label(
-                    RichText::new(lang.pick(
-                        "AppDock connects as a Pure-Rust smart-socket client and NEVER kills or restarts an existing host ADB server.",
-                        "AppDock kết nối bằng Pure-Rust smart-socket và KHÔNG BAO GIỜ tắt hoặc khởi động lại ADB server đang chạy.",
-                    ))
-                    .small()
-                    .color(pal.text_muted),
-                );
-            });
-    });
-}
-
-pub fn render_wireless_view(ui: &mut egui::Ui, state: &mut AppState, controller: &GuiController) {
-    let pal = Palette::for_mode(state.theme);
-    let lang = state.lang;
-
-    ui.heading(lang.pick("Wireless ADB", "ADB Không dây"));
-    ui.label(
-        RichText::new(lang.pick(
-            "Explicit user-initiated pairing and connection only. AppDock never enables TCP/IP 5555 automatically.",
-            "Chỉ ghép đôi và kết nối khi người dùng chủ động thao tác. AppDock không tự động bật TCP/IP 5555.",
-        ))
-        .small()
-        .color(pal.text_muted),
-    );
-    ui.add_space(10.0);
-
-    egui::Frame::new()
-        .fill(pal.bg_card)
-        .stroke(egui::Stroke::new(1.0, pal.border))
-        .corner_radius(6)
-        .inner_margin(12)
-        .show(ui, |ui| {
-            ui.label(
-                RichText::new(lang.pick("Connect Endpoint (IP:Port)", "Kết nối địa chỉ (IP:Port)"))
-                    .strong(),
-            );
             ui.horizontal(|ui| {
-                ui.add(
-                    egui::TextEdit::singleline(&mut state.wifi_connect_input)
-                        .hint_text("192.168.1.42:5555")
-                        .desired_width(220.0),
+                ui.add_sized(
+                    [150.0, 34.0],
+                    Label::new(semibold(
+                        lang.pick("Appearance", "Chủ đề"),
+                        14.0,
+                        pal.text_muted,
+                    )),
                 );
-                if ui.button(lang.pick("Connect", "Kết nối")).clicked() {
+                segmented_control(
+                    ui,
+                    pal,
+                    &mut state.theme,
+                    &[
+                        (ThemeMode::Light, lang.pick("Light", "Sáng")),
+                        (ThemeMode::Dark, lang.pick("Dark", "Tối")),
+                    ],
+                );
+            });
+
+            ui.add_space(8.0);
+            ui.separator();
+            ui.add_space(8.0);
+
+            ui.horizontal(|ui| {
+                ui.add_sized(
+                    [150.0, 34.0],
+                    Label::new(semibold(
+                        lang.pick("Language", "Ngôn ngữ"),
+                        14.0,
+                        pal.text_muted,
+                    )),
+                );
+                segmented_control(
+                    ui,
+                    pal,
+                    &mut state.lang,
+                    &[
+                        (Language::English, "English"),
+                        (Language::Vietnamese, "Tiếng Việt"),
+                    ],
+                );
+            });
+        });
+
+        ui.add_space(14.0);
+
+        // 2. Safety & Protection
+        card(ui, pal, |ui| {
+            ui.label(semibold(
+                lang.pick("Safety & Protection", "An toàn & Bảo vệ"),
+                15.5,
+                pal.text_primary,
+            ));
+            ui.add_space(12.0);
+
+            ui.horizontal(|ui| {
+                ui.add_sized(
+                    [150.0, 34.0],
+                    Label::new(semibold(
+                        lang.pick("Protection Mode", "Chế độ bảo vệ"),
+                        14.0,
+                        pal.text_muted,
+                    )),
+                );
+                segmented_control(
+                    ui,
+                    pal,
+                    &mut state.safety_mode,
+                    &[
+                        (SafetyMode::Safe, lang.pick("Safe Mode", "An toàn")),
+                        (SafetyMode::Expert, lang.pick("Expert Mode", "Chuyên gia")),
+                    ],
+                );
+            });
+
+            ui.add_space(8.0);
+            ui.add(
+                Label::new(
+                    RichText::new(lang.pick(
+                        "Safe Mode prefers disabling system apps so they can be re-enabled anytime. Critical system components stay locked in all modes.",
+                        "Chế độ An toàn ưu tiên tắt ứng dụng hệ thống để dễ bật lại. Các thành phần hệ thống thiết yếu luôn được khóa ở mọi chế độ.",
+                    ))
+                    .size(13.0)
+                    .color(pal.text_muted),
+                )
+                .wrap(),
+            );
+
+            ui.add_space(8.0);
+            ui.checkbox(
+                &mut state.downgrade_system_uninstall_in_safe,
+                RichText::new(lang.pick(
+                    "In Safe Mode, convert system app removal to Disable automatically",
+                    "Trong Chế độ An toàn, tự chuyển lệnh gỡ ứng dụng hệ thống sang Tắt (Disable)",
+                ))
+                .size(13.5),
+            );
+        });
+
+        ui.add_space(14.0);
+
+        // 3. Wireless Connection (exact 34px inputs + buttons, clear validation hints!)
+        card(ui, pal, |ui| {
+            ui.label(semibold(
+                lang.pick("Wireless Connection", "Kết nối không dây (Wi-Fi)"),
+                15.5,
+                pal.text_primary,
+            ));
+            ui.add_space(4.0);
+            ui.add(
+                Label::new(
+                    RichText::new(lang.pick(
+                        "Connect to an Android phone over your local Wi-Fi network.",
+                        "Kết nối với điện thoại Android trong cùng mạng Wi-Fi nội bộ.",
+                    ))
+                    .size(13.0)
+                    .color(pal.text_muted),
+                )
+                .wrap(),
+            );
+            ui.add_space(10.0);
+
+            ui.horizontal_wrapped(|ui| {
+                text_input(
+                    ui,
+                    pal,
+                    &mut state.wifi_connect_input,
+                    "192.168.1.42:5555",
+                    230.0,
+                );
+                if primary_icon_button(
+                    ui,
+                    pal,
+                    Some(Icon::Wifi),
+                    lang.pick("Connect", "Kết nối"),
+                )
+                .clicked()
+                {
                     let ep = state.wifi_connect_input.trim().to_string();
-                    if !ep.is_empty() {
+                    if ep.is_empty() {
+                        state.error_banner = Some(
+                            lang.pick(
+                                "Enter an IP:Port address (for example 192.168.1.42:5555).",
+                                "Vui lòng nhập địa chỉ IP:Port (ví dụ 192.168.1.42:5555).",
+                            )
+                            .to_string(),
+                        );
+                    } else {
                         controller.send(UiCommand::ConnectWifi { endpoint: ep });
                     }
                 }
             });
 
-            ui.add_space(10.0);
-            ui.label(
-                RichText::new(lang.pick(
-                    "Android 11+ Wireless Debugging Pairing",
-                    "Ghép đôi Wireless Debugging Android 11+",
-                ))
-                .strong(),
-            );
-            ui.horizontal(|ui| {
-                ui.add(
-                    egui::TextEdit::singleline(&mut state.wifi_pair_endpoint)
-                        .hint_text("192.168.1.42:37123")
-                        .desired_width(190.0),
+            ui.add_space(12.0);
+            ui.label(semibold(
+                lang.pick(
+                    "Pair New Device (Android 11+)",
+                    "Ghép đôi thiết bị mới (Android 11+)",
+                ),
+                13.5,
+                pal.text_muted,
+            ));
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                text_input(
+                    ui,
+                    pal,
+                    &mut state.wifi_pair_endpoint,
+                    "192.168.1.42:37123",
+                    210.0,
                 );
-                ui.add(
-                    egui::TextEdit::singleline(&mut state.wifi_pair_code)
-                        .hint_text("6-digit code")
-                        .desired_width(110.0),
+                text_input(
+                    ui,
+                    pal,
+                    &mut state.wifi_pair_code,
+                    lang.pick("6-digit code", "Mã 6 số"),
+                    130.0,
                 );
-                if ui.button(lang.pick("Pair", "Ghép đôi")).clicked() {
+                if secondary_icon_button(ui, pal, Some(Icon::Wifi), lang.pick("Pair", "Ghép đôi"))
+                    .clicked()
+                {
                     let ep = state.wifi_pair_endpoint.trim().to_string();
                     let code = state.wifi_pair_code.trim().to_string();
-                    if !ep.is_empty() && !code.is_empty() {
+                    if ep.is_empty() || code.is_empty() {
+                        state.error_banner = Some(
+                            lang.pick(
+                                "Enter both the pairing IP:Port and the 6-digit pairing code.",
+                                "Vui lòng nhập cả địa chỉ IP:Port và mã ghép đôi 6 số.",
+                            )
+                            .to_string(),
+                        );
+                    } else {
                         controller.send(UiCommand::PairWireless { endpoint: ep, code });
                     }
                 }
             });
         });
+
+        ui.add_space(14.0);
+
+        // 4. App Recognition Database
+        catalogs::render_catalogs_section(ui, state, controller);
+
+        ui.add_space(14.0);
+
+        // 5. Collapsible Technical Diagnostics
+        card(ui, pal, |ui| {
+            egui::CollapsingHeader::new(semibold(
+                lang.pick("Diagnostics & Connection Details", "Chẩn đoán & Chi tiết kết nối"),
+                14.5,
+                pal.text_primary,
+            ))
+            .show(ui, |ui| {
+                ui.add_space(6.0);
+                if let Some(ref srv) = state.server_info {
+                    status_icon_row(
+                        ui,
+                        Icon::ShieldCheck,
+                        pal.success,
+                        &format!(
+                            "ADB {} (v{}, {:?})",
+                            srv.addr, srv.protocol_version, srv.ownership
+                        ),
+                        pal.text_primary,
+                    );
+                } else {
+                    status_icon_row(
+                        ui,
+                        Icon::Smartphone,
+                        pal.text_muted,
+                        lang.pick("ADB not connected", "Chưa kết nối ADB"),
+                        pal.text_muted,
+                    );
+                }
+
+                if let (Some(ms), Some(rt)) = (state.last_scan_ms, state.last_scan_round_trips) {
+                    ui.label(
+                        RichText::new(format!(
+                            "{}: {} apps · {} ms ({} ADB round-trip)",
+                            lang.pick("Last scan", "Lần quét gần nhất"),
+                            state.counts.total,
+                            ms,
+                            rt
+                        ))
+                        .size(13.0)
+                        .color(pal.text_muted),
+                    );
+                }
+
+                if let Some(ref dyn_snap) = state.dynamic_protections {
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new(format!(
+                            "Active Home: {}  |  Active Keyboard: {}",
+                            dyn_snap
+                                .active_launcher
+                                .as_ref()
+                                .map_or("—", |p| p.as_str()),
+                            dyn_snap.active_ime.as_ref().map_or("—", |p| p.as_str())
+                        ))
+                        .size(12.5)
+                        .color(pal.text_muted),
+                    );
+                }
+
+                ui.add_space(4.0);
+                ui.add(
+                    Label::new(
+                        RichText::new(lang.pick(
+                            "AppDock connects as a pure-Rust ADB client and never kills or restarts an existing ADB server.",
+                            "AppDock kết nối trực tiếp qua Pure-Rust ADB và không bao giờ tắt hay khởi động lại ADB server đang chạy.",
+                        ))
+                        .size(12.5)
+                        .color(pal.text_muted),
+                    )
+                    .wrap(),
+                );
+            });
+        });
+
+        ui.add_space(20.0);
+    });
 }

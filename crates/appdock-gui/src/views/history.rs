@@ -1,91 +1,109 @@
-//! Recovery Center & Operation History:
-//! - Live-device journal reconciliation for crash/disconnect-interrupted batches
-//! - 1-click Undo Proposal routed strictly through DryRunPlanner & SafetyEngine
-//! - Snapshot Diff & Selective Restore (honestly separating Package State from App Data)
-//! - Uninstalled System Apps Browser with 1-click Dry Run Restore Existing
-//! - Offline Emergency Recovery Script export (.bat + .sh)
+//! Recovery view: restore removed system apps, compare saved states,
+//! undo recent changes, and export offline emergency recovery scripts.
 
 use crate::backend::{GuiController, UiCommand, single_action_request};
 use crate::state::AppState;
 use crate::theme::Palette;
+use crate::ui_kit::{
+    card, humanize_package_id, pill_badge, primary_icon_button, secondary_icon_button, semibold,
+};
 use appdock_android::{PackageInstallState, PackageOrigin};
 use appdock_core::SnapshotEngine;
 use appdock_safety::PackageAction;
-use egui::{Color32, RichText};
+use egui::{CornerRadius, Label, Margin, RichText, Stroke};
+use lucide_icons::Icon;
 
 pub fn render_history_view(ui: &mut egui::Ui, state: &AppState, controller: &GuiController) {
     let pal = Palette::for_mode(state.theme);
     let lang = state.lang;
+    let has_dev = state.active_device.is_some();
 
+    // Header
     ui.horizontal_wrapped(|ui| {
-        ui.heading(lang.pick(
-            "Recovery Center & Operation History",
-            "Trung tâm Phục hồi & Lịch sử thao tác",
+        ui.label(semibold(
+            lang.pick("Recovery", "Khôi phục"),
+            22.0,
+            pal.text_primary,
         ));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui.button(lang.pick("Refresh", "Làm mới")).clicked() {
-                controller.send(UiCommand::RefreshHistory);
-            }
-            if ui
-                .button(lang.pick(
-                    "Export Recovery Scripts (.bat/.sh)...",
-                    "Xuất Script khôi phục (.bat/.sh)...",
+            ui.add_enabled_ui(has_dev, |ui| {
+                if secondary_icon_button(
+                    ui,
+                    pal,
+                    Some(Icon::RefreshCw),
+                    lang.pick("Refresh", "Làm mới"),
+                )
+                .clicked()
+                {
+                    controller.send(UiCommand::RefreshHistory);
+                }
+                if secondary_icon_button(
+                    ui,
+                    pal,
+                    Some(Icon::Download),
+                    lang.pick("Export Script...", "Xuất Script..."),
+                )
+                .on_hover_text(lang.pick(
+                    "Export offline .bat and .sh recovery scripts for this device.",
+                    "Xuất script khôi phục ngoại tuyến (.bat và .sh) cho thiết bị này.",
                 ))
                 .clicked()
-                && let Some(dir) = rfd::FileDialog::new().pick_folder()
-            {
-                controller.send(UiCommand::ExportRecoveryScripts { dest_dir: dir });
-            }
-            if ui
-                .button(lang.pick(
-                    "Reconcile Journal with Device",
-                    "Đối chiếu Journal với thiết bị",
-                ))
+                    && let Some(dir) = rfd::FileDialog::new().pick_folder()
+                {
+                    controller.send(UiCommand::ExportRecoveryScripts { dest_dir: dir });
+                }
+                if secondary_icon_button(
+                    ui,
+                    pal,
+                    Some(Icon::ShieldCheck),
+                    lang.pick("Sync Device", "Kiểm tra máy"),
+                )
                 .clicked()
-            {
-                controller.send(UiCommand::ReconcileJournal);
-            }
+                {
+                    controller.send(UiCommand::ReconcileJournal);
+                }
+            });
         });
     });
 
-    ui.label(
-        RichText::new(lang.pick(
-            "Package State Snapshots and Recovery Scripts restore enabled/installed package states ONLY. They are NOT full application data backups (/data/data).",
-            "Package State Snapshot và Recovery Script CHỈ khôi phục trạng thái bật/gỡ gói. Đây KHÔNG phải bản sao lưu dữ liệu ứng dụng (/data/data).",
-        ))
-        .small()
-        .color(pal.text_muted),
+    ui.add_space(4.0);
+    ui.add(
+        Label::new(
+            RichText::new(lang.pick(
+                "Restore removed system apps or revert saved states. Saved states do not back up personal app data.",
+                "Khôi phục ứng dụng hệ thống đã gỡ hoặc quay lại trạng thái đã lưu. Không sao lưu dữ liệu cá nhân bên trong app.",
+            ))
+            .size(13.5)
+            .color(pal.text_muted),
+        )
+        .wrap(),
     );
-    ui.add_space(8.0);
+    ui.add_space(14.0);
 
     egui::ScrollArea::vertical().show(ui, |ui| {
-        // 1. Active Undo Proposal card (routes directly into DryRunPlanner!)
+        let max_w = (ui.available_width() - 12.0).min(920.0);
+        ui.set_max_width(max_w);
+
+        // 1. Active Undo Proposal
         if let Some(ref prop) = state.active_undo_proposal {
-            egui::Frame::new()
-                .fill(pal.bg_card)
-                .stroke(egui::Stroke::new(1.0, pal.accent))
-                .corner_radius(6)
-                .inner_margin(10)
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.label(
-                            RichText::new(format!(
-                                "{} ({})",
-                                lang.pick("Undo Proposal Ready", "Đề xuất Hoàn tác sẵn sàng"),
-                                &prop.op_id[..8.min(prop.op_id.len())]
-                            ))
-                            .strong()
-                            .color(pal.accent),
-                        );
+            card(ui, pal, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(semibold(
+                        lang.pick("Undo Ready", "Sẵn sàng hoàn tác"),
+                        15.5,
+                        pal.accent,
+                    ));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.add_enabled_ui(
                             !prop.reversible_requests.is_empty() && !state.batch_running,
                             |ui| {
-                                if ui
-                                    .button(lang.pick(
-                                        "Dry Run Undo (Safety Engine)",
-                                        "Chạy thử Hoàn tác (Safety Engine)",
-                                    ))
-                                    .clicked()
+                                if primary_icon_button(
+                                    ui,
+                                    pal,
+                                    Some(Icon::RotateCcw),
+                                    lang.pick("Review Undo", "Xem lại hoàn tác"),
+                                )
+                                .clicked()
                                 {
                                     controller.send(UiCommand::BuildDryRun {
                                         mode: state.safety_mode,
@@ -97,56 +115,56 @@ pub fn render_history_view(ui: &mut egui::Ui, state: &AppState, controller: &Gui
                             },
                         );
                     });
-                    for req in &prop.reversible_requests {
-                        ui.label(
-                            RichText::new(format!(
-                                "• {} -> {:?}",
-                                req.package_id.as_str(),
-                                req.action
-                            ))
-                            .small(),
-                        );
-                    }
-                    for note in &prop.non_reversible_notes {
-                        ui.label(
-                            RichText::new(format!("! {note}"))
-                                .small()
-                                .color(pal.warning),
-                        );
-                    }
                 });
-            ui.add_space(8.0);
+                ui.add_space(6.0);
+                for req in &prop.reversible_requests {
+                    ui.label(
+                        RichText::new(format!(
+                            "• {} → {}",
+                            humanize_package_id(req.package_id.as_str()),
+                            req.action.as_label()
+                        ))
+                        .size(13.5),
+                    );
+                }
+                for note in &prop.non_reversible_notes {
+                    ui.add(
+                        Label::new(
+                            RichText::new(format!("• {note}"))
+                                .size(13.0)
+                                .color(pal.warning),
+                        )
+                        .wrap(),
+                    );
+                }
+            });
+            ui.add_space(12.0);
         }
 
-        // 2. Active Snapshot Diff & Selective Restore card
+        // 2. Active Snapshot Diff
         if let Some(ref diff) = state.active_snapshot_diff {
-            egui::Frame::new()
-                .fill(pal.bg_card)
-                .stroke(egui::Stroke::new(1.0, pal.success))
-                .corner_radius(6)
-                .inner_margin(10)
-                .show(ui, |ui| {
-                    let restore_reqs = SnapshotEngine::build_restore_requests(diff);
-                    ui.horizontal(|ui| {
-                        ui.label(
-                            RichText::new(format!(
-                                "{}: {} {} · {} {}",
-                                lang.pick("Snapshot Diff", "So sánh Snapshot"),
-                                diff.state_changes.len(),
-                                lang.pick("changed", "thay đổi"),
-                                diff.unchanged_count,
-                                lang.pick("unchanged", "không đổi"),
-                            ))
-                            .strong()
-                            .color(pal.success),
-                        );
+            card(ui, pal, |ui| {
+                let restore_reqs = SnapshotEngine::build_restore_requests(diff);
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(semibold(
+                        format!(
+                            "{} ({} {})",
+                            lang.pick("State Comparison", "So sánh trạng thái"),
+                            diff.state_changes.len(),
+                            lang.pick("changed", "thay đổi")
+                        ),
+                        15.5,
+                        pal.success,
+                    ));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.add_enabled_ui(!restore_reqs.is_empty() && !state.batch_running, |ui| {
-                            if ui
-                                .button(lang.pick(
-                                    "Dry Run Restore Diff",
-                                    "Chạy thử Khôi phục Snapshot",
-                                ))
-                                .clicked()
+                            if primary_icon_button(
+                                ui,
+                                pal,
+                                Some(Icon::RotateCcw),
+                                lang.pick("Review Restore", "Xem lại khôi phục"),
+                            )
+                            .clicked()
                             {
                                 controller.send(UiCommand::BuildDryRun {
                                     mode: state.safety_mode,
@@ -157,39 +175,45 @@ pub fn render_history_view(ui: &mut egui::Ui, state: &AppState, controller: &Gui
                             }
                         });
                     });
-                    for ch in &diff.state_changes {
-                        ui.label(
-                            RichText::new(format!(
-                                "• {} ({}): live {} -> snapshot {}",
-                                ch.package_id, ch.origin, ch.live_state, ch.snapshot_state
-                            ))
-                            .small(),
-                        );
-                    }
-                    if !diff.unrestorable_user_apps.is_empty() {
-                        ui.add_space(4.0);
-                        ui.label(
-                            RichText::new(lang.pick(
-                                "Unrestorable User Apps (Package State Snapshot does NOT contain user APKs or app data):",
-                                "Ứng dụng người dùng không thể khôi phục (Snapshot KHÔNG chứa file APK hay dữ liệu ứng dụng):",
-                            ))
-                            .small()
-                            .strong()
-                            .color(pal.warning),
-                        );
-                        for u in &diff.unrestorable_user_apps {
-                            ui.label(
-                                RichText::new(format!("  • {} — {}", u.package_id, u.reason))
-                                    .small()
-                                    .color(pal.warning),
-                            );
-                        }
-                    }
                 });
-            ui.add_space(8.0);
+                ui.add_space(6.0);
+                for ch in &diff.state_changes {
+                    ui.label(
+                        RichText::new(format!(
+                            "• {} — {} → {}",
+                            humanize_package_id(&ch.package_id),
+                            ch.live_state,
+                            ch.snapshot_state
+                        ))
+                        .size(13.5),
+                    );
+                }
+                if !diff.unrestorable_user_apps.is_empty() {
+                    ui.add_space(6.0);
+                    ui.label(semibold(
+                        lang.pick(
+                            "User apps cannot be restored from saved state:",
+                            "Ứng dụng người dùng không thể khôi phục từ trạng thái đã lưu:",
+                        ),
+                        13.0,
+                        pal.warning,
+                    ));
+                    for u in &diff.unrestorable_user_apps {
+                        ui.add(
+                            Label::new(
+                                RichText::new(format!("• {} — {}", u.package_id, u.reason))
+                                    .size(12.5)
+                                    .color(pal.warning),
+                            )
+                            .wrap(),
+                        );
+                    }
+                }
+            });
+            ui.add_space(12.0);
         }
 
-        // 3. Uninstalled System Apps Browser (1-click Dry Run Restore Existing)
+        // 3. Removed System Apps
         let uninstalled_sys: Vec<_> = state
             .rows
             .iter()
@@ -198,68 +222,80 @@ pub fn render_history_view(ui: &mut egui::Ui, state: &AppState, controller: &Gui
                     && r.package.origin != PackageOrigin::User
             })
             .collect();
-        egui::Frame::new()
-            .fill(pal.bg_card)
-            .stroke(egui::Stroke::new(1.0, pal.border))
-            .corner_radius(6)
-            .inner_margin(10)
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new(format!(
-                            "{} ({})",
-                            lang.pick(
-                                "Uninstalled System Apps Browser",
-                                "Trình duyệt ứng dụng hệ thống đã gỡ cho User"
-                            ),
-                            uninstalled_sys.len()
-                        ))
-                        .strong(),
-                    );
-                    if !uninstalled_sys.is_empty()
-                        && ui
-                            .small_button(lang.pick(
-                                "Dry Run: Restore All",
-                                "Chạy thử: Khôi phục tất cả",
-                            ))
-                            .clicked()
-                    {
-                        let items = uninstalled_sys
-                            .iter()
-                            .map(|r| {
-                                single_action_request(
-                                    r.package.package_id.clone(),
-                                    PackageAction::RestoreExisting,
-                                )
-                            })
-                            .collect();
-                        controller.send(UiCommand::BuildDryRun {
-                            mode: state.safety_mode,
-                            downgrade_system_uninstall: state.downgrade_system_uninstall_in_safe,
-                            items,
-                        });
-                    }
-                });
-                if uninstalled_sys.is_empty() {
-                    ui.label(
-                        RichText::new(lang.pick(
-                            "No uninstalled-for-user system packages detected on this profile.",
-                            "Không có ứng dụng hệ thống nào ở trạng thái đã gỡ trên user này.",
-                        ))
-                        .small()
-                        .color(pal.text_muted),
-                    );
-                } else {
-                    for row in uninstalled_sys.iter().take(40) {
-                        ui.horizontal(|ui| {
+        card(ui, pal, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(semibold(
+                    format!(
+                        "{} ({})",
+                        lang.pick("Removed System Apps", "Ứng dụng hệ thống đã gỡ"),
+                        uninstalled_sys.len()
+                    ),
+                    15.5,
+                    pal.text_primary,
+                ));
+                if !uninstalled_sys.is_empty() {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if primary_icon_button(
+                            ui,
+                            pal,
+                            Some(Icon::RotateCcw),
+                            lang.pick("Restore All", "Khôi phục tất cả"),
+                        )
+                        .clicked()
+                        {
+                            let items = uninstalled_sys
+                                .iter()
+                                .map(|r| {
+                                    single_action_request(
+                                        r.package.package_id.clone(),
+                                        PackageAction::RestoreExisting,
+                                    )
+                                })
+                                .collect();
+                            controller.send(UiCommand::BuildDryRun {
+                                mode: state.safety_mode,
+                                downgrade_system_uninstall: state
+                                    .downgrade_system_uninstall_in_safe,
+                                items,
+                            });
+                        }
+                    });
+                }
+            });
+            ui.add_space(6.0);
+            if uninstalled_sys.is_empty() {
+                ui.label(
+                    RichText::new(lang.pick(
+                        "No removed system apps found for this profile.",
+                        "Không có ứng dụng hệ thống nào đang bị gỡ trên hồ sơ này.",
+                    ))
+                    .size(13.5)
+                    .color(pal.text_muted),
+                );
+            } else {
+                for row in uninstalled_sys.iter().take(40) {
+                    ui.horizontal(|ui| {
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 0.0;
+                            ui.label(semibold(
+                                humanize_package_id(row.package.package_id.as_str()),
+                                14.0,
+                                pal.text_primary,
+                            ));
                             ui.label(
                                 RichText::new(row.package.package_id.as_str())
-                                    .small()
-                                    .monospace(),
+                                    .size(12.0)
+                                    .color(pal.text_muted),
                             );
-                            if ui
-                                .small_button(lang.pick("Dry Run: Restore", "Chạy thử: Khôi phục"))
-                                .clicked()
+                        });
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if secondary_icon_button(
+                                ui,
+                                pal,
+                                Some(Icon::RotateCcw),
+                                lang.pick("Restore", "Khôi phục"),
+                            )
+                            .clicked()
                             {
                                 controller.send(UiCommand::BuildDryRun {
                                     mode: state.safety_mode,
@@ -272,151 +308,156 @@ pub fn render_history_view(ui: &mut egui::Ui, state: &AppState, controller: &Gui
                                 });
                             }
                         });
-                    }
-                }
-            });
-        ui.add_space(10.0);
-
-        // 4. Latest Batch / APK Install result summary
-        if let Some(ref last) = state.last_batch_report {
-            egui::Frame::new()
-                .fill(pal.bg_card)
-                .stroke(egui::Stroke::new(1.0, pal.accent))
-                .corner_radius(6)
-                .inner_margin(10)
-                .show(ui, |ui| {
-                    ui.label(
-                        RichText::new(format!(
-                            "{}: {} ({:?})",
-                            lang.pick("Latest Operation Result", "Kết quả thao tác gần nhất"),
-                            last.op_id,
-                            last.status
-                        ))
-                        .strong(),
-                    );
-                    for rec in &last.records {
-                        ui.label(
-                            RichText::new(format!(
-                                "• {} — {:?} (after: {:?}) {}",
-                                rec.package_id,
-                                rec.outcome,
-                                rec.observed_after_state,
-                                rec.detail.as_deref().unwrap_or("")
-                            ))
-                            .small(),
-                        );
-                    }
-                });
-            ui.add_space(8.0);
-        }
-
-        // 5. Transaction Journal Operations
-        ui.label(
-            RichText::new(format!(
-                "{} ({})",
-                lang.pick(
-                    "Transaction Journal Operations",
-                    "Nhật ký giao dịch (SQLite WAL)"
-                ),
-                state.history_operations.len()
-            ))
-            .strong(),
-        );
-        if state.history_operations.is_empty() {
-            ui.label(
-                RichText::new(lang.pick(
-                    "No operations recorded yet.",
-                    "Chưa có thao tác nào được ghi nhận.",
-                ))
-                .color(pal.text_muted),
-            );
-        }
-        for entry in &state.history_operations {
-            let op = &entry.operation;
-            egui::Frame::new()
-                .fill(pal.bg_card)
-                .stroke(egui::Stroke::new(1.0, pal.border))
-                .corner_radius(6)
-                .inner_margin(8)
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        let status_col = if format!("{:?}", op.status) == "Completed" {
-                            pal.success
-                        } else {
-                            pal.warning
-                        };
-                        ui.label(
-                            RichText::new(format!(
-                                "{} · User {} · {:?}",
-                                op.created_at, op.user_id, op.status
-                            ))
-                            .strong()
-                            .color(status_col),
-                        );
-                        if ui
-                            .small_button(lang.pick("Propose Undo", "Đề xuất Hoàn tác"))
-                            .clicked()
-                        {
-                            controller.send(UiCommand::BuildUndoForOperation {
-                                op_id: op.op_id.clone(),
-                            });
-                        }
                     });
-                    for item in &entry.items {
+                    ui.separator();
+                }
+            }
+        });
+
+        ui.add_space(12.0);
+
+        // 4. Saved States
+        card(ui, pal, |ui| {
+            ui.label(semibold(
+                format!(
+                    "{} ({})",
+                    lang.pick("Saved States", "Trạng thái đã lưu"),
+                    state.snapshots.len()
+                ),
+                15.5,
+                pal.text_primary,
+            ));
+            ui.add_space(6.0);
+            if state.snapshots.is_empty() {
+                ui.label(
+                    RichText::new(lang.pick(
+                        "No saved states yet. Click \"Save State\" on the Apps screen anytime.",
+                        "Chưa có trạng thái nào được lưu. Bấm \"Lưu trạng thái\" ở màn hình Ứng dụng.",
+                    ))
+                    .size(13.5)
+                    .color(pal.text_muted),
+                );
+            } else {
+                for snap in &state.snapshots {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(semibold(&snap.label, 14.0, pal.text_primary));
                         ui.label(
                             RichText::new(format!(
-                                "  [{}] {} · {} ({} -> {:?})",
-                                item.status.as_str(),
-                                item.package_id,
-                                item.action,
-                                item.before_state,
-                                item.after_state
+                                "{} · User {} · {} {}",
+                                snap.created_at,
+                                snap.user_id,
+                                snap.packages.len(),
+                                lang.pick("apps", "ứng dụng")
                             ))
-                            .small()
+                            .size(13.0)
                             .color(pal.text_muted),
                         );
-                    }
-                });
-            ui.add_space(4.0);
-        }
-
-        ui.add_space(10.0);
-
-        // 6. Package State Snapshots
-        ui.label(
-            RichText::new(format!(
-                "{} ({})",
-                lang.pick("Package State Snapshots", "Ảnh chụp trạng thái gói"),
-                state.snapshots.len()
-            ))
-            .strong(),
-        );
-        for snap in &state.snapshots {
-            egui::Frame::new()
-                .fill(Color32::TRANSPARENT)
-                .inner_margin(egui::Margin::symmetric(0, 2))
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.label(
-                            RichText::new(format!(
-                                "• {} — {} (User {}, {} packages)",
-                                snap.created_at,
-                                snap.label,
-                                snap.user_id,
-                                snap.packages.len()
-                            ))
-                            .small(),
-                        );
-                        if ui
-                            .small_button(lang.pick("Diff & Restore", "So sánh & Khôi phục"))
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if secondary_icon_button(
+                                ui,
+                                pal,
+                                Some(Icon::RotateCcw),
+                                lang.pick("Compare", "So sánh"),
+                            )
                             .clicked()
-                        {
-                            controller.send(UiCommand::DiffSnapshot {
-                                snapshot_id: snap.snapshot_id.clone(),
-                            });
-                        }
+                            {
+                                controller.send(UiCommand::DiffSnapshot {
+                                    snapshot_id: snap.snapshot_id.clone(),
+                                });
+                            }
+                        });
                     });
-                });
-        }
+                }
+            }
+        });
+
+        ui.add_space(12.0);
+
+        // 5. Recent Activity
+        card(ui, pal, |ui| {
+            ui.label(semibold(
+                format!(
+                    "{} ({})",
+                    lang.pick("Recent Activity", "Hoạt động gần đây"),
+                    state.history_operations.len()
+                ),
+                15.5,
+                pal.text_primary,
+            ));
+            ui.add_space(6.0);
+            if state.history_operations.is_empty() {
+                ui.label(
+                    RichText::new(lang.pick(
+                        "No changes recorded yet.",
+                        "Chưa có thay đổi nào được ghi nhận.",
+                    ))
+                    .size(13.5)
+                    .color(pal.text_muted),
+                );
+            } else {
+                for entry in &state.history_operations {
+                    let op = &entry.operation;
+                    let completed = format!("{:?}", op.status) == "Completed";
+                    egui::Frame::new()
+                        .fill(pal.bg_surface)
+                        .stroke(Stroke::new(1.0, pal.border))
+                        .corner_radius(CornerRadius::same(9))
+                        .inner_margin(Margin::symmetric(12, 10))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(semibold(
+                                    format!("{} · User {}", op.created_at, op.user_id),
+                                    13.5,
+                                    pal.text_primary,
+                                ));
+                                pill_badge(
+                                    ui,
+                                    if completed {
+                                        lang.pick("Completed", "Hoàn tất")
+                                    } else {
+                                        lang.pick("Needs Check", "Cần kiểm tra")
+                                    },
+                                    if completed { pal.success } else { pal.warning },
+                                    if completed {
+                                        pal.success_soft
+                                    } else {
+                                        pal.warning_soft
+                                    },
+                                );
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        if secondary_icon_button(
+                                            ui,
+                                            pal,
+                                            Some(Icon::RotateCcw),
+                                            lang.pick("Undo", "Hoàn tác"),
+                                        )
+                                        .clicked()
+                                        {
+                                            controller.send(UiCommand::BuildUndoForOperation {
+                                                op_id: op.op_id.clone(),
+                                            });
+                                        }
+                                    },
+                                );
+                            });
+                            for item in &entry.items {
+                                ui.label(
+                                    RichText::new(format!(
+                                        "• {} · {}",
+                                        humanize_package_id(&item.package_id),
+                                        item.action
+                                    ))
+                                    .size(12.5)
+                                    .color(pal.text_muted),
+                                );
+                            }
+                        });
+                    ui.add_space(6.0);
+                }
+            }
+        });
     });
 }

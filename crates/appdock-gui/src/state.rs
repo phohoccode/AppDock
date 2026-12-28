@@ -20,15 +20,13 @@ use appdock_safety::{DynamicProtectionSnapshot, SafetyMode, UserAcknowledgments}
 use appdock_store::PackageStateSnapshot;
 use std::collections::{BTreeSet, HashMap};
 
+/// 4 clean Apple-style top-level navigation spaces.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum NavTab {
     #[default]
-    Applications,
-    Debloat,
-    Catalogs,
+    Apps,
+    Recovery,
     Profiles,
-    History,
-    Wireless,
     Settings,
 }
 
@@ -36,6 +34,7 @@ pub enum NavTab {
 pub enum CategoryFilter {
     #[default]
     All,
+    SafeToClean,
     User,
     System,
     UpdatedSystem,
@@ -94,6 +93,7 @@ pub struct AppState {
     pub search_query: String,
     pub category_filter: CategoryFilter,
     pub tier_filters: [bool; 6],
+    pub show_advanced_filters: bool,
     pub sort_col: SortColumn,
     pub sort_asc: bool,
 
@@ -105,6 +105,7 @@ pub struct AppState {
     pub inspector_open: bool,
 
     // Dry Run, Batch execution, APK Install/Export, Profiles, History & Recovery Center
+    pub dry_run_loading: bool,
     pub dry_run_modal: DryRunModalState,
     pub batch_running: bool,
     pub batch_total_steps: usize,
@@ -141,9 +142,9 @@ pub struct AppState {
 impl Default for AppState {
     fn default() -> Self {
         Self {
-            lang: Language::English, // English default per Phase 3 specification
-            theme: ThemeMode::Dark,
-            active_tab: NavTab::Applications,
+            lang: Language::English,
+            theme: ThemeMode::Light,
+            active_tab: NavTab::Apps,
             safety_mode: SafetyMode::Safe,
             downgrade_system_uninstall_in_safe: true,
             server_info: None,
@@ -166,6 +167,7 @@ impl Default for AppState {
             search_query: String::new(),
             category_filter: CategoryFilter::All,
             tier_filters: [true; 6],
+            show_advanced_filters: false,
             sort_col: SortColumn::PackageId,
             sort_asc: true,
             selected_packages: BTreeSet::new(),
@@ -173,6 +175,7 @@ impl Default for AppState {
             details_cache: HashMap::new(),
             inspecting_packages: BTreeSet::new(),
             inspector_open: true,
+            dry_run_loading: false,
             dry_run_modal: DryRunModalState {
                 capture_snapshot_first: true,
                 ..DryRunModalState::default()
@@ -184,7 +187,7 @@ impl Default for AppState {
             last_install_report: None,
             last_export_report: None,
             active_profile_eval: None,
-            profile_name_input: "My Debloat Profile".into(),
+            profile_name_input: "My App Cleanup".into(),
             profile_desc_input: String::new(),
             active_snapshot_diff: None,
             active_undo_proposal: None,
@@ -221,6 +224,23 @@ impl AppState {
                 self.devices = devices;
                 self.unauthorized_serials = unauthorized_serials;
             }
+            UiEvent::DeviceDisconnected => {
+                self.active_device = None;
+                self.users.clear();
+                self.active_user_id = None;
+                self.rows.clear();
+                self.filtered_indices.clear();
+                self.counts = PackageStateCounts::default();
+                self.dynamic_protections = None;
+                self.selected_packages.clear();
+                self.focused_package = None;
+                self.details_cache.clear();
+                self.inspecting_packages.clear();
+                self.dry_run_loading = false;
+                self.dry_run_modal.report = None;
+                self.loading_packages = false;
+                self.filter_dirty = true;
+            }
             UiEvent::DeviceSelected {
                 view_gen,
                 session_gen,
@@ -249,6 +269,7 @@ impl AppState {
                 self.active_snapshot_diff = None;
                 self.active_undo_proposal = None;
                 self.loading_packages = preferred_user_id.is_some();
+                self.dry_run_loading = false;
                 self.filter_dirty = true;
             }
             UiEvent::PackagesLoaded {
@@ -275,10 +296,14 @@ impl AppState {
                 self.selected_packages
                     .retain(|id| self.rows.iter().any(|r| &r.package.package_id == id));
                 if self.focused_package.is_none() {
+                    // Focus a user-friendly or recommended app first, falling back to first row
                     self.focused_package = self
                         .rows
                         .iter()
-                        .find(|r| r.classification.safety_locked)
+                        .find(|r| {
+                            !r.classification.safety_locked
+                                && r.classification.tier == ClassificationTier::Recommended
+                        })
                         .or_else(|| self.rows.first())
                         .map(|r| r.package.package_id.clone());
                 }
@@ -320,6 +345,7 @@ impl AppState {
                 self.filter_dirty = true;
             }
             UiEvent::DryRunReady { view_gen, report } => {
+                self.dry_run_loading = false;
                 if view_gen != self.active_view_gen {
                     return;
                 }
@@ -327,7 +353,7 @@ impl AppState {
                     report: Some(report),
                     ack: UserAcknowledgments::default(),
                     capture_snapshot_first: true,
-                    show_adb_commands: self.safety_mode == SafetyMode::Expert,
+                    show_adb_commands: false,
                 };
             }
             UiEvent::BatchStarted { total_steps, .. } => {
@@ -338,17 +364,16 @@ impl AppState {
             UiEvent::BatchFinished { report } => {
                 self.batch_running = false;
                 self.status_banner = Some(format!(
-                    "Operation {} finished: {:?} ({} step(s))",
-                    &report.op_id[..8.min(report.op_id.len())],
+                    "Finished {} change(s): {:?}",
+                    report.records.len(),
                     report.status,
-                    report.records.len()
                 ));
                 self.last_batch_report = Some(report);
                 self.selected_packages.clear();
             }
             UiEvent::SnapshotCaptured(snap) => {
                 self.status_banner = Some(format!(
-                    "Package State Snapshot captured ({} packages, excludes app data).",
+                    "State saved for {} apps (app data is not included).",
                     snap.packages.len()
                 ));
             }
@@ -357,18 +382,19 @@ impl AppState {
                     return;
                 }
                 self.status_banner = Some(format!(
-                    "Snapshot diff ready: {} state change(s), {} unrestorable user app(s).",
+                    "Found {} app state change(s) since this snapshot.",
                     diff.state_changes.len(),
-                    diff.unrestorable_user_apps.len()
                 ));
                 self.active_snapshot_diff = Some(diff);
             }
             UiEvent::RecoveryScriptsWritten(w) => {
                 self.status_banner = Some(format!(
-                    "Exported emergency recovery scripts ({} restore command(s)) to {} and {}.",
+                    "Saved emergency recovery scripts ({} apps) to {}.",
                     w.restorable_package_count,
-                    w.bat_path.display(),
-                    w.sh_path.display()
+                    w.bat_path.parent().map_or_else(
+                        || w.bat_path.display().to_string(),
+                        |p| p.display().to_string()
+                    )
                 ));
             }
             UiEvent::ApkInstallStarted {
@@ -377,20 +403,20 @@ impl AppState {
             } => {
                 self.apk_install_running = true;
                 self.status_banner = Some(format!(
-                    "Installing '{source_label}' ({split_count} APK file(s))..."
+                    "Installing {source_label} ({split_count} file(s))..."
                 ));
             }
             UiEvent::ApkInstallFinished(rep) => {
                 self.apk_install_running = false;
                 self.status_banner = Some(format!(
-                    "APK install ({}) {:?}: {}",
+                    "Install {} — {:?}: {}",
                     rep.source_label, rep.outcome, rep.detail
                 ));
                 self.last_install_report = Some(rep);
             }
             UiEvent::ApkExportFinished(rep) => {
                 self.status_banner = Some(format!(
-                    "Exported {} ({} file(s), excludes app data) -> {}",
+                    "Exported {} ({} file(s)) to {}",
                     rep.package_id,
                     rep.files.len(),
                     rep.output_path.display()
@@ -405,25 +431,23 @@ impl AppState {
                     return;
                 }
                 self.status_banner = Some(format!(
-                    "Profile '{}' evaluated: {} actionable, {} warning(s). Run Dry Run to verify safety.",
+                    "Profile '{}' ready: {} app(s) can be updated.",
                     evaluation.profile_name,
                     evaluation.plan_requests.len(),
-                    evaluation.portability_warnings.len()
                 ));
                 self.active_profile_eval = Some(evaluation);
             }
             UiEvent::JournalReconciled(rep) => {
                 self.unresolved_journal_count = 0;
                 self.status_banner = Some(format!(
-                    "Reconciled {} journal item(s) against live device state.",
+                    "Synced {} interrupted item(s) with your device.",
                     rep.reconciled_items.len()
                 ));
             }
             UiEvent::UndoProposalReady(prop) => {
                 self.status_banner = Some(format!(
-                    "Undo proposal ready: {} reversible package(s), {} non-reversible note(s).",
+                    "Undo ready for {} app(s).",
                     prop.reversible_requests.len(),
-                    prop.non_reversible_notes.len()
                 ));
                 self.active_undo_proposal = Some(prop);
             }
@@ -468,6 +492,7 @@ impl AppState {
             }
             UiEvent::ErrorNotice(msg) => {
                 self.loading_packages = false;
+                self.dry_run_loading = false;
                 self.batch_running = false;
                 self.apk_install_running = false;
                 self.error_banner = Some(msg);
@@ -475,28 +500,41 @@ impl AppState {
         }
     }
 
+    /// Count of enabled, non-locked `Recommended` apps ready for one-click safe cleanup.
+    pub fn safe_to_clean_count(&self) -> usize {
+        self.rows
+            .iter()
+            .filter(|r| {
+                !r.classification.safety_locked
+                    && r.classification.tier == ClassificationTier::Recommended
+                    && r.package.state == PackageInstallState::Enabled
+            })
+            .count()
+    }
+
     pub fn ensure_filtered(&mut self) {
         if !self.filter_dirty {
             return;
         }
         let q = self.search_query.trim().to_ascii_lowercase();
-        let debloat_tab = self.active_tab == NavTab::Debloat;
 
         let mut indices: Vec<usize> = self
             .rows
             .iter()
             .enumerate()
             .filter(|(_, r)| {
-                if debloat_tab
-                    && r.package.state == PackageInstallState::UninstalledForUser
-                    && self.category_filter != CategoryFilter::UninstalledForUser
-                {
-                    return false;
-                }
                 let cat_ok = match self.category_filter {
                     CategoryFilter::All => true,
+                    CategoryFilter::SafeToClean => {
+                        !r.classification.safety_locked
+                            && r.classification.tier == ClassificationTier::Recommended
+                            && r.package.state == PackageInstallState::Enabled
+                    }
                     CategoryFilter::User => r.package.origin == PackageOrigin::User,
-                    CategoryFilter::System => r.package.origin == PackageOrigin::System,
+                    CategoryFilter::System => {
+                        r.package.origin == PackageOrigin::System
+                            || r.package.origin == PackageOrigin::UpdatedSystem
+                    }
                     CategoryFilter::UpdatedSystem => {
                         r.package.origin == PackageOrigin::UpdatedSystem
                     }
@@ -508,14 +546,13 @@ impl AppState {
                 if !cat_ok {
                     return false;
                 }
-                let tier_idx = tier_filter_index(r.classification.tier);
-                if !self.tier_filters[tier_idx] {
-                    return false;
+                if self.category_filter != CategoryFilter::SafeToClean {
+                    let tier_idx = tier_filter_index(r.classification.tier);
+                    if !self.tier_filters[tier_idx] {
+                        return false;
+                    }
                 }
-                if !q.is_empty() && !r.search_haystack.contains(&q) {
-                    return false;
-                }
-                true
+                q.is_empty() || r.search_haystack.contains(&q)
             })
             .map(|(i, _)| i)
             .collect();

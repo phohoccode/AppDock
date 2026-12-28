@@ -1,5 +1,8 @@
-//! Main application shell: top bar, minimalist sidebar navigation, status bar,
-//! and dispatch to feature views.
+//! Main Apple-style application shell:
+//! - Uniform 34px Top Toolbar with official Lucide icons
+//! - Clean 4-item macOS Sidebar with Lucide icons & calm Protection indicator
+//! - Top-level Right Inspector sibling panel (zero overlap, always toggleable!)
+//! - Zero technical bottom bar clutter (diagnostics live in Settings -> Diagnostics)
 
 pub mod catalogs;
 pub mod dry_run;
@@ -10,10 +13,17 @@ pub mod settings;
 
 use crate::backend::{GuiController, UiCommand};
 use crate::i18n::Language;
-use crate::state::{AppState, NavTab};
-use crate::theme::{Palette, apply_theme, configure_unicode_fonts};
+use crate::state::{AppState, CategoryFilter, NavTab};
+use crate::theme::{Palette, ThemeMode, apply_theme, configure_unicode_fonts};
+use crate::ui_kit::{
+    CONTROL_H, icon_label_job, icon_text, primary_icon_button, secondary_icon_button, semibold,
+    status_icon_row,
+};
+use appdock_adb::AdbConnectionKind;
+use appdock_core::ApkInstallOptions;
 use appdock_safety::SafetyMode;
-use egui::{Color32, RichText};
+use egui::{Color32, CornerRadius, Margin, Stroke, Vec2};
+use lucide_icons::Icon;
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -27,6 +37,9 @@ pub struct LaunchOptions {
     pub screenshot_out: Option<PathBuf>,
     pub bench_perf_out: Option<PathBuf>,
     pub initial_tab: NavTab,
+    pub initial_category: CategoryFilter,
+    pub initial_theme: ThemeMode,
+    pub initial_lang: Language,
 }
 
 #[derive(Debug, Serialize)]
@@ -80,7 +93,7 @@ impl AppDockApp {
         let adapter_info = detect_graphics_adapter(cc);
 
         configure_unicode_fonts(&cc.egui_ctx);
-        apply_theme(&cc.egui_ctx, crate::theme::ThemeMode::Dark);
+        apply_theme(&cc.egui_ctx, opts.initial_theme);
 
         let ctx_clone = cc.egui_ctx.clone();
         let repaint_cb: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
@@ -106,6 +119,9 @@ impl AppDockApp {
 
         let state = AppState {
             active_tab: opts.initial_tab,
+            category_filter: opts.initial_category,
+            theme: opts.initial_theme,
+            lang: opts.initial_lang,
             ..AppState::default()
         };
         Ok(Self {
@@ -128,7 +144,6 @@ impl AppDockApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
         }
-        // Wait until live packages finish loading (or fallback after 8 seconds if no device connected).
         if !self.state.rows.is_empty()
             || self.screenshot_started_at.elapsed() >= Duration::from_secs(8)
         {
@@ -173,97 +188,172 @@ impl eframe::App for AppDockApp {
         let pal = Palette::for_mode(self.state.theme);
         let lang = self.state.lang;
 
-        // Top Control Bar (Device Selector, User Selector, Safe/Expert Mode, Language EN/VI)
+        // 1. Calm Top Toolbar (uniform 34px height across all controls!)
         egui::Panel::top("top_bar")
             .frame(
                 egui::Frame::new()
                     .fill(pal.bg_card)
-                    .inner_margin(egui::Margin::symmetric(14, 10))
-                    .stroke(egui::Stroke::new(1.0, pal.border)),
+                    .inner_margin(Margin::symmetric(16, 10))
+                    .stroke(Stroke::new(1.0, pal.border)),
             )
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new("AppDock")
-                            .strong()
-                            .size(16.0)
-                            .color(pal.text_primary),
-                    );
-                    ui.separator();
+                    ui.spacing_mut().item_spacing.x = 10.0;
 
-                    // Device selector
+                    // Device selector pill (explicit 34px height)
                     let selected_dev_label = self.state.active_device.as_ref().map_or_else(
-                        || lang.pick("No Device Connected", "Chưa kết nối thiết bị").to_string(),
-                        |d| format!("{} ({:?})", d.display_name, d.connection),
-                    );
-                    egui::ComboBox::from_id_salt("device_selector")
-                        .selected_text(selected_dev_label)
-                        .width(240.0)
-                        .show_ui(ui, |ui| {
-                            for dev in &self.state.devices {
-                                let label = format!(
-                                    "{} · Android {} · {}",
-                                    dev.primary.display_name,
-                                    dev.primary.android_release,
-                                    dev.primary.physical_serial
-                                );
-                                let is_cur = self
-                                    .state
-                                    .active_device
-                                    .as_ref()
-                                    .is_some_and(|a| a.physical_serial == dev.primary.physical_serial);
-                                if ui.selectable_label(is_cur, label).clicked() && !is_cur {
-                                    self.controller.send(UiCommand::SelectDevice {
-                                        physical_serial: dev.primary.physical_serial.clone(),
-                                    });
+                        || {
+                            lang.pick("No Device Connected", "Chưa kết nối thiết bị")
+                                .to_string()
+                        },
+                        |d| {
+                            let conn = match d.connection {
+                                AdbConnectionKind::Usb => "USB",
+                                AdbConnectionKind::WifiTcpIp | AdbConnectionKind::WifiTls => {
+                                    "Wi-Fi"
                                 }
-                            }
-                        });
-
-                    if ui
-                        .button(lang.pick("Refresh", "Làm mới"))
-                        .on_hover_text(lang.pick("Refresh ADB devices", "Quét lại thiết bị ADB"))
-                        .clicked()
-                    {
-                        self.controller.send(UiCommand::RefreshDevices);
-                    }
-
-                    ui.separator();
-
-                    // Android User/Profile selector (never hardcodes user 0)
-                    let user_label = self
-                        .state
-                        .active_user_id
-                        .and_then(|uid| self.state.users.iter().find(|u| u.id == uid))
-                        .map_or_else(
-                            || lang.pick("User: —", "Người dùng: —").to_string(),
-                            |u| format!("User {} ({})", u.id, u.name),
-                        );
-                    egui::ComboBox::from_id_salt("user_selector")
-                        .selected_text(user_label)
-                        .width(190.0)
-                        .show_ui(ui, |ui| {
-                            for u in &self.state.users {
-                                let tag = if u.accessible {
-                                    format!("User {} · {} ({:?})", u.id, u.name, u.profile_kind)
-                                } else {
-                                    format!("User {} · {} [LOCKED]", u.id, u.name)
-                                };
-                                let is_cur = self.state.active_user_id == Some(u.id);
-                                ui.add_enabled_ui(u.accessible, |ui| {
-                                    if ui.selectable_label(is_cur, tag).clicked() && !is_cur {
+                            };
+                            format!("{} · {conn}", d.display_name)
+                        },
+                    );
+                    ui.scope(|ui| {
+                        ui.spacing_mut().interact_size.y = CONTROL_H;
+                        ui.spacing_mut().button_padding = Vec2::new(12.0, 0.0);
+                        egui::ComboBox::from_id_salt("device_selector")
+                            .selected_text(icon_label_job(
+                                Some(Icon::Smartphone),
+                                &selected_dev_label,
+                                13.5,
+                                pal.text_muted,
+                                pal.text_primary,
+                            ))
+                            .width(230.0)
+                            .show_ui(ui, |ui| {
+                                for dev in &self.state.devices {
+                                    let label = format!(
+                                        "{} · Android {}",
+                                        dev.primary.display_name, dev.primary.android_release
+                                    );
+                                    let is_cur = self.state.active_device.as_ref().is_some_and(
+                                        |a| a.physical_serial == dev.primary.physical_serial,
+                                    );
+                                    if ui.selectable_label(is_cur, label).clicked() && !is_cur {
                                         self.state.loading_packages = true;
-                                        self.controller
-                                            .send(UiCommand::SelectUser { user_id: u.id });
+                                        self.state.focused_package = None;
+                                        self.controller.send(UiCommand::SelectDevice {
+                                            physical_serial: dev.primary.physical_serial.clone(),
+                                        });
                                     }
+                                }
+                                if !self.state.devices.is_empty() {
+                                    ui.separator();
+                                }
+                                if ui
+                                    .selectable_label(
+                                        false,
+                                        lang.pick("Connect over Wi-Fi...", "Kết nối qua Wi-Fi..."),
+                                    )
+                                    .clicked()
+                                {
+                                    self.state.active_tab = NavTab::Settings;
+                                }
+                            });
+
+                        // User / Profile selector (only when multi-user exists)
+                        if self.state.users.len() > 1 {
+                            let user_label = self
+                                .state
+                                .active_user_id
+                                .and_then(|uid| self.state.users.iter().find(|u| u.id == uid))
+                                .map_or_else(
+                                    || lang.pick("Profile", "Hồ sơ").to_string(),
+                                    |u| format!("{} ({})", u.name, u.id),
+                                );
+                            egui::ComboBox::from_id_salt("user_selector")
+                                .selected_text(icon_label_job(
+                                    Some(Icon::User),
+                                    &user_label,
+                                    13.5,
+                                    pal.text_muted,
+                                    pal.text_primary,
+                                ))
+                                .width(175.0)
+                                .show_ui(ui, |ui| {
+                                    for u in &self.state.users {
+                                        let tag = if u.accessible {
+                                            format!("{} (User {})", u.name, u.id)
+                                        } else {
+                                            format!("{} (User {} · Locked)", u.name, u.id)
+                                        };
+                                        let is_cur = self.state.active_user_id == Some(u.id);
+                                        ui.add_enabled_ui(u.accessible, |ui| {
+                                            if ui.selectable_label(is_cur, tag).clicked()
+                                                && !is_cur
+                                            {
+                                                self.state.loading_packages = true;
+                                                self.state.focused_package = None;
+                                                self.state.selected_packages.clear();
+                                                self.controller
+                                                    .send(UiCommand::SelectUser { user_id: u.id });
+                                            }
+                                        });
+                                    }
+                                });
+                        }
+                    });
+
+                    // Refresh reloads BOTH devices and active user's app list!
+                    ui.add_enabled_ui(!self.state.loading_packages, |ui| {
+                        if secondary_icon_button(
+                            ui,
+                            pal,
+                            Some(Icon::RefreshCw),
+                            lang.pick("Refresh", "Làm mới"),
+                        )
+                        .on_hover_text(lang.pick(
+                            "Rescan connected devices and app list",
+                            "Quét lại thiết bị và danh sách ứng dụng",
+                        ))
+                        .clicked()
+                        {
+                            if self.state.active_device.is_some() {
+                                self.state.loading_packages = true;
+                            }
+                            self.controller.send(UiCommand::RefreshDevices);
+                        }
+                    });
+
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        // Primary CTA: Install APK
+                        let can_install = self.state.active_device.is_some()
+                            && !self.state.apk_install_running
+                            && !self.state.batch_running
+                            && !self.state.loading_packages;
+                        ui.add_enabled_ui(can_install, |ui| {
+                            if primary_icon_button(
+                                ui,
+                                pal,
+                                Some(Icon::Plus),
+                                lang.pick("Install APK", "Cài APK"),
+                            )
+                            .on_hover_text(lang.pick(
+                                "Install .apk or split .apks / .xapk packages onto the active device",
+                                "Cài đặt tệp .apk hoặc gói .apks / .xapk lên thiết bị đang chọn",
+                            ))
+                            .clicked()
+                                && let Some(files) = rfd::FileDialog::new()
+                                    .add_filter("Android Packages", &["apk", "apks", "xapk", "apkm"])
+                                    .pick_files()
+                            {
+                                self.controller.send(UiCommand::InstallApks {
+                                    paths: files,
+                                    options: ApkInstallOptions::default(),
                                 });
                             }
                         });
 
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        // Language toggle (English default + Tiếng Việt)
-                        if ui
-                            .button(lang.label())
+                        // Language quick switch
+                        if secondary_icon_button(ui, pal, Some(Icon::Globe), lang.code())
                             .on_hover_text(lang.pick("Switch to Tiếng Việt", "Chuyển sang English"))
                             .clicked()
                         {
@@ -273,282 +363,339 @@ impl eframe::App for AppDockApp {
                             };
                         }
 
-                        ui.separator();
-
-                        // Safe / Expert Mode toggle
-                        let is_expert = self.state.safety_mode == SafetyMode::Expert;
-                        let mode_text = if is_expert {
-                            RichText::new(lang.pick("Expert Mode", "Chế độ Chuyên gia"))
-                                .color(pal.warning)
-                                .strong()
-                        } else {
-                            RichText::new(lang.pick("Safe Mode", "Chế độ An toàn"))
-                                .color(pal.success)
-                                .strong()
-                        };
-                        if ui
-                            .button(mode_text)
-                            .on_hover_text(lang.pick(
-                                "Expert Mode allows direct system uninstall with confirmation. Hard Blocklist & Dynamic Protections are NEVER bypassed.",
-                                "Chế độ Chuyên gia cho phép gỡ trực tiếp app hệ thống có xác nhận. Danh sách chặn cứng & Bảo vệ động KHÔNG BAO GIỜ bị vượt qua.",
-                            ))
-                            .clicked()
-                        {
-                            self.state.safety_mode = if is_expert {
-                                SafetyMode::Safe
-                            } else {
-                                SafetyMode::Expert
-                            };
+                        // Subtle Expert Mode pill ONLY when Expert Mode is enabled
+                        if self.state.safety_mode == SafetyMode::Expert {
+                            egui::Frame::new()
+                                .fill(pal.warning_soft)
+                                .corner_radius(CornerRadius::same(8))
+                                .inner_margin(Margin::symmetric(10, 6))
+                                .show(ui, |ui| {
+                                    ui.label(semibold(
+                                        lang.pick("Expert Mode", "Chuyên gia"),
+                                        12.5,
+                                        pal.warning,
+                                    ));
+                                });
                         }
                     });
                 });
             });
 
-        // Bottom Status Bar
-        egui::Panel::bottom("status_bar")
-            .frame(
-                egui::Frame::new()
-                    .fill(pal.bg_sidebar)
-                    .inner_margin(egui::Margin::symmetric(12, 6))
-                    .stroke(egui::Stroke::new(1.0, pal.border)),
-            )
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    let srv_txt = match &self.state.server_info {
-                        Some(s) => format!(
-                            "ADB {} (v{}, {:?})",
-                            s.addr, s.protocol_version, s.ownership
-                        ),
-                        None => lang
-                            .pick("ADB: Connecting...", "ADB: Đang kết nối...")
-                            .into(),
-                    };
-                    ui.label(RichText::new(srv_txt).small().color(pal.text_muted));
-                    ui.separator();
-
-                    let scan_txt = match (self.state.last_scan_ms, self.state.last_scan_round_trips)
-                    {
-                        (Some(ms), Some(rt)) => {
-                            format!("{} pkgs · {} ms · {} RT", self.state.counts.total, ms, rt)
-                        }
-                        _ => format!("{} pkgs", self.state.counts.total),
-                    };
-                    ui.label(RichText::new(scan_txt).small().color(pal.text_muted));
-                    ui.separator();
-
-                    let cat_txt = if self.state.external_rules > 0 {
-                        format!(
-                            "Catalog v{} ({} + {} ext)",
-                            self.state.baseline_version,
-                            self.state.baseline_rules,
-                            self.state.external_rules
-                        )
-                    } else {
-                        format!(
-                            "Catalog v{} ({} Apache-2.0 · Offline)",
-                            self.state.baseline_version, self.state.baseline_rules
-                        )
-                    };
-                    ui.label(RichText::new(cat_txt).small().color(pal.text_muted));
-
-                    if self.state.batch_running {
-                        ui.separator();
+        // 2. Optional Active Task Strip (appears ONLY while checking safety plan, applying batch, or installing)
+        if self.state.batch_running || self.state.apk_install_running || self.state.dry_run_loading
+        {
+            egui::Panel::bottom("active_task_bar")
+                .frame(
+                    egui::Frame::new()
+                        .fill(pal.bg_card)
+                        .inner_margin(Margin::symmetric(16, 8))
+                        .stroke(Stroke::new(1.0, pal.border)),
+                )
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
                         ui.spinner();
-                        ui.label(
-                            RichText::new(format!(
+                        let label = if self.state.batch_running {
+                            format!(
                                 "{} ({})",
-                                lang.pick("Executing batch...", "Đang thực thi hàng loạt..."),
+                                lang.pick("Applying changes...", "Đang áp dụng thay đổi..."),
                                 self.state.batch_total_steps
-                            ))
-                            .small()
-                            .color(pal.accent),
-                        );
-                        if ui.small_button(lang.pick("Cancel", "Hủy")).clicked() {
+                            )
+                        } else if self.state.apk_install_running {
+                            lang.pick("Installing APK...", "Đang cài đặt APK...")
+                                .to_string()
+                        } else {
+                            lang.pick("Checking safety rules...", "Đang kiểm tra an toàn...")
+                                .to_string()
+                        };
+                        ui.label(semibold(label, 13.5, pal.accent));
+                        if self.state.batch_running
+                            && secondary_icon_button(
+                                ui,
+                                pal,
+                                Some(Icon::X),
+                                lang.pick("Cancel", "Hủy"),
+                            )
+                            .clicked()
+                        {
                             self.controller.send(UiCommand::CancelActiveBatch);
                         }
-                    }
+                    });
                 });
-            });
+        }
 
-        // Left Sidebar Navigation
+        // 3. Clean 4-Item Apple macOS Sidebar with Official Lucide Icons
         egui::Panel::left("sidebar")
             .resizable(false)
-            .exact_size(185.0)
+            .exact_size(206.0)
             .frame(
                 egui::Frame::new()
                     .fill(pal.bg_sidebar)
-                    .inner_margin(egui::Margin::symmetric(10, 12))
-                    .stroke(egui::Stroke::new(1.0, pal.border)),
+                    .inner_margin(Margin::symmetric(12, 16))
+                    .stroke(Stroke::new(1.0, pal.border)),
             )
             .show(ui, |ui| {
+                ui.add_space(2.0);
+                ui.horizontal(|ui| {
+                    ui.add_space(8.0);
+                    ui.label(semibold("AppDock", 18.0, pal.text_primary));
+                });
+                ui.add_space(16.0);
+
                 ui.spacing_mut().item_spacing.y = 4.0;
                 let nav_items = [
-                    (NavTab::Applications, lang.pick("Applications", "Ứng dụng")),
-                    (NavTab::Debloat, lang.pick("Debloat", "Dọn Bloatware")),
                     (
-                        NavTab::Catalogs,
-                        lang.pick("Catalogs & Coverage", "Catalog & Độ phủ"),
+                        NavTab::Apps,
+                        Icon::LayoutGrid,
+                        lang.pick("Apps", "Ứng dụng"),
+                    ),
+                    (
+                        NavTab::Recovery,
+                        Icon::RotateCcw,
+                        lang.pick("Recovery", "Khôi phục"),
                     ),
                     (
                         NavTab::Profiles,
-                        lang.pick("Debloat Profiles", "Cấu hình Debloat"),
+                        Icon::Layers,
+                        lang.pick("Profiles", "Cấu hình"),
                     ),
                     (
-                        NavTab::History,
-                        lang.pick("Recovery & History", "Phục hồi & Lịch sử"),
+                        NavTab::Settings,
+                        Icon::Settings,
+                        lang.pick("Settings", "Cài đặt"),
                     ),
-                    (NavTab::Wireless, lang.pick("Wireless ADB", "ADB Không dây")),
-                    (NavTab::Settings, lang.pick("Settings", "Cài đặt")),
                 ];
 
-                for (tab, label) in nav_items {
+                for (tab, ic, label) in nav_items {
                     let selected = self.state.active_tab == tab;
                     let fill = if selected {
                         pal.accent_soft
                     } else {
                         Color32::TRANSPARENT
                     };
-                    let text_col = if selected {
+                    let fg = if selected {
                         pal.accent
                     } else {
                         pal.text_primary
                     };
-                    let btn = egui::Button::new(RichText::new(label).color(text_col).strong())
+                    let icon_col = if selected { pal.accent } else { pal.text_muted };
+                    let job = icon_label_job(Some(ic), label, 14.0, icon_col, fg);
+                    let btn = egui::Button::new(job)
                         .fill(fill)
-                        .min_size(egui::vec2(164.0, 32.0));
-                    if ui.add(btn).clicked() {
+                        .stroke(Stroke::NONE)
+                        .corner_radius(CornerRadius::same(9))
+                        .min_size(Vec2::new(180.0, 38.0));
+                    if ui
+                        .with_layout(egui::Layout::top_down_justified(egui::Align::LEFT), |ui| {
+                            ui.add(btn)
+                        })
+                        .inner
+                        .clicked()
+                    {
                         self.state.active_tab = tab;
                         self.state.filter_dirty = true;
-                        if tab == NavTab::History {
+                        if tab == NavTab::Recovery {
                             self.controller.send(UiCommand::RefreshHistory);
                         }
                     }
                 }
 
-                ui.add_space(16.0);
-                ui.separator();
-                ui.add_space(6.0);
+                // Calm footer anchored to bottom of sidebar
+                ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
+                    ui.add_space(4.0);
 
-                // Safety health compact indicator
-                if let Some(ref dyn_snap) = self.state.dynamic_protections {
-                    let ok = dyn_snap.health.all_mandatory_verified();
-                    ui.label(
-                        RichText::new(lang.pick("Safety Shield", "Lá chắn An toàn"))
-                            .small()
-                            .strong()
-                            .color(pal.text_muted),
-                    );
-                    let status_col = if ok { pal.success } else { pal.danger };
-                    let status_lbl = if ok {
-                        lang.pick("Dynamic Probes OK", "Bảo vệ động: OK")
+                    if let Some(ref dyn_snap) = self.state.dynamic_protections {
+                        let ok = dyn_snap.health.all_mandatory_verified();
+                        let (ic, col, txt, txt_col) = if ok {
+                            (
+                                Icon::ShieldCheck,
+                                pal.success,
+                                lang.pick("Protection Active", "Đang bảo vệ"),
+                                pal.text_muted,
+                            )
+                        } else {
+                            (
+                                Icon::ShieldAlert,
+                                pal.danger,
+                                lang.pick("Safety Lock On", "Khóa an toàn"),
+                                pal.danger,
+                            )
+                        };
+                        let hover = format!(
+                            "{}\nHome: {}\nKeyboard: {}",
+                            lang.pick(
+                                "Critical system apps are automatically protected.",
+                                "Các ứng dụng hệ thống thiết yếu luôn được bảo vệ tự động."
+                            ),
+                            dyn_snap
+                                .active_launcher
+                                .as_ref()
+                                .map_or("—", |p| p.as_str()),
+                            dyn_snap.active_ime.as_ref().map_or("—", |p| p.as_str()),
+                        );
+                        ui.scope(|ui| {
+                            status_icon_row(ui, ic, col, txt, txt_col);
+                        })
+                        .response
+                        .on_hover_text(hover);
+                    }
+
+                    if self.state.active_device.is_some() {
+                        let txt = format!(
+                            "{} {}",
+                            self.state.counts.total,
+                            lang.pick("apps ready", "ứng dụng")
+                        );
+                        status_icon_row(ui, Icon::Smartphone, pal.accent, &txt, pal.text_muted);
                     } else {
-                        lang.pick("FAIL-CLOSED ACTIVE", "KHÓA AN TOÀN (Fail-closed)")
-                    };
-                    ui.label(RichText::new(status_lbl).small().color(status_col));
-                    if let Some(ref l) = dyn_snap.active_launcher {
-                        ui.label(
-                            RichText::new(format!("Home: {}", l.as_str()))
-                                .small()
-                                .color(pal.text_muted),
+                        status_icon_row(
+                            ui,
+                            Icon::Smartphone,
+                            pal.text_muted,
+                            lang.pick("Waiting for device", "Chờ thiết bị"),
+                            pal.text_muted,
                         );
                     }
-                    if let Some(ref i) = dyn_snap.active_ime {
-                        ui.label(
-                            RichText::new(format!("IME: {}", i.as_str()))
-                                .small()
-                                .color(pal.text_muted),
-                        );
-                    }
-                }
+
+                    ui.add_space(6.0);
+                    ui.separator();
+                    ui.add_space(6.0);
+                });
             });
 
-        // Main Central Panel
+        // 4. TOP-LEVEL Right Inspector Panel (ALWAYS honors `inspector_open` on Apps tab!)
+        if self.state.active_tab == NavTab::Apps && self.state.inspector_open {
+            let ideal_w = (ui.available_width() * 0.31).clamp(275.0, 360.0);
+            egui::Panel::right("package_inspector")
+                .resizable(false)
+                .exact_size(ideal_w)
+                .frame(
+                    egui::Frame::new()
+                        .fill(pal.bg_card)
+                        .inner_margin(Margin::same(18))
+                        .stroke(Stroke::new(1.0, pal.border)),
+                )
+                .show(ui, |ui| {
+                    packages::render_inspector(ui, &mut self.state, &self.controller);
+                });
+        }
+
+        // 5. Main Central Workspace
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::new()
                     .fill(pal.bg_surface)
-                    .inner_margin(egui::Margin::same(14)),
+                    .inner_margin(Margin::symmetric(20, 16)),
             )
             .show(ui, |ui| {
-                // Global notification banners
+                // Global calm notification banners
                 if self.state.unresolved_journal_count > 0 {
                     egui::Frame::new()
-                        .fill(Color32::from_rgba_unmultiplied(245, 158, 11, 28))
-                        .stroke(egui::Stroke::new(1.0, pal.warning))
-                        .corner_radius(6)
-                        .inner_margin(8)
+                        .fill(pal.warning_soft)
+                        .stroke(Stroke::new(1.0, pal.warning.gamma_multiply(0.45)))
+                        .corner_radius(CornerRadius::same(10))
+                        .inner_margin(Margin::symmetric(14, 10))
                         .show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                ui.label(
-                                    RichText::new(format!(
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(semibold(
+                                    format!(
                                         "{} ({})",
                                         lang.pick(
-                                            "Interrupted/Uncertain journal items detected for this device.",
-                                            "Phát hiện tác vụ gián đoạn/chưa rõ kết quả trên thiết bị này."
+                                            "Some previous changes were interrupted.",
+                                            "Một số thao tác trước đó bị gián đoạn."
                                         ),
                                         self.state.unresolved_journal_count
-                                    ))
-                                    .color(pal.warning)
-                                    .strong(),
-                                );
-                                if ui
-                                    .button(lang.pick("Reconcile Live State", "Đối chiếu thiết bị"))
-                                    .clicked()
+                                    ),
+                                    13.5,
+                                    pal.warning,
+                                ));
+                                if secondary_icon_button(
+                                    ui,
+                                    pal,
+                                    Some(Icon::RefreshCw),
+                                    lang.pick("Check Device", "Kiểm tra máy"),
+                                )
+                                .clicked()
                                 {
                                     self.controller.send(UiCommand::ReconcileJournal);
                                 }
                             });
                         });
-                    ui.add_space(6.0);
+                    ui.add_space(10.0);
                 }
 
                 if let Some(err) = self.state.error_banner.clone() {
                     egui::Frame::new()
-                        .fill(Color32::from_rgba_unmultiplied(239, 68, 68, 24))
-                        .stroke(egui::Stroke::new(1.0, pal.danger))
-                        .corner_radius(6)
-                        .inner_margin(8)
+                        .fill(pal.danger_soft)
+                        .stroke(Stroke::new(1.0, pal.danger.gamma_multiply(0.4)))
+                        .corner_radius(CornerRadius::same(10))
+                        .inner_margin(Margin::symmetric(14, 10))
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
-                                ui.label(RichText::new(err).color(pal.danger));
-                                if ui.small_button("×").clicked() {
-                                    self.state.error_banner = None;
-                                }
+                                ui.label(egui::RichText::new(err).size(13.5).color(pal.danger));
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        if ui
+                                            .add(
+                                                egui::Button::new(icon_text(
+                                                    Icon::X,
+                                                    14.0,
+                                                    pal.danger,
+                                                ))
+                                                .frame(false),
+                                            )
+                                            .clicked()
+                                        {
+                                            self.state.error_banner = None;
+                                        }
+                                    },
+                                );
                             });
                         });
-                    ui.add_space(6.0);
+                    ui.add_space(10.0);
                 } else if let Some(msg) = self.state.status_banner.clone() {
                     egui::Frame::new()
                         .fill(pal.accent_soft)
-                        .stroke(egui::Stroke::new(1.0, pal.accent))
-                        .corner_radius(6)
-                        .inner_margin(8)
+                        .stroke(Stroke::new(1.0, pal.accent.gamma_multiply(0.35)))
+                        .corner_radius(CornerRadius::same(10))
+                        .inner_margin(Margin::symmetric(14, 10))
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
-                                ui.label(RichText::new(msg).color(pal.text_primary));
-                                if ui.small_button("×").clicked() {
-                                    self.state.status_banner = None;
-                                }
+                                ui.label(
+                                    egui::RichText::new(msg).size(13.5).color(pal.text_primary),
+                                );
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        if ui
+                                            .add(
+                                                egui::Button::new(icon_text(
+                                                    Icon::X,
+                                                    14.0,
+                                                    pal.text_muted,
+                                                ))
+                                                .frame(false),
+                                            )
+                                            .clicked()
+                                        {
+                                            self.state.status_banner = None;
+                                        }
+                                    },
+                                );
                             });
                         });
-                    ui.add_space(6.0);
+                    ui.add_space(10.0);
                 }
 
                 match self.state.active_tab {
-                    NavTab::Applications | NavTab::Debloat => {
+                    NavTab::Apps => {
                         packages::render_packages_view(ui, &mut self.state, &self.controller);
                     }
-                    NavTab::Catalogs => {
-                        catalogs::render_catalogs_view(ui, &mut self.state, &self.controller);
+                    NavTab::Recovery => {
+                        history::render_history_view(ui, &self.state, &self.controller);
                     }
                     NavTab::Profiles => {
                         profiles::render_profiles_view(ui, &mut self.state, &self.controller);
-                    }
-                    NavTab::History => {
-                        history::render_history_view(ui, &self.state, &self.controller);
-                    }
-                    NavTab::Wireless => {
-                        settings::render_wireless_view(ui, &mut self.state, &self.controller);
                     }
                     NavTab::Settings => {
                         let prev_theme = self.state.theme;
@@ -560,13 +707,13 @@ impl eframe::App for AppDockApp {
                 }
             });
 
-        // Dry-Run Preview & Confirmation Modal
+        // Review Changes Confirmation Sheet
         dry_run::render_dry_run_modal(&ctx, &mut self.state, &self.controller);
 
-        // Optional automated screenshot capture for verification
+        // Optional automated screenshot capture
         self.handle_optional_screenshot(&ctx);
 
-        // Optional A/B performance telemetry harness (`--bench-perf <json>`)
+        // Optional performance telemetry harness (`--bench-perf <json>`)
         self.handle_bench_perf(&ctx, frame_start.elapsed().as_micros() as u64);
     }
 }
@@ -586,7 +733,6 @@ impl AppDockApp {
             b.first_packages_ms = Some(b.process_start.elapsed().as_secs_f64() * 1000.0);
         }
 
-        // Phase A: Collect 60 interactive frames (including search/filter responsiveness check).
         if b.frame_times_us.len() < 60 {
             if b.frame_times_us.len() == 10 && b.search_filter_us.is_none() {
                 let t = Instant::now();
@@ -603,8 +749,6 @@ impl AppDockApp {
             return;
         }
 
-        // Phase B: Write metrics and sit truly IDLE for 2.5 seconds (ZERO continuous repaints)
-        // so external harness measures authentic event-driven idle CPU % and steady Working Set!
         if !b.written {
             b.written = true;
             let mut sorted = b.frame_times_us.clone();
@@ -634,7 +778,6 @@ impl AppDockApp {
                 let _ = std::fs::write(&b.out_path, json);
             }
             b.idle_started_at = Some(Instant::now());
-            // Schedule a SINGLE wakeup after 2.5s to close cleanly without repainting during idle.
             ctx.request_repaint_after(Duration::from_millis(2500));
             return;
         }

@@ -779,3 +779,52 @@ async fn gui_profile_import_and_recovery_scripts_go_through_backend_safely() {
     assert!(ime_row.classification.safety_locked);
     assert_eq!(ime_row.classification.conflicts.len(), 1);
 }
+
+#[tokio::test]
+async fn refresh_devices_reloads_packages_for_already_selected_device() {
+    let mock_state = Arc::new(Mutex::new(MockAdbState::new()));
+    let port = spawn_mock_adb(Arc::clone(&mock_state)).await;
+    let client = Arc::new(AdbClient::new(
+        format!("127.0.0.1:{port}"),
+        None,
+        AdbLimits::default(),
+    ));
+    let store = AppDockStore::open_in_memory().unwrap();
+    let classify = ClassificationEngine::with_cleanroom_baseline().unwrap();
+
+    let mut ctrl = GuiController::spawn_on_current_runtime(client, store, classify);
+    let mut ui_state = AppState::default();
+
+    ctrl.send(UiCommand::RefreshDevices);
+    wait_for_event(&mut ctrl, &mut ui_state, |ev| {
+        matches!(ev, UiEvent::PackagesLoaded { .. })
+    })
+    .await;
+    let gen_first = ctrl.current_view_gen();
+    assert_eq!(ui_state.rows.len(), 5);
+
+    // Mutate mock state externally, then click Refresh -> MUST reload packages for active device!
+    mock_state
+        .lock()
+        .unwrap()
+        .users_pkgs
+        .get_mut(&0)
+        .unwrap()
+        .insert(
+            "com.example.newlyinstalled".into(),
+            MockPkg {
+                origin: PackageOrigin::User,
+                state: PackageInstallState::Enabled,
+                base_apk: "/data/app/NewApp/base.apk".into(),
+            },
+        );
+
+    ctrl.send(UiCommand::RefreshDevices);
+    wait_for_event(&mut ctrl, &mut ui_state, |ev| {
+        matches!(ev, UiEvent::PackagesLoaded { .. })
+    })
+    .await;
+
+    assert!(ctrl.current_view_gen() > gen_first);
+    assert_eq!(ui_state.rows.len(), 6);
+}

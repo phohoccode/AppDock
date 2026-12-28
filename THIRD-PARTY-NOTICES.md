@@ -14,12 +14,13 @@ Clean-room AppDock debloat catalog rules (`catalog/`, Phase 3+) are licensed und
   - `crates/appdock-android/src/device.rs`: Single-round-trip `getprop` probing pattern and `physical_serial` vs `transport_serial` separation adapted from `iDock`'s `crates/idock-android/src/device.rs`.
   - `crates/appdock-store/src/fs.rs`: CWD-independent Unicode-safe platform path resolution and Windows-safe `atomic_write_file` adapted from `iDock`'s `crates/idock-core/src/platform_paths.rs`.
 
-## Embedded Fallback Fonts (`epaint_default_fonts`)
+## Embedded Icon & Fallback Fonts
 
-The desktop GUI (`appdock-gui`) loads the host OS Unicode system font at runtime (e.g., Segoe UI on Windows) and retains `egui` / `epaint_default_fonts` fallback fonts:
-- **Hack** monospace font (`MIT` / `Bitstream Vera`)
-- **Ubuntu-Light** proportional font (`Ubuntu-font-1.0`, Canonical Ltd.)
-- **Emoji / icon fallback fonts** (`OFL-1.1` / `Apache-2.0`)
+- **Lucide Icons (`lucide-icons`, `https://lucide.dev`)**: `ISC` / `MIT` license (`Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as part of Feather (MIT). All other copyright (c) for Lucide are held by Lucide Contributors 2022.`). Embedded as a vector glyph font for desktop UI icons.
+- The desktop GUI (`appdock-gui`) loads the host OS Unicode system font at runtime (e.g., Segoe UI Regular & Semibold on Windows) and retains `egui` / `epaint_default_fonts` fallback fonts:
+  - **Hack** monospace font (`MIT` / `Bitstream Vera`)
+  - **Ubuntu-Light** proportional font (`Ubuntu-font-1.0`, Canonical Ltd.)
+  - **Emoji / icon fallback fonts** (`OFL-1.1` / `Apache-2.0`)
 
 ## Zero Copyleft Code or Data Bundled
 

@@ -172,6 +172,7 @@ pub enum UiEvent {
         devices: Vec<LogicalDevice>,
         unauthorized_serials: Vec<String>,
     },
+    DeviceDisconnected,
     DeviceSelected {
         view_gen: u64,
         session_gen: u64,
@@ -585,10 +586,32 @@ impl BackendActor {
             unauthorized_serials: unauthorized,
         });
 
-        // Auto-select first device if none selected yet.
-        if self.selected_device.is_none()
-            && let Some(first) = logical.first()
-        {
+        // Reconcile active selection: refresh packages if still connected, or switch/clear if unplugged.
+        if let Some(ref cur) = self.selected_device.clone() {
+            if let Some(updated) = logical
+                .iter()
+                .find(|d| d.primary.physical_serial == cur.physical_serial)
+            {
+                self.selected_device = Some(updated.primary.clone());
+                if let Some(uid) = self.selected_user_id {
+                    let view_gen = self.bump_view_generation();
+                    self.load_packages_for_current_view(view_gen, uid, false)
+                        .await;
+                    self.cmd_refresh_history();
+                }
+            } else {
+                self.bump_view_generation();
+                self.selected_device = None;
+                self.selected_user_id = None;
+                self.last_dynamic = None;
+                self.last_packages.clear();
+                if let Some(first) = logical.first() {
+                    self.cmd_select_device(&first.primary.physical_serial).await;
+                } else {
+                    self.emit(UiEvent::DeviceDisconnected);
+                }
+            }
+        } else if let Some(first) = logical.first() {
             self.cmd_select_device(&first.primary.physical_serial).await;
         }
     }
