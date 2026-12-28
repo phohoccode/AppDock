@@ -168,6 +168,19 @@ impl ClassificationSource {
     }
 }
 
+/// Records a disagreement between two classification layers (e.g. Safety Engine vs External
+/// Community Feed, or Clean-Room Catalog vs External Community Feed) so users can audit how
+/// AppDock resolved it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClassificationConflict {
+    pub winner_tier: ClassificationTier,
+    pub winner_source: String,
+    pub overridden_tier: ClassificationTier,
+    pub overridden_source: String,
+    pub resolution_en: String,
+    pub resolution_vi: String,
+}
+
 /// Complete explainable classification verdict for a single package on a specific device.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ClassificationResult {
@@ -184,4 +197,55 @@ pub struct ClassificationResult {
     pub impact_vi: String,
     pub dependencies: Vec<String>,
     pub needed_by: Vec<String>,
+    /// Disagreements between active layers (empty when all layers agree or only one matches).
+    #[serde(default)]
+    pub conflicts: Vec<ClassificationConflict>,
+}
+
+/// Aggregated classification coverage metrics for a scanned package list.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CoverageSummary {
+    pub total_packages: usize,
+    pub classified_packages: usize,
+    pub unknown_packages: usize,
+    pub safety_locked_packages: usize,
+    pub hard_blocklist_count: usize,
+    pub dynamic_protection_count: usize,
+    pub cleanroom_match_count: usize,
+    pub cleanroom_oem_sdk_rule_count: usize,
+    pub external_match_count: usize,
+    pub conflict_count: usize,
+    pub oem_packages_total: usize,
+    pub oem_packages_classified: usize,
+    pub recommended: usize,
+    pub optional: usize,
+    pub advanced: usize,
+    pub expert: usize,
+    pub unsafe_tier: usize,
+}
+
+impl CoverageSummary {
+    pub fn classified_percent(&self) -> f64 {
+        pct(self.classified_packages, self.total_packages)
+    }
+
+    pub fn catalog_match_count(&self) -> usize {
+        self.cleanroom_match_count + self.external_match_count
+    }
+
+    pub fn catalog_match_percent(&self) -> f64 {
+        pct(self.catalog_match_count(), self.total_packages)
+    }
+
+    pub fn oem_match_percent(&self) -> f64 {
+        pct(self.oem_packages_classified, self.oem_packages_total)
+    }
+}
+
+fn pct(part: usize, total: usize) -> f64 {
+    if total == 0 {
+        0.0
+    } else {
+        (part as f64 / total as f64) * 100.0
+    }
 }

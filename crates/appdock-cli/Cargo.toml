@@ -1,0 +1,32 @@
+[package]
+name = "appdock-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "appdock-cli"
+path = "src/main.rs"
+
+[dependencies]
+appdock-adb.workspace = true
+appdock-android.workspace = true
+appdock-classify.workspace = true
+appdock-core.workspace = true
+appdock-safety.workspace = true
+appdock-store.workspace = true
+clap.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

@@ -9,7 +9,9 @@ use appdock_android::{
     AndroidUser, DeviceFingerprint, LogicalDevice, PackageDetails, PackageId, PackageInstallState,
     PackageOrigin, PackageStateCounts,
 };
-use appdock_classify::ClassificationTier;
+use appdock_classify::{
+    ClassificationEngine, ClassificationTier, CoverageSummary, InstalledCatalogInfo,
+};
 use appdock_core::{
     ApkExportReport, ApkInstallReport, BatchExecutionReport, DryRunReport, ProfileEvaluation,
     SinglePackageLiveState, SnapshotDiff, UndoPlanProposal,
@@ -23,6 +25,7 @@ pub enum NavTab {
     #[default]
     Applications,
     Debloat,
+    Catalogs,
     Profiles,
     History,
     Wireless,
@@ -122,6 +125,9 @@ pub struct AppState {
     pub baseline_version: String,
     pub external_rules: usize,
     pub external_label: Option<String>,
+    pub installed_catalogs: Vec<InstalledCatalogInfo>,
+    pub coverage: CoverageSummary,
+    pub catalog_updating: bool,
     pub external_license_ack: bool,
     pub wifi_connect_input: String,
     pub wifi_pair_endpoint: String,
@@ -188,6 +194,9 @@ impl Default for AppState {
             baseline_version: String::new(),
             external_rules: 0,
             external_label: None,
+            installed_catalogs: Vec::new(),
+            coverage: CoverageSummary::default(),
+            catalog_updating: false,
             external_license_ack: false,
             wifi_connect_input: String::new(),
             wifi_pair_endpoint: String::new(),
@@ -262,6 +271,7 @@ impl AppState {
                 self.last_scan_ms = Some(elapsed_ms);
                 self.last_scan_round_trips = Some(round_trips);
                 self.loading_packages = false;
+                self.recompute_coverage();
                 self.selected_packages
                     .retain(|id| self.rows.iter().any(|r| &r.package.package_id == id));
                 if self.focused_package.is_none() {
@@ -429,11 +439,28 @@ impl AppState {
                 baseline_version,
                 external_rules,
                 external_label,
+                installed_catalogs,
             } => {
                 self.baseline_rules = baseline_rules;
                 self.baseline_version = baseline_version;
                 self.external_rules = external_rules;
                 self.external_label = external_label;
+                self.installed_catalogs = installed_catalogs;
+            }
+            UiEvent::CatalogUpdateBusy(busy) => {
+                self.catalog_updating = busy;
+            }
+            UiEvent::PackagesReclassified {
+                view_gen,
+                rows,
+                coverage,
+            } => {
+                if view_gen != self.active_view_gen {
+                    return;
+                }
+                self.rows = rows;
+                self.coverage = coverage;
+                self.filter_dirty = true;
             }
             UiEvent::StatusNotice(msg) => {
                 self.status_banner = Some(msg);
@@ -535,6 +562,15 @@ impl AppState {
             }
         }
         self.counts = c;
+    }
+
+    fn recompute_coverage(&mut self) {
+        let rom = self
+            .active_device
+            .as_ref()
+            .map_or(appdock_android::RomFamily::GenericAosp, |d| d.rom_family);
+        let cls: Vec<_> = self.rows.iter().map(|r| r.classification.clone()).collect();
+        self.coverage = ClassificationEngine::summarize_coverage(&cls, rom);
     }
 }
 

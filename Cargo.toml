@@ -8,9 +8,8 @@ members = [
     "crates/appdock-core",
     "crates/appdock-classify",
     "crates/appdock-gui",
+    "crates/appdock-cli",
 ]
-# Future phases will add:
-# - Phase 5: crates/appdock-cli
 
 [workspace.package]
 version = "0.1.0-alpha.1"
@@ -44,12 +43,16 @@ tokio-util = { version = "0.7", features = ["rt"] }
 # Networking / mDNS (Wireless Debugging discovery)
 mdns-sd = "0.13"
 
-# Serialization, time, hashing, storage
+# Serialization, time, hashing, storage, crypto, HTTP, CLI
+clap = { version = "4.5", features = ["derive"] }
 jiff = { version = "0.2", default-features = false, features = ["std"] }
+ring = "0.17"
 rusqlite = { version = "0.44", features = ["bundled"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "logging", "std", "tls12"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 sha2 = "0.10"
+ureq = { version = "3.0", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots", "gzip"] }
 uuid = { version = "1.16", features = ["serde", "v4"] }
 zip = { version = "9.10", default-features = false, features = ["deflate"] }
 

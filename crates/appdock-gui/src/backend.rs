@@ -15,7 +15,10 @@ use appdock_android::{
     ScannedPackage, deduplicate_devices, discover_users, inspect_package_details,
     probe_device_fingerprint, scan_packages_for_user,
 };
-use appdock_classify::{ClassificationEngine, ClassificationResult, ExternalUadFeed};
+use appdock_classify::{
+    CatalogKind, CatalogManager, ClassificationEngine, ClassificationResult, CoverageSummary,
+    InstalledCatalogInfo,
+};
 use appdock_core::{
     ApkExportFormat, ApkExportReport, ApkExporter, ApkInstallOptions, ApkInstallOutcome,
     ApkInstallReport, ApkInstaller, BatchExecutionReport, BatchExecutor, DeviceLockRegistry,
@@ -143,6 +146,14 @@ pub enum UiCommand {
         path: PathBuf,
         license_acknowledged: bool,
     },
+    DownloadExternalUadFeed {
+        url: String,
+        consent_acknowledged: bool,
+    },
+    SetExternalCatalogEnabled {
+        enabled: bool,
+    },
+    RollbackExternalCatalog,
     ClearExternalUadFeed,
     ConnectWifi {
         endpoint: String,
@@ -225,6 +236,13 @@ pub enum UiEvent {
         baseline_version: String,
         external_rules: usize,
         external_label: Option<String>,
+        installed_catalogs: Vec<InstalledCatalogInfo>,
+    },
+    CatalogUpdateBusy(bool),
+    PackagesReclassified {
+        view_gen: u64,
+        rows: Vec<PackageRowView>,
+        coverage: CoverageSummary,
     },
     StatusNotice(String),
     ErrorNotice(String),
@@ -251,8 +269,9 @@ impl GuiController {
         let db_path = appdock_store::default_db_path();
         let store = AppDockStore::open(&db_path)
             .map_err(|e| format!("Failed to open SQLite store '{}': {e}", db_path.display()))?;
-        let classify = ClassificationEngine::with_cleanroom_baseline()
-            .map_err(|e| format!("Failed to load clean-room catalog: {e}"))?;
+        let catalog_mgr = CatalogManager::open_default()
+            .map_err(|e| format!("Failed to open catalog manager: {e}"))?;
+        let classify = catalog_mgr.build_engine();
         let adb = Arc::new(AdbClient::default());
 
         let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
@@ -263,6 +282,7 @@ impl GuiController {
             adb.clone(),
             Some(adb),
             store,
+            Some(catalog_mgr),
             classify,
             evt_tx,
             repaint_cb,
@@ -293,6 +313,7 @@ impl GuiController {
             transport,
             None,
             store,
+            None,
             classify,
             evt_tx,
             Arc::new(|| {}),
@@ -334,6 +355,7 @@ struct BackendActor {
     raw_adb: Option<Arc<AdbClient>>,
     store: AppDockStore,
     locks: DeviceLockRegistry,
+    catalog_mgr: Option<CatalogManager>,
     classify: ClassificationEngine,
     external_label: Option<String>,
     evt_tx: mpsc::UnboundedSender<UiEvent>,
@@ -354,22 +376,31 @@ struct BackendActor {
 }
 
 impl BackendActor {
+    #[allow(clippy::too_many_arguments)]
     fn new(
         transport: Arc<dyn AdbTransport>,
         raw_adb: Option<Arc<AdbClient>>,
         store: AppDockStore,
+        catalog_mgr: Option<CatalogManager>,
         classify: ClassificationEngine,
         evt_tx: mpsc::UnboundedSender<UiEvent>,
         repaint_cb: Arc<dyn Fn() + Send + Sync>,
         active_view_gen: Arc<AtomicU64>,
     ) -> Self {
+        let external_label = catalog_mgr.as_ref().and_then(|m| {
+            m.installed_catalogs()
+                .into_iter()
+                .find(|c| c.kind == CatalogKind::ExternalCommunityUadNg && c.enabled)
+                .map(|c| format!("{} v{}", c.display_name, c.version))
+        });
         Self {
             transport,
             raw_adb,
             store,
             locks: DeviceLockRegistry::default(),
+            catalog_mgr,
             classify,
-            external_label: None,
+            external_label,
             evt_tx,
             repaint_cb,
             active_view_gen,
@@ -399,12 +430,14 @@ impl BackendActor {
     }
 
     async fn run(mut self, mut cmd_rx: mpsc::UnboundedReceiver<UiCommand>) {
-        self.emit(UiEvent::CatalogStatusChanged {
-            baseline_rules: self.classify.baseline_len(),
-            baseline_version: self.classify.baseline_version().to_string(),
-            external_rules: self.classify.external_feed_len(),
-            external_label: self.external_label.clone(),
-        });
+        self.emit_catalog_status();
+        if let Some(note) = self
+            .catalog_mgr
+            .as_ref()
+            .and_then(CatalogManager::last_recovery_note)
+        {
+            self.emit(UiEvent::StatusNotice(note.to_string()));
+        }
 
         while let Some(cmd) = cmd_rx.recv().await {
             self.handle_command(cmd).await;
@@ -493,19 +526,18 @@ impl BackendActor {
                 path,
                 license_acknowledged,
             } => self.cmd_load_external_feed(&path, license_acknowledged),
-            UiCommand::ClearExternalUadFeed => {
-                self.classify.set_external_feed(None);
-                self.external_label = None;
-                self.emit(UiEvent::CatalogStatusChanged {
-                    baseline_rules: self.classify.baseline_len(),
-                    baseline_version: self.classify.baseline_version().to_string(),
-                    external_rules: 0,
-                    external_label: None,
-                });
-                self.emit(UiEvent::StatusNotice(
-                    "Cleared external UAD-NG feed; using AppDock clean-room catalog only.".into(),
-                ));
+            UiCommand::DownloadExternalUadFeed {
+                url,
+                consent_acknowledged,
+            } => {
+                self.cmd_download_external_feed(&url, consent_acknowledged)
+                    .await;
             }
+            UiCommand::SetExternalCatalogEnabled { enabled } => {
+                self.cmd_set_external_enabled(enabled);
+            }
+            UiCommand::RollbackExternalCatalog => self.cmd_rollback_external(),
+            UiCommand::ClearExternalUadFeed => self.cmd_clear_external_feed(),
             UiCommand::ConnectWifi { endpoint } => self.cmd_connect_wifi(&endpoint).await,
             UiCommand::PairWireless { endpoint, code } => {
                 self.cmd_pair_wireless(&endpoint, &code).await;
@@ -1018,27 +1050,203 @@ impl BackendActor {
         });
     }
 
+    fn emit_catalog_status(&self) {
+        let installed = self
+            .catalog_mgr
+            .as_ref()
+            .map(CatalogManager::installed_catalogs)
+            .unwrap_or_default();
+        self.emit(UiEvent::CatalogStatusChanged {
+            baseline_rules: self.classify.baseline_len(),
+            baseline_version: self.classify.baseline_version().to_string(),
+            external_rules: self.classify.external_feed_len(),
+            external_label: self.external_label.clone(),
+            installed_catalogs: installed,
+        });
+    }
+
+    /// Re-classifies currently loaded packages strictly in memory (zero ADB round-trips, zero mutations).
+    fn reclassify_current_packages_in_memory(&self) {
+        let Some(dev) = self.selected_device.as_ref() else {
+            return;
+        };
+        if self.last_packages.is_empty() {
+            return;
+        }
+        let view_gen = self.active_view_gen.load(Ordering::SeqCst);
+        let rows: Vec<PackageRowView> = self
+            .last_packages
+            .iter()
+            .cloned()
+            .map(|package| {
+                let classification =
+                    self.classify
+                        .classify(&package.package_id, dev, self.last_dynamic.as_ref());
+                PackageRowView::new(package, classification)
+            })
+            .collect();
+        let cls_only: Vec<_> = rows.iter().map(|r| r.classification.clone()).collect();
+        let coverage = ClassificationEngine::summarize_coverage(&cls_only, dev.rom_family);
+        self.emit(UiEvent::PackagesReclassified {
+            view_gen,
+            rows,
+            coverage,
+        });
+    }
+
+    fn sync_engine_from_manager(&mut self) {
+        if let Some(ref mgr) = self.catalog_mgr {
+            self.classify = mgr.build_engine();
+            self.external_label = mgr
+                .installed_catalogs()
+                .into_iter()
+                .find(|c| c.kind == CatalogKind::ExternalCommunityUadNg && c.enabled)
+                .map(|c| format!("{} v{}", c.display_name, c.version));
+        }
+    }
+
     fn cmd_load_external_feed(&mut self, path: &Path, license_acknowledged: bool) {
-        match ExternalUadFeed::from_file(path, license_acknowledged) {
-            Ok(feed) => {
-                let count = feed.len();
-                let label = feed.source_label.clone();
-                self.classify.set_external_feed(Some(feed));
-                self.external_label = Some(label.clone());
-                self.emit(UiEvent::CatalogStatusChanged {
-                    baseline_rules: self.classify.baseline_len(),
-                    baseline_version: self.classify.baseline_version().to_string(),
-                    external_rules: count,
-                    external_label: Some(label.clone()),
-                });
+        let res = if let Some(ref mut mgr) = self.catalog_mgr {
+            mgr.import_external_uad_file(path, license_acknowledged)
+        } else {
+            // In-memory test fallback without disk catalog manager
+            match appdock_classify::ExternalUadFeed::from_file(path, license_acknowledged) {
+                Ok(feed) => {
+                    let count = feed.len();
+                    let label = feed.source_label.clone();
+                    self.classify.set_external_feed(Some(feed));
+                    self.classify.set_external_enabled(true);
+                    self.external_label = Some(label.clone());
+                    self.emit_catalog_status();
+                    self.reclassify_current_packages_in_memory();
+                    self.emit(UiEvent::StatusNotice(format!(
+                        "Loaded external feed '{label}' ({count} valid entries, GPL-3.0). Zero device mutations performed."
+                    )));
+                    return;
+                }
+                Err(e) => Err(e),
+            }
+        };
+
+        match res {
+            Ok(info) => {
+                self.sync_engine_from_manager();
+                self.emit_catalog_status();
+                self.reclassify_current_packages_in_memory();
                 self.emit(UiEvent::StatusNotice(format!(
-                    "Loaded external feed '{label}' ({count} valid entries, GPL-3.0). Refresh packages to apply."
+                    "Imported external catalog '{}' ({} entries, {}, SHA-256 {}…). Re-classified in memory (0 ADB mutations).",
+                    info.version,
+                    info.entry_count,
+                    info.license,
+                    &info.sha256[..12.min(info.sha256.len())]
                 )));
             }
             Err(e) => self.emit(UiEvent::ErrorNotice(format!(
-                "Failed to load external feed: {e}"
+                "Failed to load external catalog: {e}"
             ))),
         }
+    }
+
+    async fn cmd_download_external_feed(&mut self, url: &str, consent_acknowledged: bool) {
+        let Some(ref mgr) = self.catalog_mgr else {
+            self.emit(UiEvent::ErrorNotice(
+                "Catalog manager unavailable in ephemeral test mode.".into(),
+            ));
+            return;
+        };
+        let root_dir = mgr.root_dir().to_path_buf();
+        let url_owned = url.to_string();
+        self.emit(UiEvent::CatalogUpdateBusy(true));
+
+        let dl_res = tokio::task::spawn_blocking(move || {
+            let mut m = CatalogManager::open(root_dir)?;
+            let info = m.download_external_uad_https(&url_owned, consent_acknowledged)?;
+            Ok::<_, appdock_classify::ClassifyError>((m, info))
+        })
+        .await;
+
+        self.emit(UiEvent::CatalogUpdateBusy(false));
+        match dl_res {
+            Ok(Ok((updated_mgr, info))) => {
+                self.catalog_mgr = Some(updated_mgr);
+                self.sync_engine_from_manager();
+                self.emit_catalog_status();
+                self.reclassify_current_packages_in_memory();
+                self.emit(UiEvent::StatusNotice(format!(
+                    "Downloaded UAD-NG catalog '{}' ({} entries, GPL-3.0, {}). Re-classified in memory (0 ADB mutations).",
+                    info.version,
+                    info.entry_count,
+                    info.signature_status.label_en()
+                )));
+            }
+            Ok(Err(e)) => self.emit(UiEvent::ErrorNotice(format!(
+                "Catalog download failed (previous catalog preserved): {e}"
+            ))),
+            Err(e) => self.emit(UiEvent::ErrorNotice(format!(
+                "Catalog download worker failed: {e}"
+            ))),
+        }
+    }
+
+    fn cmd_set_external_enabled(&mut self, enabled: bool) {
+        if let Some(ref mut mgr) = self.catalog_mgr {
+            if let Err(e) = mgr.set_external_enabled(enabled) {
+                self.emit(UiEvent::ErrorNotice(format!(
+                    "Failed to toggle external catalog: {e}"
+                )));
+                return;
+            }
+            self.sync_engine_from_manager();
+        } else {
+            self.classify.set_external_enabled(enabled);
+        }
+        self.emit_catalog_status();
+        self.reclassify_current_packages_in_memory();
+        self.emit(UiEvent::StatusNotice(if enabled {
+            "Enabled external UAD-NG catalog and re-classified packages.".into()
+        } else {
+            "Disabled external UAD-NG catalog; active packages now use AppDock Clean-Room + Safety Engine.".into()
+        }));
+    }
+
+    fn cmd_rollback_external(&mut self) {
+        let Some(ref mut mgr) = self.catalog_mgr else {
+            return;
+        };
+        match mgr.rollback_external_uad() {
+            Ok(info) => {
+                self.sync_engine_from_manager();
+                self.emit_catalog_status();
+                self.reclassify_current_packages_in_memory();
+                self.emit(UiEvent::StatusNotice(format!(
+                    "Rolled back external catalog to previous known-good version '{}' ({} entries).",
+                    info.version, info.entry_count
+                )));
+            }
+            Err(e) => self.emit(UiEvent::ErrorNotice(format!(
+                "Catalog rollback failed: {e}"
+            ))),
+        }
+    }
+
+    fn cmd_clear_external_feed(&mut self) {
+        if let Some(ref mut mgr) = self.catalog_mgr {
+            if let Err(e) = mgr.remove_external_uad() {
+                self.emit(UiEvent::ErrorNotice(format!(
+                    "Failed to remove external catalog: {e}"
+                )));
+                return;
+            }
+            self.sync_engine_from_manager();
+        } else {
+            self.classify.set_external_feed(None);
+            self.external_label = None;
+        }
+        self.emit_catalog_status();
+        self.reclassify_current_packages_in_memory();
+        self.emit(UiEvent::StatusNotice(
+            "Removed external UAD-NG catalog; using AppDock Clean-Room baseline only.".into(),
+        ));
     }
 
     async fn cmd_connect_wifi(&mut self, endpoint: &str) {

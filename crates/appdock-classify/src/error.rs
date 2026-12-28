@@ -16,6 +16,27 @@ pub enum ClassifyError {
     #[error("External feed requires explicit GPL-3.0 license acknowledgment before activation")]
     ExternalFeedLicenseNotAcknowledged,
 
+    #[error("Explicit user consent is required before downloading external catalog data")]
+    DownloadConsentRequired,
+
+    #[error("Unsafe catalog URL rejected (HTTPS required): '{0}'")]
+    InsecureUrl(String),
+
+    #[error("Catalog checksum mismatch: expected {expected}, actual {actual}")]
+    ChecksumMismatch { expected: String, actual: String },
+
+    #[error("Catalog cryptographic signature verification failed: {0}")]
+    InvalidSignature(String),
+
+    #[error("Rollback unavailable: no previous known-good version exists for '{0}'")]
+    NoRollbackAvailable(String),
+
+    #[error("Network download failed: {0}")]
+    Network(String),
+
+    #[error("Storage error: {0}")]
+    Store(#[from] appdock_store::StoreError),
+
     #[error("I/O error reading catalog '{path}': {source}")]
     Io {
         path: String,

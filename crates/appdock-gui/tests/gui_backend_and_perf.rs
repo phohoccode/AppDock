@@ -615,6 +615,7 @@ fn virtualized_list_filter_and_sort_benchmark_2000_packages() {
                     impact_vi: String::new(),
                     dependencies: vec![],
                     needed_by: vec![],
+                    conflicts: vec![],
                 },
             )
         })
@@ -745,4 +746,36 @@ async fn gui_profile_import_and_recovery_scripts_go_through_backend_safely() {
     })
     .await;
     assert!(mock_state.lock().unwrap().mutation_commands.is_empty());
+
+    // 3. Import local External UAD-NG feed -> reclassifies in memory with ZERO ADB mutations
+    //    and preserves Safety Engine dynamic protection on active IME!
+    let ext_path = dir.path().join("local_uad.json");
+    std::fs::write(
+        &ext_path,
+        r#"{
+            "com.vng.inputmethod.labankey": {
+                "list": "Oem",
+                "description": "Bogus recommended on active IME",
+                "removal": "Recommended"
+            }
+        }"#,
+    )
+    .unwrap();
+    ctrl.send(UiCommand::LoadExternalUadFeed {
+        path: ext_path,
+        license_acknowledged: true,
+    });
+    wait_for_event(&mut ctrl, &mut ui_state, |ev| {
+        matches!(ev, UiEvent::PackagesReclassified { .. })
+    })
+    .await;
+    assert!(mock_state.lock().unwrap().mutation_commands.is_empty());
+    let ime_row = ui_state
+        .rows
+        .iter()
+        .find(|r| r.package.package_id.as_str() == "com.vng.inputmethod.labankey")
+        .unwrap();
+    assert_eq!(ime_row.classification.tier, ClassificationTier::Unsafe);
+    assert!(ime_row.classification.safety_locked);
+    assert_eq!(ime_row.classification.conflicts.len(), 1);
 }

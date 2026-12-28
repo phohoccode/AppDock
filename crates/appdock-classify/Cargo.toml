@@ -14,12 +14,19 @@ workspace = true
 [dependencies]
 appdock-android.workspace = true
 appdock-safety.workspace = true
+appdock-store.workspace = true
+jiff.workspace = true
+ring.workspace = true
+rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
+ureq.workspace = true
 
 [dev-dependencies]
 appdock-adb.workspace = true
+tempfile.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true

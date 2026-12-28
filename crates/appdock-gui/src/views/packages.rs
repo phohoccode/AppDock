@@ -586,6 +586,42 @@ fn render_inspector(ui: &mut egui::Ui, state: &mut AppState, controller: &GuiCon
             );
         }
 
+        if !row.classification.conflicts.is_empty() {
+            ui.add_space(6.0);
+            egui::Frame::new()
+                .fill(Color32::from_rgba_unmultiplied(245, 158, 11, 24))
+                .stroke(egui::Stroke::new(1.0, pal.warning))
+                .corner_radius(6)
+                .inner_margin(8)
+                .show(ui, |ui| {
+                    ui.label(
+                        RichText::new(lang.pick(
+                            "Classification Conflict Resolved",
+                            "Xung đột phân loại đã được phân giải",
+                        ))
+                        .small()
+                        .strong()
+                        .color(pal.warning),
+                    );
+                    for c in &row.classification.conflicts {
+                        let res_txt = match lang {
+                            Language::English => &c.resolution_en,
+                            Language::Vietnamese => &c.resolution_vi,
+                        };
+                        ui.label(
+                            RichText::new(format!(
+                                "{:?} ({}) > {:?} ({}): {res_txt}",
+                                c.winner_tier,
+                                c.winner_source,
+                                c.overridden_tier,
+                                c.overridden_source
+                            ))
+                            .small(),
+                        );
+                    }
+                });
+        }
+
         ui.add_space(8.0);
         ui.separator();
         ui.add_space(6.0);

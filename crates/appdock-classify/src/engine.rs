@@ -1,26 +1,29 @@
-//! Layered offline Classification Engine enforcing strict safety-first precedence.
+//! Layered offline Classification Engine enforcing strict safety-first precedence
+//! and explicit cross-layer conflict reporting.
 //!
 //! Precedence order (highest to lowest):
 //! 1. Live Dynamic Protection (`DynamicProtectionSnapshot` — Active Launcher/IME/WebView/MDM)
 //! 2. Immutable Hard Blocklist (`appdock_safety::hard_block_reason`)
 //! 3. AppDock Clean-Room Catalog (`Apache-2.0`, OEM + ROM + SDK specificity)
-//! 4. Optional user-imported External UAD-NG Feed (GPL-3.0; if both Layer 3 & 4 match
-//!    without a higher-specificity OEM/SDK override, the more conservative tier wins)
+//! 4. Optional user-imported External UAD-NG Feed (`GPL-3.0`; when enabled, if both Layer 3 & 4
+//!    match without a higher-specificity OEM/SDK override, the more conservative tier wins)
 //! 5. Fallback `Unknown` (NEVER treated as safe)
 
 use crate::catalog::{CleanRoomCatalog, load_cleanroom_baseline};
 use crate::error::ClassifyResult;
 use crate::external::ExternalUadFeed;
 use crate::types::{
-    ClassificationConfidence, ClassificationResult, ClassificationSource, ClassificationTier,
+    ClassificationConfidence, ClassificationConflict, ClassificationResult, ClassificationSource,
+    ClassificationTier, CoverageSummary,
 };
-use appdock_android::{DeviceFingerprint, PackageId};
+use appdock_android::{DeviceFingerprint, PackageId, RomFamily};
 use appdock_safety::{DynamicProtectionSnapshot, hard_block_reason};
 
 #[derive(Debug, Clone)]
 pub struct ClassificationEngine {
     baseline: CleanRoomCatalog,
     external_feed: Option<ExternalUadFeed>,
+    external_enabled: bool,
 }
 
 impl ClassificationEngine {
@@ -29,6 +32,7 @@ impl ClassificationEngine {
         Ok(Self {
             baseline: load_cleanroom_baseline()?,
             external_feed: None,
+            external_enabled: true,
         })
     }
 
@@ -36,11 +40,24 @@ impl ClassificationEngine {
         Self {
             baseline,
             external_feed: None,
+            external_enabled: true,
         }
+    }
+
+    pub fn set_baseline(&mut self, baseline: CleanRoomCatalog) {
+        self.baseline = baseline;
     }
 
     pub fn set_external_feed(&mut self, feed: Option<ExternalUadFeed>) {
         self.external_feed = feed;
+    }
+
+    pub fn set_external_enabled(&mut self, enabled: bool) {
+        self.external_enabled = enabled;
+    }
+
+    pub fn external_enabled(&self) -> bool {
+        self.external_enabled
     }
 
     pub fn baseline_len(&self) -> usize {
@@ -52,20 +69,63 @@ impl ClassificationEngine {
     }
 
     pub fn external_feed_len(&self) -> usize {
-        self.external_feed.as_ref().map_or(0, ExternalUadFeed::len)
+        if self.external_enabled {
+            self.external_feed.as_ref().map_or(0, ExternalUadFeed::len)
+        } else {
+            0
+        }
     }
 
-    /// Evaluates a single package against all layers on `(device, dynamic)`.
+    pub fn active_external_feed(&self) -> Option<&ExternalUadFeed> {
+        if self.external_enabled {
+            self.external_feed.as_ref()
+        } else {
+            None
+        }
+    }
+
+    /// Evaluates a single package against all active layers on `(device, dynamic)` and
+    /// records any cross-layer classification conflicts transparently.
     pub fn classify(
         &self,
         package_id: &PackageId,
         device: &DeviceFingerprint,
         dynamic: Option<&DynamicProtectionSnapshot>,
     ) -> ClassificationResult {
+        let external_hit = self
+            .active_external_feed()
+            .and_then(|feed| feed.get(package_id.as_str()).map(|e| (feed, e)));
+
         // LAYER 1: Live Dynamic Protection ALWAYS overrides every catalog rule!
         if let Some(dyn_snap) = dynamic
             && let Some((en_reason, vi_reason)) = dynamic_lock_reason(package_id, dyn_snap)
         {
+            let mut conflicts = Vec::new();
+            if let Some((feed, ext)) = external_hit
+                && ext.tier != ClassificationTier::Unsafe
+            {
+                conflicts.push(ClassificationConflict {
+                    winner_tier: ClassificationTier::Unsafe,
+                    winner_source: "Safety Engine (Dynamic Protection)".into(),
+                    overridden_tier: ext.tier,
+                    overridden_source: format!("{} ({})", feed.source_label, feed.license),
+                    resolution_en: "Safety Engine live Dynamic Protection ALWAYS overrides external catalog recommendations.".into(),
+                    resolution_vi: "Bảo vệ động trực tiếp của Safety Engine LUÔN ưu tiên cao hơn khuyến nghị từ danh mục ngoài.".into(),
+                });
+            }
+            if let Some(rule) = self.baseline.get(package_id.as_str())
+                && rule.default_tier != ClassificationTier::Unsafe
+            {
+                conflicts.push(ClassificationConflict {
+                    winner_tier: ClassificationTier::Unsafe,
+                    winner_source: "Safety Engine (Dynamic Protection)".into(),
+                    overridden_tier: rule.default_tier,
+                    overridden_source: format!("{} ({})", self.baseline.catalog_id, self.baseline.license),
+                    resolution_en: "Safety Engine live Dynamic Protection overrides static catalog classification.".into(),
+                    resolution_vi: "Bảo vệ động trực tiếp của Safety Engine ghi đè phân loại tĩnh trong danh mục.".into(),
+                });
+            }
+
             return ClassificationResult {
                 package_id: package_id.clone(),
                 tier: ClassificationTier::Unsafe,
@@ -79,11 +139,25 @@ impl ClassificationEngine {
                 impact_vi: vi_reason,
                 dependencies: Vec::new(),
                 needed_by: Vec::new(),
+                conflicts,
             };
         }
 
         // LAYER 2: Immutable Hard Blocklist ALWAYS overrides every catalog rule!
         if let Some(reason) = hard_block_reason(package_id, device.rom_family) {
+            let mut conflicts = Vec::new();
+            if let Some((feed, ext)) = external_hit
+                && ext.tier != ClassificationTier::Unsafe
+            {
+                conflicts.push(ClassificationConflict {
+                    winner_tier: ClassificationTier::Unsafe,
+                    winner_source: "Safety Engine (Immutable Hard Blocklist)".into(),
+                    overridden_tier: ext.tier,
+                    overridden_source: format!("{} ({})", feed.source_label, feed.license),
+                    resolution_en: "Immutable Hard Blocklist ALWAYS overrides external catalog recommendations.".into(),
+                    resolution_vi: "Danh sách chặn cứng LUÔN ưu tiên cao hơn khuyến nghị từ danh mục ngoài.".into(),
+                });
+            }
             return ClassificationResult {
                 package_id: package_id.clone(),
                 tier: ClassificationTier::Unsafe,
@@ -98,6 +172,7 @@ impl ClassificationEngine {
                     .to_string(),
                 dependencies: Vec::new(),
                 needed_by: Vec::new(),
+                conflicts,
             };
         }
 
@@ -134,28 +209,63 @@ impl ClassificationEngine {
         });
 
         // LAYER 4: Optional user-imported External UAD-NG Feed (GPL-3.0)
-        let external_hit = self
-            .external_feed
-            .as_ref()
-            .and_then(|feed| feed.get(package_id.as_str()).map(|e| (feed, e)));
-
         match (baseline_hit, external_hit) {
             (Some((rule, base_tier, matched_cond, impact_en, impact_vi)), ext_opt) => {
-                // If an external feed is also loaded and there is no more specific OEM/SDK override,
-                // apply conservative conflict resolution (higher risk tier wins).
+                let mut conflicts = Vec::new();
                 let (final_tier, final_source, final_conf) = match ext_opt {
-                    Some((feed, ext))
+                    Some((feed, ext)) if ext.tier != base_tier => {
+                        let base_src =
+                            format!("{} ({})", self.baseline.catalog_id, self.baseline.license);
+                        let ext_src = format!("{} ({})", feed.source_label, feed.license);
                         if !matched_cond
-                            && ext.tier.conservatism_rank() > base_tier.conservatism_rank() =>
-                    {
-                        (
-                            ext.tier,
-                            ClassificationSource::ExternalUadNgFeed {
-                                source_label: feed.source_label.clone(),
-                                license: feed.license.clone(),
-                            },
-                            ClassificationConfidence::Community,
-                        )
+                            && ext.tier.conservatism_rank() > base_tier.conservatism_rank()
+                        {
+                            conflicts.push(ClassificationConflict {
+                                winner_tier: ext.tier,
+                                winner_source: ext_src,
+                                overridden_tier: base_tier,
+                                overridden_source: base_src,
+                                resolution_en: "Conservative conflict resolution: higher-risk external tier won (no OEM/SDK override).".into(),
+                                resolution_vi: "Giải quyết xung đột theo hướng bảo thủ: mức rủi ro cao hơn từ danh mục ngoài được chọn.".into(),
+                            });
+                            (
+                                ext.tier,
+                                ClassificationSource::ExternalUadNgFeed {
+                                    source_label: feed.source_label.clone(),
+                                    license: feed.license.clone(),
+                                },
+                                ClassificationConfidence::Community,
+                            )
+                        } else {
+                            let (res_en, res_vi) = if matched_cond {
+                                (
+                                    "Device-specific OEM/ROM/SDK clean-room rule took precedence over generic external feed.".into(),
+                                    "Luật clean-room đặc thù OEM/ROM/SDK được ưu tiên hơn nguồn cộng đồng chung.".into(),
+                                )
+                            } else {
+                                (
+                                    "Conservative conflict resolution: higher-risk clean-room baseline tier preserved.".into(),
+                                    "Giải quyết xung đột theo hướng bảo thủ: giữ mức rủi ro cao hơn từ danh mục clean-room.".into(),
+                                )
+                            };
+                            conflicts.push(ClassificationConflict {
+                                winner_tier: base_tier,
+                                winner_source: base_src,
+                                overridden_tier: ext.tier,
+                                overridden_source: ext_src,
+                                resolution_en: res_en,
+                                resolution_vi: res_vi,
+                            });
+                            (
+                                base_tier,
+                                ClassificationSource::AppDockCatalog {
+                                    catalog_id: self.baseline.catalog_id.clone(),
+                                    license: self.baseline.license.clone(),
+                                    matched_oem_sdk_rule: matched_cond,
+                                },
+                                rule.confidence,
+                            )
+                        }
                     }
                     _ => (
                         base_tier,
@@ -181,6 +291,7 @@ impl ClassificationEngine {
                     impact_vi,
                     dependencies: rule.dependencies.clone(),
                     needed_by: rule.needed_by.clone(),
+                    conflicts,
                 }
             }
             (None, Some((feed, ext))) => ClassificationResult {
@@ -195,10 +306,17 @@ impl ClassificationEngine {
                 lock_reason: None,
                 summary_en: ext.description.clone(),
                 summary_vi: ext.description.clone(),
-                impact_en: format!("External community list category: {}.", ext.list),
-                impact_vi: format!("Danh mục cộng đồng ngoài: {}.", ext.list),
+                impact_en: format!(
+                    "Community recommendation (category: {}). Verify before modifying; not a Safety Engine guarantee.",
+                    ext.list
+                ),
+                impact_vi: format!(
+                    "Khuyến nghị cộng đồng (nhóm: {}). Kiểm tra kỹ trước khi thao tác; không phải bảo đảm an toàn tuyệt đối.",
+                    ext.list
+                ),
                 dependencies: ext.dependencies.clone(),
                 needed_by: ext.needed_by.clone(),
+                conflicts: Vec::new(),
             },
             // LAYER 5: Unknown — NEVER assumed safe!
             (None, None) => ClassificationResult {
@@ -219,7 +337,101 @@ impl ClassificationEngine {
                     .to_string(),
                 dependencies: Vec::new(),
                 needed_by: Vec::new(),
+                conflicts: Vec::new(),
             },
+        }
+    }
+
+    /// Computes consistent coverage statistics over a slice of already-classified results.
+    pub fn summarize_coverage(
+        results: &[ClassificationResult],
+        rom_family: RomFamily,
+    ) -> CoverageSummary {
+        let mut s = CoverageSummary {
+            total_packages: results.len(),
+            ..CoverageSummary::default()
+        };
+        for r in results {
+            let is_oem = is_oem_namespace(r.package_id.as_str(), rom_family);
+            if is_oem {
+                s.oem_packages_total += 1;
+            }
+            if r.tier == ClassificationTier::Unknown {
+                s.unknown_packages += 1;
+            } else {
+                s.classified_packages += 1;
+                if is_oem {
+                    s.oem_packages_classified += 1;
+                }
+            }
+            if r.safety_locked {
+                s.safety_locked_packages += 1;
+            }
+            if !r.conflicts.is_empty() {
+                s.conflict_count += 1;
+            }
+            match r.tier {
+                ClassificationTier::Recommended => s.recommended += 1,
+                ClassificationTier::Optional => s.optional += 1,
+                ClassificationTier::Advanced => s.advanced += 1,
+                ClassificationTier::Expert => s.expert += 1,
+                ClassificationTier::Unsafe => s.unsafe_tier += 1,
+                ClassificationTier::Unknown => {}
+            }
+            match &r.source {
+                ClassificationSource::DynamicProtection => s.dynamic_protection_count += 1,
+                ClassificationSource::HardBlocklist => s.hard_blocklist_count += 1,
+                ClassificationSource::AppDockCatalog {
+                    matched_oem_sdk_rule,
+                    ..
+                } => {
+                    s.cleanroom_match_count += 1;
+                    if *matched_oem_sdk_rule {
+                        s.cleanroom_oem_sdk_rule_count += 1;
+                    }
+                }
+                ClassificationSource::ExternalUadNgFeed { .. } => s.external_match_count += 1,
+                ClassificationSource::Uncataloged => {}
+            }
+        }
+        s
+    }
+}
+
+pub fn is_oem_namespace(pid: &str, rom: RomFamily) -> bool {
+    match rom {
+        RomFamily::ColorOs | RomFamily::OxygenOs | RomFamily::RealmeUi => {
+            pid.starts_with("com.oppo.")
+                || pid.starts_with("com.oplus.")
+                || pid.starts_with("com.coloros.")
+                || pid.starts_with("com.heytap.")
+                || pid.starts_with("com.nearme.")
+                || pid.starts_with("com.oneplus.")
+                || pid.starts_with("com.realme.")
+                || pid == "oplus"
+        }
+        RomFamily::OneUi => {
+            pid.starts_with("com.samsung.")
+                || pid.starts_with("com.sec.")
+                || pid.starts_with("com.osp.")
+        }
+        RomFamily::Miui | RomFamily::HyperOs => {
+            pid.starts_with("com.miui.")
+                || pid.starts_with("com.xiaomi.")
+                || pid.starts_with("com.mi.")
+                || pid == "miui"
+        }
+        _ => {
+            pid.starts_with("com.oppo.")
+                || pid.starts_with("com.oplus.")
+                || pid.starts_with("com.coloros.")
+                || pid.starts_with("com.heytap.")
+                || pid.starts_with("com.samsung.")
+                || pid.starts_with("com.miui.")
+                || pid.starts_with("com.xiaomi.")
+                || pid.starts_with("com.vivo.")
+                || pid.starts_with("com.huawei.")
+                || pid.starts_with("com.hihonor.")
         }
     }
 }

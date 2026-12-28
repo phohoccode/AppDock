@@ -1,6 +1,7 @@
 //! Main application shell: top bar, minimalist sidebar navigation, status bar,
 //! and dispatch to feature views.
 
+pub mod catalogs;
 pub mod dry_run;
 pub mod history;
 pub mod packages;
@@ -25,6 +26,7 @@ pub struct LaunchOptions {
     pub gfx_init_start: Instant,
     pub screenshot_out: Option<PathBuf>,
     pub bench_perf_out: Option<PathBuf>,
+    pub initial_tab: NavTab,
 }
 
 #[derive(Debug, Serialize)]
@@ -63,6 +65,7 @@ pub struct AppDockApp {
     pub state: AppState,
     controller: GuiController,
     screenshot_out: Option<PathBuf>,
+    screenshot_started_at: Instant,
     screenshot_requested: bool,
     screenshot_saved: Arc<AtomicBool>,
     frames_after_load: u32,
@@ -101,10 +104,15 @@ impl AppDockApp {
             written: false,
         });
 
+        let state = AppState {
+            active_tab: opts.initial_tab,
+            ..AppState::default()
+        };
         Ok(Self {
-            state: AppState::default(),
+            state,
             controller,
             screenshot_out: opts.screenshot_out,
+            screenshot_started_at: Instant::now(),
             screenshot_requested: false,
             screenshot_saved: Arc::new(AtomicBool::new(false)),
             frames_after_load: 0,
@@ -120,8 +128,10 @@ impl AppDockApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
         }
-        // Wait until live packages finish loading (or fallback after 180 frames if no device connected).
-        if !self.state.rows.is_empty() || self.frames_after_load > 180 {
+        // Wait until live packages finish loading (or fallback after 8 seconds if no device connected).
+        if !self.state.rows.is_empty()
+            || self.screenshot_started_at.elapsed() >= Duration::from_secs(8)
+        {
             self.frames_after_load += 1;
             if self.frames_after_load >= 6 && !self.screenshot_requested {
                 self.screenshot_requested = true;
@@ -146,8 +156,7 @@ impl AppDockApp {
             }
             ctx.request_repaint();
         } else {
-            self.frames_after_load += 1;
-            ctx.request_repaint();
+            ctx.request_repaint_after(Duration::from_millis(50));
         }
     }
 }
@@ -377,6 +386,10 @@ impl eframe::App for AppDockApp {
                     (NavTab::Applications, lang.pick("Applications", "Ứng dụng")),
                     (NavTab::Debloat, lang.pick("Debloat", "Dọn Bloatware")),
                     (
+                        NavTab::Catalogs,
+                        lang.pick("Catalogs & Coverage", "Catalog & Độ phủ"),
+                    ),
+                    (
                         NavTab::Profiles,
                         lang.pick("Debloat Profiles", "Cấu hình Debloat"),
                     ),
@@ -524,6 +537,9 @@ impl eframe::App for AppDockApp {
                 match self.state.active_tab {
                     NavTab::Applications | NavTab::Debloat => {
                         packages::render_packages_view(ui, &mut self.state, &self.controller);
+                    }
+                    NavTab::Catalogs => {
+                        catalogs::render_catalogs_view(ui, &mut self.state, &self.controller);
                     }
                     NavTab::Profiles => {
                         profiles::render_profiles_view(ui, &mut self.state, &self.controller);
