@@ -104,13 +104,13 @@ export function SettingsPage() {
   return (
     <div className="flex-1 min-w-0 h-full overflow-y-auto px-5 py-5">
       <div className="max-w-[840px] mx-auto flex flex-col gap-3.5 pb-6">
-        <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-[var(--text-primary)]">
+        <h1 className="type-large-title text-[var(--text-primary)]">
           {t(lang, 'Settings', 'Cài đặt')}
         </h1>
 
         {/* 1. Appearance & Language */}
         <AppleCard>
-          <h2 className="text-[15.5px] font-semibold text-[var(--text-primary)] mb-3">
+          <h2 className="type-headline text-[var(--text-primary)] mb-3">
             {t(lang, 'Appearance & Language', 'Giao diện & Ngôn ngữ')}
           </h2>
 
@@ -118,9 +118,11 @@ export function SettingsPage() {
             <FormRow label={t(lang, 'Appearance', 'Chủ đề')}>
               <SegmentedControl
                 layoutId="settings-theme-pill"
+                ariaLabel={t(lang, 'Appearance', 'Chủ đề')}
                 value={theme}
                 onChange={setTheme}
                 options={[
+                  { value: 'system', label: t(lang, 'System', 'Hệ thống') },
                   { value: 'light', label: t(lang, 'Light', 'Sáng') },
                   { value: 'dark', label: t(lang, 'Dark', 'Tối') },
                 ]}
@@ -130,6 +132,7 @@ export function SettingsPage() {
             <FormRow label={t(lang, 'Language', 'Ngôn ngữ')}>
               <SegmentedControl
                 layoutId="settings-lang-pill"
+                ariaLabel={t(lang, 'Language', 'Ngôn ngữ')}
                 value={lang}
                 onChange={setLang}
                 options={[
@@ -139,7 +142,7 @@ export function SettingsPage() {
               />
             </FormRow>
             <div className="border-t border-[var(--border)] my-0.5" />
-            <label className="flex items-center gap-2 text-[13.5px] text-[var(--text-primary)] cursor-pointer pt-0.5">
+            <label className="flex items-center gap-2 type-body text-[var(--text-primary)] cursor-pointer pt-0.5">
               <input
                 type="checkbox"
                 checked={reducedEffects}
@@ -159,7 +162,7 @@ export function SettingsPage() {
 
         {/* 2. Safety & Protection */}
         <AppleCard>
-          <h2 className="text-[15.5px] font-semibold text-[var(--text-primary)] mb-3">
+          <h2 className="type-headline text-[var(--text-primary)] mb-3">
             {t(lang, 'Safety & Protection', 'An toàn & Bảo vệ')}
           </h2>
 

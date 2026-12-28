@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import {
   Bookmark,
   Check,
@@ -13,9 +13,10 @@ import {
 import { AnimatePresence, motion } from 'motion/react';
 import { desktopApi } from '../api/tauri';
 import { t, tierLabel } from '../lib/i18n';
+import { INSTANT_TRANSITION, SPRING_GENTLE } from '../lib/motion';
 import { useAppStore } from '../store/useAppStore';
 import type { ActionItemInput, CategoryFilter, ClassificationTier } from '../types/ipc';
-import { APPLE_SPRING, AppleButton, SegmentedControl } from '../components/AppleControls';
+import { AppleButton, Kbd, SegmentedControl } from '../components/AppleControls';
 import { PackageInspector } from '../components/PackageInspector';
 import { PackageTable } from '../components/PackageTable';
 import { SelectionBar } from '../components/SelectionBar';
@@ -68,6 +69,18 @@ export function AppsPage({
   const setInspectorOpen = useAppStore((s) => s.setInspectorOpen);
   const selectAllSafeRecommended = useAppStore((s) => s.selectAllSafeRecommended);
   const reduced = useAppStore((s) => s.reducedEffects);
+
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  // Listen for native Ctrl+K / Ctrl+F search focus shortcut
+  useEffect(() => {
+    const onFocusSearch = () => {
+      searchInputRef.current?.focus();
+      searchInputRef.current?.select();
+    };
+    window.addEventListener('appdock:focus-search', onFocusSearch);
+    return () => window.removeEventListener('appdock:focus-search', onFocusSearch);
+  }, []);
 
   const safeToCleanCount = useMemo(
     () =>
@@ -129,10 +142,10 @@ export function AppsPage({
         {/* Page Header */}
         <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
           <div className="flex items-baseline gap-2.5 min-w-0">
-            <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-[var(--text-primary)] leading-none">
+            <h1 className="type-large-title text-[var(--text-primary)]">
               {t(lang, 'Apps', 'Ứng dụng')}
             </h1>
-            <span className="text-[13.5px] text-[var(--text-muted)] tabular-nums truncate">
+            <span className="type-subheadline text-[var(--text-muted)] tabular-nums truncate">
               {counts.total} {t(lang, 'total', 'tổng')} · {counts.user}{' '}
               {t(lang, 'user', 'người dùng')} · {counts.system + counts.updatedSystem}{' '}
               {t(lang, 'system', 'hệ thống')}
@@ -162,6 +175,12 @@ export function AppsPage({
                   <PanelRightOpen size={14} className="text-[var(--text-muted)]" />
                 )
               }
+              title={
+                inspectorOpen
+                  ? t(lang, 'Hide Info (Ctrl+I)', 'Ẩn chi tiết (Ctrl+I)')
+                  : t(lang, 'Show Info (Ctrl+I)', 'Xem chi tiết (Ctrl+I)')
+              }
+              aria-keyshortcuts="Control+I"
               onClick={() => setInspectorOpen(!inspectorOpen)}
             >
               {inspectorOpen ? t(lang, 'Hide Info', 'Ẩn chi tiết') : t(lang, 'Show Info', 'Xem chi tiết')}
@@ -185,18 +204,20 @@ export function AppsPage({
             ]}
           />
 
-          {/* Search input (34px exact height) */}
-          <div className="h-[34px] flex-1 min-w-[180px] max-w-[270px] flex items-center gap-2 px-2.5 rounded-[8px] bg-[var(--bg-card)] border border-[var(--border)] focus-within:border-[var(--accent)] transition-colors">
+          {/* Search input (34px exact height, concentric 8px radius, Ctrl K hint) */}
+          <div className="h-[34px] flex-1 min-w-[180px] max-w-[276px] flex items-center gap-2 px-2.5 rounded-[var(--radius-control)] bg-[var(--bg-card)] border border-[var(--border)] shadow-[var(--shadow-card)] focus-within:border-[var(--accent)] transition-colors">
             <Search size={14} className="text-[var(--text-muted)] shrink-0" />
             <input
+              ref={searchInputRef}
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={t(lang, 'Search apps...', 'Tìm ứng dụng...')}
               aria-label={t(lang, 'Search apps', 'Tìm ứng dụng')}
+              aria-keyshortcuts="Control+K"
               className="w-full bg-transparent text-[13.5px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
             />
-            {searchQuery && (
+            {searchQuery ? (
               <button
                 type="button"
                 aria-label={t(lang, 'Clear search', 'Xóa tìm kiếm')}
@@ -205,6 +226,8 @@ export function AppsPage({
               >
                 <X size={13} />
               </button>
+            ) : (
+              <Kbd>Ctrl K</Kbd>
             )}
           </div>
 
@@ -234,48 +257,47 @@ export function AppsPage({
           )}
         </div>
 
-        {/* Collapsible Safety Tier Filter Bar */}
+        {/* Collapsible Safety Tier Filter Bar (GPU opacity/transform only, no height thrash) */}
         <AnimatePresence>
           {showAdvancedFilters && (
             <motion.div
-              initial={reduced ? false : { opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: 'auto' }}
-              exit={reduced ? undefined : { opacity: 0, height: 0 }}
-              transition={reduced ? { duration: 0 } : APPLE_SPRING}
-              className="overflow-hidden shrink-0"
+              key="advanced-tier-filters"
+              initial={reduced ? false : { opacity: 0, y: -4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={reduced ? undefined : { opacity: 0, y: -4 }}
+              transition={reduced ? INSTANT_TRANSITION : SPRING_GENTLE}
+              className="shrink-0 mt-2 px-3 py-2 rounded-[var(--radius-panel)] apple-card-specular border flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[13px]"
             >
-              <div className="mt-2 px-3 py-2 rounded-[10px] bg-[var(--bg-card)] border border-[var(--border)] flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[13px]">
-                <span className="font-semibold text-[var(--text-muted)] text-[12.5px]">
-                  {t(lang, 'Safety Levels:', 'Mức độ an toàn:')}
-                </span>
-                {TIERS.map((tier) => (
-                  <label key={tier} className="inline-flex items-center gap-1.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={tierFilters[tier]}
-                      onChange={() => toggleTierFilter(tier)}
-                      className="w-3.5 h-3.5 rounded accent-[var(--accent)] cursor-pointer"
-                    />
-                    <span className="text-[var(--text-primary)]">{tierLabel(tier, lang)}</span>
-                  </label>
-                ))}
-                <span className="h-4 w-px bg-[var(--border)]" />
-                <button
-                  type="button"
-                  onClick={() =>
-                    setCategoryFilter(
-                      categoryFilter === 'uninstalledForUser' ? 'all' : 'uninstalledForUser',
-                    )
-                  }
-                  className={`px-2 py-0.5 rounded-[6px] text-[12.5px] font-semibold cursor-pointer transition-colors ${
-                    categoryFilter === 'uninstalledForUser'
-                      ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
-                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                  }`}
-                >
-                  {t(lang, 'Removed', 'Đã gỡ')} ({counts.uninstalledForUser})
-                </button>
-              </div>
+              <span className="type-footnote font-semibold text-[var(--text-muted)]">
+                {t(lang, 'Safety Levels:', 'Mức độ an toàn:')}
+              </span>
+              {TIERS.map((tier) => (
+                <label key={tier} className="inline-flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={tierFilters[tier]}
+                    onChange={() => toggleTierFilter(tier)}
+                    className="w-3.5 h-3.5 rounded accent-[var(--accent)] cursor-pointer"
+                  />
+                  <span className="text-[var(--text-primary)]">{tierLabel(tier, lang)}</span>
+                </label>
+              ))}
+              <span className="h-4 w-px bg-[var(--border)]" />
+              <button
+                type="button"
+                onClick={() =>
+                  setCategoryFilter(
+                    categoryFilter === 'uninstalledForUser' ? 'all' : 'uninstalledForUser',
+                  )
+                }
+                className={`px-2 py-0.5 rounded-[var(--radius-badge)] type-footnote font-semibold cursor-pointer transition-colors ${
+                  categoryFilter === 'uninstalledForUser'
+                    ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                {t(lang, 'Removed', 'Đã gỡ')} ({counts.uninstalledForUser})
+              </button>
             </motion.div>
           )}
         </AnimatePresence>
@@ -285,17 +307,17 @@ export function AppsPage({
           {loadingPackages ? (
             <div className="flex-1 flex flex-col items-center justify-center gap-3 text-[var(--text-muted)]">
               <Loader2 size={28} className="animate-spin text-[var(--accent)]" />
-              <p className="text-[14px]">
+              <p className="type-body">
                 {t(lang, 'Loading apps from device...', 'Đang tải danh sách ứng dụng...')}
               </p>
             </div>
           ) : !activeDevice ? (
             <div className="flex-1 flex flex-col items-center justify-center text-center max-w-[420px] mx-auto gap-2">
               <Smartphone size={36} strokeWidth={1.6} className="text-[var(--text-muted)] mb-1" />
-              <h2 className="text-[18px] font-semibold text-[var(--text-primary)]">
+              <h2 className="type-title-2 text-[var(--text-primary)]">
                 {t(lang, 'Connect an Android Device', 'Kết nối điện thoại Android')}
               </h2>
-              <p className="text-[13.5px] text-[var(--text-muted)] leading-relaxed">
+              <p className="type-body text-[var(--text-muted)]">
                 {t(
                   lang,
                   'Plug in via USB with USB Debugging enabled, or connect over Wi-Fi in Settings.',
@@ -305,15 +327,17 @@ export function AppsPage({
             </div>
           ) : (
             <>
-              <PackageTable rows={filteredRows} />
+              <PackageTable rows={filteredRows} onRequestDryRun={onRequestDryRun} />
               <SelectionBar onRequestDryRun={onRequestDryRun} />
             </>
           )}
         </div>
       </div>
 
-      {/* Right Inspector */}
-      {inspectorOpen && <PackageInspector onRequestDryRun={onRequestDryRun} />}
+      {/* Right Inspector (GPU transform slide-in/out without width thrashing) */}
+      <AnimatePresence initial={false}>
+        {inspectorOpen && <PackageInspector key="inspector" onRequestDryRun={onRequestDryRun} />}
+      </AnimatePresence>
     </div>
   );
 }

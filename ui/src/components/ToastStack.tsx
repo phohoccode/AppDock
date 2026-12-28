@@ -1,8 +1,8 @@
 import { useEffect } from 'react';
 import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
+import { INSTANT_TRANSITION, SPRING_SNAPPY } from '../lib/motion';
 import { useAppStore } from '../store/useAppStore';
-import { APPLE_SPRING } from './AppleControls';
 
 export function ToastStack() {
   const toasts = useAppStore((s) => s.toasts);
@@ -45,8 +45,8 @@ export function ToastStack() {
               initial={reduced ? false : { opacity: 0, y: 12, scale: 0.96 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={reduced ? undefined : { opacity: 0, y: 8, scale: 0.96 }}
-              transition={reduced ? { duration: 0 } : APPLE_SPRING}
-              className="apple-glass pointer-events-auto flex items-start gap-2.5 px-3.5 py-2.5 rounded-[11px] border border-[var(--border-strong)] shadow-[var(--shadow-float)] text-[13px]"
+              transition={reduced ? INSTANT_TRANSITION : SPRING_SNAPPY}
+              className="apple-glass pointer-events-auto flex items-start gap-2.5 px-3.5 py-2.5 rounded-[var(--radius-menu)] border text-[13px]"
             >
               <Icon size={16} strokeWidth={2} className={`${iconCol} shrink-0 mt-0.5`} />
               <span className="text-[var(--text-primary)] leading-snug flex-1">{msg}</span>
@@ -54,7 +54,7 @@ export function ToastStack() {
                 type="button"
                 aria-label="Dismiss"
                 onClick={() => dismissToast(toast.id)}
-                className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer p-0.5"
+                className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer p-0.5 rounded-[6px] hover:bg-[var(--bg-control)] transition-colors"
               >
                 <X size={14} />
               </button>

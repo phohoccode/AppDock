@@ -118,5 +118,25 @@ export const desktopApi = {
     close: () => (isTauriRuntime() ? getCurrentWindow().close() : Promise.resolve()),
     startDragging: () =>
       isTauriRuntime() ? getCurrentWindow().startDragging() : Promise.resolve(),
+    onFocusChanged: async (cb: (focused: boolean) => void): Promise<UnlistenFn> => {
+      if (isTauriRuntime()) {
+        return getCurrentWindow().onFocusChanged((ev) => cb(ev.payload));
+      }
+      const onFocus = () => cb(true);
+      const onBlur = () => cb(false);
+      window.addEventListener('focus', onFocus);
+      window.addEventListener('blur', onBlur);
+      return () => {
+        window.removeEventListener('focus', onFocus);
+        window.removeEventListener('blur', onBlur);
+      };
+    },
+    onResized: async (cb: () => void): Promise<UnlistenFn> => {
+      if (isTauriRuntime()) {
+        return getCurrentWindow().onResized(() => cb());
+      }
+      window.addEventListener('resize', cb);
+      return () => window.removeEventListener('resize', cb);
+    },
   },
 };

@@ -108,6 +108,52 @@ const EMPTY_BATCH: BatchProgressUi = {
   action: null,
 };
 
+const PREFS_STORAGE_KEY = 'appdock.ui.prefs.v2';
+
+interface PersistedPrefs {
+  lang: Language;
+  theme: ThemeMode;
+  reducedEffects: boolean;
+}
+
+function loadPersistedPrefs(): PersistedPrefs {
+  const defaults: PersistedPrefs = {
+    lang: 'en',
+    theme: 'system',
+    reducedEffects: false,
+  };
+  if (typeof window === 'undefined') return defaults;
+  try {
+    const raw = window.localStorage.getItem(PREFS_STORAGE_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw) as Partial<PersistedPrefs>;
+    return {
+      lang: parsed.lang === 'vi' || parsed.lang === 'en' ? parsed.lang : defaults.lang,
+      theme:
+        parsed.theme === 'system' || parsed.theme === 'light' || parsed.theme === 'dark'
+          ? parsed.theme
+          : defaults.theme,
+      reducedEffects:
+        typeof parsed.reducedEffects === 'boolean'
+          ? parsed.reducedEffects
+          : defaults.reducedEffects,
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+function savePersistedPrefs(prefs: PersistedPrefs) {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));
+  } catch {
+    // Ignore storage quota or private-mode failures cleanly
+  }
+}
+
+const INITIAL_PREFS = loadPersistedPrefs();
+
 let toastCounter = 1;
 
 function recomputeCounts(rows: PackageRowDto[]): CountsDto {
@@ -129,6 +175,8 @@ export interface AppStoreState {
   lang: Language;
   theme: ThemeMode;
   reducedEffects: boolean;
+  windowFocused: boolean;
+  windowMaximized: boolean;
   activeTab: NavTab;
   safetyMode: SafetyMode;
   downgradeSystemUninstallInSafe: boolean;
@@ -192,6 +240,8 @@ export interface AppStoreState {
   setLang: (lang: Language) => void;
   setTheme: (theme: ThemeMode) => void;
   setReducedEffects: (v: boolean) => void;
+  setWindowFocused: (v: boolean) => void;
+  setWindowMaximized: (v: boolean) => void;
   setActiveTab: (tab: NavTab) => void;
   setSafetyMode: (mode: SafetyMode) => void;
   setDowngradeInSafe: (v: boolean) => void;
@@ -243,9 +293,11 @@ const DEFAULT_TIER_FILTERS = Object.fromEntries(ALL_TIERS.map((t) => [t, true]))
 >;
 
 export const useAppStore = create<AppStoreState>((set) => ({
-  lang: 'en',
-  theme: 'light',
-  reducedEffects: false,
+  lang: INITIAL_PREFS.lang,
+  theme: INITIAL_PREFS.theme,
+  reducedEffects: INITIAL_PREFS.reducedEffects,
+  windowFocused: true,
+  windowMaximized: false,
   activeTab: 'apps',
   safetyMode: 'safe',
   downgradeSystemUninstallInSafe: true,
@@ -298,9 +350,23 @@ export const useAppStore = create<AppStoreState>((set) => ({
 
   toasts: [],
 
-  setLang: (lang) => set({ lang }),
-  setTheme: (theme) => set({ theme }),
-  setReducedEffects: (reducedEffects) => set({ reducedEffects }),
+  setLang: (lang) =>
+    set((s) => {
+      savePersistedPrefs({ lang, theme: s.theme, reducedEffects: s.reducedEffects });
+      return { lang };
+    }),
+  setTheme: (theme) =>
+    set((s) => {
+      savePersistedPrefs({ lang: s.lang, theme, reducedEffects: s.reducedEffects });
+      return { theme };
+    }),
+  setReducedEffects: (reducedEffects) =>
+    set((s) => {
+      savePersistedPrefs({ lang: s.lang, theme: s.theme, reducedEffects });
+      return { reducedEffects };
+    }),
+  setWindowFocused: (windowFocused) => set({ windowFocused }),
+  setWindowMaximized: (windowMaximized) => set({ windowMaximized }),
   setActiveTab: (activeTab) => set({ activeTab }),
   setSafetyMode: (safetyMode) => set({ safetyMode }),
   setDowngradeInSafe: (downgradeSystemUninstallInSafe) => set({ downgradeSystemUninstallInSafe }),

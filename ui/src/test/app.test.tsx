@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App } from '../App';
 import { useAppStore } from '../store/useAppStore';
@@ -134,7 +134,12 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
       reducedEffects: true,
       activeTab: 'apps',
       safetyMode: 'safe',
+      activeViewGen: 0,
+      loadingPackages: false,
+      searchQuery: '',
+      categoryFilter: 'all',
       selectedPackages: {},
+      focusedPackage: null,
       dryRunLoading: false,
       dryRunReport: null,
       batchProgress: {
@@ -381,5 +386,160 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
       roundTrips: 2,
     });
     expect(useAppStore.getState().rows).toHaveLength(0);
+  });
+
+  it('persists System/Light/Dark preferences in localStorage and resolves System mode cleanly', async () => {
+    const user = userEvent.setup();
+    window.localStorage.clear();
+    render(<App />);
+
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    await user.click(screen.getByRole('tab', { name: 'Dark' }));
+    expect(document.documentElement.classList.contains('dark')).toBe(true);
+    expect(window.localStorage.getItem('appdock.ui.prefs.v2')).toContain('"theme":"dark"');
+
+    await user.click(screen.getByRole('tab', { name: 'System' }));
+    expect(window.localStorage.getItem('appdock.ui.prefs.v2')).toContain('"theme":"system"');
+  });
+
+  it('supports desktop keyboard shortcuts and respects open modals and text inputs', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    // Ctrl+2 switches to Recovery
+    fireEvent.keyDown(window, { key: '2', ctrlKey: true });
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Recovery' })).toBeInTheDocument());
+
+    // Ctrl+1 returns to Apps
+    fireEvent.keyDown(window, { key: '1', ctrlKey: true });
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Apps' })).toBeInTheDocument());
+
+    // Ctrl+I toggles Inspector closed
+    expect(useAppStore.getState().inspectorOpen).toBe(true);
+    fireEvent.keyDown(window, { key: 'i', ctrlKey: true });
+    expect(useAppStore.getState().inspectorOpen).toBe(false);
+
+    // Ctrl+K focuses search input
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    const searchInput = screen.getByPlaceholderText('Search apps...');
+    expect(document.activeElement).toBe(searchInput);
+
+    // While typing inside search input, Ctrl+2 must NOT navigate away
+    fireEvent.keyDown(searchInput, { key: '2', ctrlKey: true });
+    expect(useAppStore.getState().activeTab).toBe('apps');
+
+    // When modal is open, global shortcuts must be ignored
+    act(() => {
+      useAppStore.getState().setDryRunReport({
+        planId: 'plan-shortcut-guard',
+        deviceModel: 'CPH2251',
+        userId: 0,
+        executableSteps: [],
+        blockedItems: [],
+        warnings: [],
+        requiresExpertAck: false,
+        requiresSystemUninstallAck: false,
+        requiresUserDataLossAck: false,
+      });
+    });
+    await waitFor(() => expect(screen.getByRole('dialog')).toBeInTheDocument());
+    fireEvent.keyDown(window, { key: '4', ctrlKey: true });
+    expect(useAppStore.getState().activeTab).toBe('apps');
+    await user.keyboard('{Escape}');
+  });
+
+  it('opens Liquid Glass ContextMenu on right-click, locks protected apps, and routes mutations through buildDryRun', async () => {
+    const user = userEvent.setup();
+    const dryRunSpy = vi.spyOn(desktopApi, 'buildDryRun').mockResolvedValue({
+      planId: 'plan-ctx',
+      deviceModel: 'CPH2251',
+      userId: 0,
+      executableSteps: [],
+      blockedItems: [],
+      warnings: [],
+      requiresExpertAck: false,
+      requiresSystemUninstallAck: false,
+      requiresUserDataLossAck: false,
+    });
+
+    // Mock scroll viewport dimensions for @tanstack/react-virtual in jsdom
+    Object.defineProperty(HTMLElement.prototype, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => ({ width: 800, height: 600, top: 0, left: 0, bottom: 600, right: 800 }),
+    });
+    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
+      configurable: true,
+      value: 600,
+    });
+    Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+      configurable: true,
+      value: 600,
+    });
+
+    render(<App />);
+
+    // Verify keyboard ↑/↓ & Space row navigation inside virtualized table
+    // Sorted by packageId: ['android', 'com.example.demo', 'com.facebook.system']
+    // onPackagesLoaded auto-focuses the first unlocked row ('com.example.demo' or 'com.facebook.system')
+    const grid = screen.getByRole('grid', { name: /Installed applications/i });
+    fireEvent.keyDown(grid, { key: 'ArrowDown' });
+    expect(useAppStore.getState().focusedPackage).toBe('com.facebook.system');
+    fireEvent.keyDown(grid, { key: 'ArrowUp' });
+    expect(useAppStore.getState().focusedPackage).toBe('com.example.demo');
+    fireEvent.keyDown(grid, { key: ' ' });
+    expect(useAppStore.getState().selectedPackages['com.example.demo']).toBe(true);
+    fireEvent.keyDown(grid, { key: 'Escape' });
+    expect(useAppStore.getState().selectedPackages).toEqual({});
+
+    // Right-click protected Android System row -> Disable & Remove MUST be disabled
+    const lockedRow = screen.getByText('Android System').closest('[role="row"]')!;
+    fireEvent.contextMenu(lockedRow, { clientX: 200, clientY: 200 });
+    const lockedMenu = await screen.findByRole('menu', { name: /Actions for Android System/i });
+    expect(within(lockedMenu).getByRole('menuitem', { name: /Disable App/i })).toBeDisabled();
+    expect(within(lockedMenu).getByRole('menuitem', { name: /Remove App/i })).toBeDisabled();
+    await user.keyboard('{Escape}');
+
+    // Right-click unlocked Meta App Installer row -> Disable routes through buildDryRun
+    const safeRow = screen.getByText('Meta App Installer').closest('[role="row"]')!;
+    fireEvent.contextMenu(safeRow, { clientX: 220, clientY: 260 });
+    const safeMenu = await screen.findByRole('menu', { name: /Actions for Meta App Installer/i });
+    await user.click(within(safeMenu).getByRole('menuitem', { name: /Disable App/i }));
+
+    await waitFor(() => {
+      expect(dryRunSpy).toHaveBeenCalledWith({
+        mode: 'safe',
+        downgradeSystemUninstall: true,
+        items: [{ packageId: 'com.facebook.system', action: 'disable' }],
+      });
+    });
+  });
+
+  it('traps focus inside ReviewChangesModal and restores focus on close', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const settingsBtn = screen.getByRole('button', { name: 'Settings' });
+    settingsBtn.focus();
+    expect(document.activeElement).toBe(settingsBtn);
+
+    act(() => {
+      useAppStore.getState().setDryRunReport({
+        planId: 'plan-focus',
+        deviceModel: 'CPH2251',
+        userId: 0,
+        executableSteps: [],
+        blockedItems: [],
+        warnings: [],
+        requiresExpertAck: false,
+        requiresSystemUninstallAck: false,
+        requiresUserDataLossAck: false,
+      });
+    });
+
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog.contains(document.activeElement)).toBe(true);
+
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(document.activeElement).toBe(settingsBtn);
   });
 });

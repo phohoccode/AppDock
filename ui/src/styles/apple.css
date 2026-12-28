@@ -1,61 +1,138 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Apple HIG Semantic Design Tokens (Light & Dark + Optional Reduced Glass/Motion) */
+/* ============================================================================
+ * AppDock Desktop v2 — Apple HIG + Subtle Liquid Glass Design System
+ * - 4-Tier Surface Hierarchy (Canvas / Source List / Specular Card / Liquid Glass)
+ * - Concentric Geometry Tokens (R_outer = R_inner + padding)
+ * - Optical Typography Scale & Monospace Technical Treatment
+ * - Accessible Light, Dark, High-Contrast, Reduced-Motion & Reduced-Transparency
+ * ========================================================================== */
+
 :root {
-  --bg-surface: #fbfbfd;
-  --bg-sidebar: rgba(245, 245, 247, 0.86);
-  --bg-sidebar-solid: #f5f5f7;
-  --bg-titlebar: rgba(255, 255, 255, 0.88);
+  /* Concentric Geometry Tokens */
+  --radius-sheet: 20px;        /* p-5 (20px) -> inner cards 12px */
+  --radius-card: 16px;         /* p-4 (16px) -> inner panels 10px */
+  --radius-bar: 16px;          /* p-2 (8px)  -> nested buttons 8px (8+8=16) */
+  --radius-menu: 14px;         /* p-1.5 (6px) -> menu items 8px (8+6=14) */
+  --radius-panel: 12px;
+  --radius-seg: 11px;          /* p-[3px]    -> thumb 8px (8+3=11) */
+  --radius-inner: 10px;
+  --radius-control: 8px;
+  --radius-badge: 7px;
+
+  /* 4-Tier Light Surfaces (WCAG AA+ Verified) */
+  --bg-surface: #f7f7fa;
+  --bg-sidebar: #f0f0f5;
   --bg-card: #ffffff;
-  --bg-card-glass: rgba(255, 255, 255, 0.84);
-  --bg-control: #e8e8ed;
-  --bg-control-hover: #dcdce2;
-  --bg-row-alt: #f8f8fa;
-  --border: rgba(0, 0, 0, 0.09);
-  --border-strong: rgba(0, 0, 0, 0.14);
+  --bg-card-elevated: #ffffff;
+  --bg-control: #e6e6ec;
+  --bg-control-hover: #dadAE2;
+  --bg-row-alt: #f9f9fc;
+  --bg-row-hover: rgba(0, 0, 0, 0.035);
+
+  /* Subtle Liquid Glass Surfaces (Bounded to <= 4 floating layers) */
+  --glass-bg: rgba(255, 255, 255, 0.78);
+  --glass-bg-strong: rgba(255, 255, 255, 0.88);
+  --glass-bg-bar: rgba(252, 252, 254, 0.82);
+  --glass-border: rgba(0, 0, 0, 0.1);
+  --glass-specular-top: rgba(255, 255, 255, 0.85);
+  --glass-specular-bottom: rgba(0, 0, 0, 0.04);
+
+  /* Hairlines & Semantic Borders */
+  --border: rgba(0, 0, 0, 0.085);
+  --border-strong: rgba(0, 0, 0, 0.145);
+  --card-specular: rgba(255, 255, 255, 0.9);
+
+  /* Typography Ink (WCAG AA >= 4.5:1 on surfaces & badges) */
   --text-primary: #1d1d1f;
-  --text-muted: #6e6e73;
+  --text-secondary: #3a3a3c;
+  --text-muted: #5e5e64;
+
+  /* Apple Semantic Accents */
   --accent: #0071e3;
-  --accent-hover: #0066cc;
-  --accent-soft: #e6f2ff;
-  --danger: #d70015;
-  --danger-soft: #ffecee;
-  --warning: #b25000;
-  --warning-soft: #fff4e0;
-  --success: #248a3d;
-  --success-soft: #e8f8ed;
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04);
-  --shadow-float: 0 12px 32px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.06);
-  --shadow-sheet: 0 24px 60px rgba(0, 0, 0, 0.18), 0 4px 12px rgba(0, 0, 0, 0.08);
+  --accent-hover: #0062c4;
+  --accent-soft: #e5f1ff;
+  --danger: #c8102e;
+  --danger-soft: #ffebee;
+  --warning: #9a4400;
+  --warning-soft: #fff2dc;
+  --success: #1b7a34;
+  --success-soft: #e6f7eb;
+  --expert: #a33a00;
+
+  /* Multi-layered Ambient Elevation Shadows */
+  --shadow-card:
+    0 1px 2px rgba(0, 0, 0, 0.045),
+    0 0 0 0.5px rgba(0, 0, 0, 0.03);
+  --shadow-glass:
+    0 12px 32px -4px rgba(0, 0, 0, 0.12),
+    0 2px 8px -1px rgba(0, 0, 0, 0.06),
+    inset 0 1px 0 var(--glass-specular-top),
+    inset 0 -0.5px 0 var(--glass-specular-bottom);
+  --shadow-sheet:
+    0 28px 64px -8px rgba(0, 0, 0, 0.2),
+    0 6px 18px -2px rgba(0, 0, 0, 0.08),
+    inset 0 1px 0 var(--glass-specular-top);
+  --shadow-thumb:
+    0 1px 3px rgba(0, 0, 0, 0.1),
+    0 0.5px 1px rgba(0, 0, 0, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
 }
 
 .dark {
-  --bg-surface: #161618;
-  --bg-sidebar: rgba(28, 28, 30, 0.88);
-  --bg-sidebar-solid: #1c1c1e;
-  --bg-titlebar: rgba(34, 34, 37, 0.9);
-  --bg-card: #242426;
-  --bg-card-glass: rgba(36, 36, 38, 0.86);
-  --bg-control: #2e2e32;
-  --bg-control-hover: #3a3a3f;
-  --bg-row-alt: #1e1e21;
+  /* 4-Tier Dark Surfaces (WCAG AA+ Verified) */
+  --bg-surface: #141416;
+  --bg-sidebar: #1b1b1e;
+  --bg-card: #222226;
+  --bg-card-elevated: #28282d;
+  --bg-control: #2e2e33;
+  --bg-control-hover: #3a3a41;
+  --bg-row-alt: #1d1d20;
+  --bg-row-hover: rgba(255, 255, 255, 0.045);
+
+  /* Dark Liquid Glass with Crisp Specular Rim */
+  --glass-bg: rgba(36, 36, 40, 0.78);
+  --glass-bg-strong: rgba(38, 38, 43, 0.9);
+  --glass-bg-bar: rgba(28, 28, 32, 0.82);
+  --glass-border: rgba(255, 255, 255, 0.14);
+  --glass-specular-top: rgba(255, 255, 255, 0.14);
+  --glass-specular-bottom: rgba(0, 0, 0, 0.35);
+
   --border: rgba(255, 255, 255, 0.09);
   --border-strong: rgba(255, 255, 255, 0.16);
+  --card-specular: rgba(255, 255, 255, 0.06);
+
   --text-primary: #f5f5f7;
-  --text-muted: #98989d;
+  --text-secondary: #d1d1d6;
+  --text-muted: #9a9aa0;
+
   --accent: #0a84ff;
-  --accent-hover: #2d95ff;
-  --accent-soft: #183454;
-  --danger: #ff453a;
-  --danger-soft: #3a1c1e;
-  --warning: #ff9f0a;
-  --warning-soft: #382a14;
-  --success: #30d158;
-  --success-soft: #163622;
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.25);
-  --shadow-float: 0 14px 36px rgba(0, 0, 0, 0.45);
-  --shadow-sheet: 0 28px 64px rgba(0, 0, 0, 0.6);
+  --accent-hover: #3398ff;
+  --accent-soft: #173252;
+  --danger: #ff5a52;
+  --danger-soft: #3d1c20;
+  --warning: #ffaa2b;
+  --warning-soft: #3a2a12;
+  --success: #34d363;
+  --success-soft: #153822;
+  --expert: #ff9f43;
+
+  --shadow-card:
+    0 1px 3px rgba(0, 0, 0, 0.3),
+    inset 0 1px 0 var(--card-specular);
+  --shadow-glass:
+    0 16px 40px -4px rgba(0, 0, 0, 0.52),
+    0 2px 10px rgba(0, 0, 0, 0.3),
+    inset 0 1px 0 var(--glass-specular-top),
+    inset 0 -0.5px 0 var(--glass-specular-bottom);
+  --shadow-sheet:
+    0 32px 72px -8px rgba(0, 0, 0, 0.68),
+    0 8px 20px rgba(0, 0, 0, 0.4),
+    inset 0 1px 0 var(--glass-specular-top);
+  --shadow-thumb:
+    0 1px 3px rgba(0, 0, 0, 0.38),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 
 html,
@@ -72,6 +149,7 @@ body,
     -apple-system,
     BlinkMacSystemFont,
     "SF Pro Text",
+    "Segoe UI Variable Text",
     "Segoe UI Variable",
     "Segoe UI",
     system-ui,
@@ -80,33 +158,174 @@ body,
   text-rendering: optimizeLegibility;
 }
 
+/* ============================================================================
+ * Refined Apple HIG Optical Typography Scale
+ * ========================================================================== */
+.type-large-title {
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.024em;
+}
+
+.type-title-2 {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.018em;
+}
+
+.type-headline {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.014em;
+}
+
+.type-body {
+  font-size: 13.5px;
+  font-weight: 400;
+  line-height: 1.45;
+  letter-spacing: -0.008em;
+}
+
+.type-subheadline {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+  letter-spacing: -0.006em;
+}
+
+.type-footnote {
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.35;
+}
+
+.type-caption {
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.font-mono-code {
+  font-family: "SF Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
+  font-size: 12px;
+  letter-spacing: -0.01em;
+}
+
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
 
-/* Subtle Apple Glass (auto-degrades cleanly when reducedEffects is enabled) */
+/* ============================================================================
+ * Subtle Liquid Glass & Specular Material Primitives
+ * Strictly scoped to floating chrome (TitleBar, SelectionBar, Menus, Sheets, Toasts)
+ * ========================================================================== */
 .apple-glass {
-  background-color: var(--bg-card-glass);
+  background-color: var(--glass-bg);
+  border-color: var(--glass-border);
+  box-shadow: var(--shadow-glass);
+  backdrop-filter: saturate(185%) blur(20px);
+  -webkit-backdrop-filter: saturate(185%) blur(20px);
+}
+
+.apple-glass-bar {
+  background-color: var(--glass-bg-bar);
+  box-shadow: inset 0 -0.5px 0 var(--border), inset 0 1px 0 var(--glass-specular-top);
   backdrop-filter: saturate(180%) blur(18px);
   -webkit-backdrop-filter: saturate(180%) blur(18px);
 }
 
+.apple-glass-sheet {
+  background-color: var(--glass-bg-strong);
+  border-color: var(--glass-border);
+  box-shadow: var(--shadow-sheet);
+  backdrop-filter: saturate(185%) blur(22px);
+  -webkit-backdrop-filter: saturate(185%) blur(22px);
+}
+
+.apple-card-specular {
+  background-color: var(--bg-card);
+  border-color: var(--border);
+  box-shadow: var(--shadow-card);
+}
+
 .apple-scrim {
-  background-color: rgba(0, 0, 0, 0.28);
+  background-color: rgba(0, 0, 0, 0.26);
   backdrop-filter: blur(4px);
   -webkit-backdrop-filter: blur(4px);
 }
 
-.reduced-effects .apple-glass {
-  background-color: var(--bg-card);
+/* Fallback when backdrop-filter is unsupported, Reduced Effects enabled,
+   or OS requests reduced transparency */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .apple-glass,
+  .apple-glass-bar,
+  .apple-glass-sheet {
+    background-color: var(--bg-card-elevated);
+  }
+}
+
+.reduced-effects .apple-glass,
+.reduced-effects .apple-glass-bar,
+.reduced-effects .apple-glass-sheet {
+  background-color: var(--bg-card-elevated);
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
 
 .reduced-effects .apple-scrim {
-  background-color: rgba(0, 0, 0, 0.38);
+  background-color: rgba(0, 0, 0, 0.42);
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .apple-glass,
+  .apple-glass-bar,
+  .apple-glass-sheet {
+    background-color: var(--bg-card-elevated);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .apple-scrim {
+    background-color: rgba(0, 0, 0, 0.42);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --border: rgba(0, 0, 0, 0.28);
+    --border-strong: rgba(0, 0, 0, 0.45);
+    --glass-border: rgba(0, 0, 0, 0.35);
+    --text-muted: #3a3a3c;
+  }
+  .dark {
+    --border: rgba(255, 255, 255, 0.26);
+    --border-strong: rgba(255, 255, 255, 0.45);
+    --glass-border: rgba(255, 255, 255, 0.35);
+    --text-muted: #c7c7cc;
+  }
+  .apple-glass,
+  .apple-glass-bar,
+  .apple-glass-sheet {
+    background-color: var(--bg-card-elevated);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
+/* Native macOS-like inactive window titlebar dimming */
+.window-inactive .titlebar-chrome {
+  opacity: 0.74;
+}
+
+/* Performance containment for virtualized scroll viewport */
+.scroll-viewport {
+  contain: layout style;
 }
 
 /* Thin macOS-style scrollbars */

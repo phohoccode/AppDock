@@ -84,7 +84,8 @@ export function AppIcon({
   size = 30,
 }: AppIconProps) {
   const [imgFailed, setImgFailed] = useState(false);
-  const radius = Math.min(11, Math.max(6, Math.round(size * 0.24)));
+  // Apple HIG continuous squircle proportion (~22.5% of icon dimension)
+  const radius = Math.min(12, Math.max(6, Math.round(size * 0.225)));
 
   if (cacheKey && !imgFailed) {
     return (

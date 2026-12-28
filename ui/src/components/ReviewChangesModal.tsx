@@ -1,11 +1,13 @@
-import { useEffect, useState } from 'react';
-import { Check, ChevronDown, ChevronRight, Trash2, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Check, Trash2, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { desktopApi } from '../api/tauri';
 import { actionLabel, t } from '../lib/i18n';
+import { INSTANT_TRANSITION, SPRING_SHEET, TRANSITION_FAST_FADE } from '../lib/motion';
+import { useFocusTrap } from '../lib/useFocusTrap';
 import { useAppStore } from '../store/useAppStore';
 import { AppIcon } from './AppIcon';
-import { APPLE_SPRING, AppleButton, PillBadge } from './AppleControls';
+import { AppleButton, AppleDisclosure, PillBadge } from './AppleControls';
 
 function reversibilityPill(rev: string, lang: 'en' | 'vi') {
   switch (rev) {
@@ -38,6 +40,9 @@ export function ReviewChangesModal() {
   const [adbOpen, setAdbOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
+  const sheetRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(sheetRef, Boolean(report));
+
   useEffect(() => {
     if (!report) return;
     setCaptureSnapshotFirst(true);
@@ -51,7 +56,10 @@ export function ReviewChangesModal() {
   useEffect(() => {
     if (!report) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !submitting) setDryRunReport(null);
+      if (e.key === 'Escape' && !submitting) {
+        e.preventDefault();
+        setDryRunReport(null);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -96,31 +104,33 @@ export function ReviewChangesModal() {
             initial={reduced ? false : { opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={reduced ? undefined : { opacity: 0 }}
-            transition={{ duration: reduced ? 0 : 0.16 }}
+            transition={reduced ? INSTANT_TRANSITION : TRANSITION_FAST_FADE}
             onClick={() => !submitting && setDryRunReport(null)}
             className="apple-scrim fixed inset-0"
           />
 
           <motion.div
-            initial={reduced ? false : { opacity: 0, scale: 0.96, y: 8 }}
+            ref={sheetRef}
+            tabIndex={-1}
+            initial={reduced ? false : { opacity: 0, scale: 0.96, y: 10 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={reduced ? undefined : { opacity: 0, scale: 0.96, y: 8 }}
-            transition={reduced ? { duration: 0 } : APPLE_SPRING}
-            className="relative z-10 w-full max-w-[620px] max-h-[85vh] flex flex-col rounded-[14px] bg-[var(--bg-card)] border border-[var(--border-strong)] shadow-[var(--shadow-sheet)] p-5"
+            transition={reduced ? INSTANT_TRANSITION : SPRING_SHEET}
+            className="apple-glass-sheet relative z-10 w-full max-w-[620px] max-h-[85vh] flex flex-col rounded-[var(--radius-sheet)] border p-5 focus:outline-none"
           >
             <h2
               id="review-changes-title"
-              className="text-[18px] font-semibold text-[var(--text-primary)] leading-tight"
+              className="type-title-2 text-[var(--text-primary)]"
             >
               {t(lang, 'Review Changes', 'Xem lại thay đổi')}
             </h2>
 
             {/* Calm Target Banner */}
-            <div className="mt-3 rounded-[10px] bg-[var(--bg-surface)] border border-[var(--border)] px-3.5 py-2.5">
-              <div className="text-[13.5px] font-semibold text-[var(--text-primary)]">
+            <div className="mt-3 rounded-[var(--radius-panel)] bg-[var(--bg-surface)] border border-[var(--border)] px-3.5 py-2.5">
+              <div className="type-subheadline font-semibold text-[var(--text-primary)]">
                 {report.deviceModel} · {t(lang, 'Profile', 'Hồ sơ')} {report.userId}
               </div>
-              <p className="text-[12.5px] text-[var(--text-muted)] mt-0.5">
+              <p className="type-footnote text-[var(--text-muted)] mt-0.5">
                 {t(
                   lang,
                   'Nothing has changed on your phone yet. Review the list below before applying.',
@@ -131,7 +141,7 @@ export function ReviewChangesModal() {
 
             {/* Scrollable Steps / Blocked / Warnings */}
             <div className="mt-3 flex-1 min-h-0 overflow-y-auto pr-1 flex flex-col gap-2">
-              <div className="text-[13.5px] font-semibold text-[var(--text-primary)]">
+              <div className="type-subheadline font-semibold text-[var(--text-primary)]">
                 {t(lang, 'Changes to Apply', 'Thay đổi sẽ thực hiện')} ({report.executableSteps.length})
               </div>
 
@@ -141,7 +151,7 @@ export function ReviewChangesModal() {
                 return (
                   <div
                     key={step.packageId}
-                    className="rounded-[9px] bg-[var(--bg-surface)] border border-[var(--border)] px-3 py-2"
+                    className="rounded-[var(--radius-inner)] bg-[var(--bg-surface)] border border-[var(--border)] px-3 py-2"
                   >
                     <div className="flex flex-wrap items-center gap-2">
                       <AppIcon
@@ -156,7 +166,7 @@ export function ReviewChangesModal() {
                       <PillBadge label={actionLabel(step.effectiveAction, lang)} tone="accent" />
                       <PillBadge label={rev.label} tone={rev.tone} />
                     </div>
-                    <div className="text-[11.5px] text-[var(--text-muted)] mt-0.5">
+                    <div className="font-mono-code text-[11px] text-[var(--text-muted)] mt-0.5">
                       {step.packageId}
                     </div>
                   </div>
@@ -165,10 +175,10 @@ export function ReviewChangesModal() {
 
               {report.blockedItems.length > 0 && (
                 <div className="mt-2">
-                  <div className="text-[13.5px] font-semibold text-[var(--danger)]">
+                  <div className="type-subheadline font-semibold text-[var(--danger)]">
                     {t(lang, 'Protected (Skipped)', 'Được bảo vệ (Bỏ qua)')} ({report.blockedItems.length})
                   </div>
-                  <ul className="mt-1 flex flex-col gap-1 text-[12.5px] text-[var(--danger)]">
+                  <ul className="mt-1 flex flex-col gap-1 type-footnote text-[var(--danger)]">
                     {report.blockedItems.map((b) => (
                       <li key={b.packageId}>
                         • {b.friendlyName} — {b.explanation}
@@ -180,10 +190,10 @@ export function ReviewChangesModal() {
 
               {report.warnings.length > 0 && (
                 <div className="mt-2">
-                  <div className="text-[13.5px] font-semibold text-[var(--warning)]">
+                  <div className="type-subheadline font-semibold text-[var(--warning)]">
                     {t(lang, 'Safety Notices', 'Lưu ý an toàn')} ({report.warnings.length})
                   </div>
-                  <ul className="mt-1 flex flex-col gap-1 text-[12.5px] text-[var(--warning)]">
+                  <ul className="mt-1 flex flex-col gap-1 type-footnote text-[var(--warning)]">
                     {report.warnings.map((w, i) => (
                       <li key={i}>• {lang === 'vi' ? w.vi : w.en}</li>
                     ))}
@@ -192,25 +202,20 @@ export function ReviewChangesModal() {
               )}
 
               {report.executableSteps.length > 0 && (
-                <div className="mt-1">
-                  <button
-                    type="button"
-                    onClick={() => setAdbOpen((v) => !v)}
-                    className="inline-flex items-center gap-1 text-[12.5px] font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
-                  >
-                    {adbOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-                    <span>{t(lang, 'Technical ADB Commands', 'Lệnh ADB kỹ thuật')}</span>
-                  </button>
-                  {adbOpen && (
-                    <div className="mt-1.5 rounded-[8px] bg-[var(--bg-surface)] border border-[var(--border)] p-2.5 font-mono text-[11.5px] text-[var(--text-muted)] break-all flex flex-col gap-1">
-                      {report.executableSteps.flatMap((s) =>
-                        s.adbCommands.map((cmd, idx) => (
-                          <div key={`${s.packageId}-${idx}`}>adb shell {cmd}</div>
-                        )),
-                      )}
-                    </div>
-                  )}
-                </div>
+                <AppleDisclosure
+                  className="mt-1"
+                  title={t(lang, 'Technical ADB Commands', 'Lệnh ADB kỹ thuật')}
+                  open={adbOpen}
+                  onToggle={() => setAdbOpen((v) => !v)}
+                >
+                  <div className="rounded-[var(--radius-inner)] bg-[var(--bg-surface)] border border-[var(--border)] p-2.5 font-mono-code text-[11.5px] text-[var(--text-muted)] break-all flex flex-col gap-1">
+                    {report.executableSteps.flatMap((s) =>
+                      s.adbCommands.map((cmd, idx) => (
+                        <div key={`${s.packageId}-${idx}`}>adb shell {cmd}</div>
+                      )),
+                    )}
+                  </div>
+                </AppleDisclosure>
               )}
             </div>
 

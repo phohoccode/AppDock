@@ -1,12 +1,25 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { ArrowDown, ArrowUp, Lock } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  Ban,
+  Copy,
+  Download,
+  Info,
+  Lock,
+  Play,
+  RotateCcw,
+  Square,
+  Trash2,
+} from 'lucide-react';
 import { desktopApi } from '../api/tauri';
 import { shortOriginLabel, stateLabel, t, tierLabel } from '../lib/i18n';
 import { useAppStore } from '../store/useAppStore';
-import type { ClassificationTier, PackageRowDto, SortColumn } from '../types/ipc';
+import type { ActionItemInput, ClassificationTier, PackageRowDto, SortColumn } from '../types/ipc';
 import { AppIcon } from './AppIcon';
 import { PillBadge } from './AppleControls';
+import { ContextMenu, type ContextMenuItem } from './ContextMenu';
 
 function tierTone(tier: ClassificationTier) {
   switch (tier) {
@@ -25,24 +38,43 @@ function tierTone(tier: ClassificationTier) {
   }
 }
 
-export function PackageTable({ rows }: { rows: PackageRowDto[] }) {
+export function PackageTable({
+  rows,
+  onRequestDryRun,
+}: {
+  rows: PackageRowDto[];
+  onRequestDryRun: (items: ActionItemInput[]) => void;
+}) {
   const lang = useAppStore((s) => s.lang);
   const sortCol = useAppStore((s) => s.sortCol);
   const sortAsc = useAppStore((s) => s.sortAsc);
   const toggleSort = useAppStore((s) => s.toggleSort);
   const selectedPackages = useAppStore((s) => s.selectedPackages);
   const toggleSelectPackage = useAppStore((s) => s.toggleSelectPackage);
+  const clearSelection = useAppStore((s) => s.clearSelection);
   const focusedPackage = useAppStore((s) => s.focusedPackage);
   const setFocusedPackage = useAppStore((s) => s.setFocusedPackage);
   const iconStates = useAppStore((s) => s.iconStates);
   const activeViewGen = useAppStore((s) => s.activeViewGen);
+  const batchRunning = useAppStore((s) => s.batchProgress.running);
+  const loadingPackages = useAppStore((s) => s.loadingPackages);
+  const dryRunLoading = useAppStore((s) => s.dryRunLoading);
+  const pushToast = useAppStore((s) => s.pushToast);
 
   const parentRef = useRef<HTMLDivElement>(null);
   const requestedSetRef = useRef<Set<string>>(new Set());
 
-  // Reset requested icon set whenever device/user view generation changes
+  const [ctxMenu, setCtxMenu] = useState<{
+    x: number;
+    y: number;
+    packageId: string;
+    viewGen: number;
+  } | null>(null);
+
+  // Reset icon queue & close context menu whenever device/user view generation changes
   useEffect(() => {
     requestedSetRef.current.clear();
+    setCtxMenu(null);
   }, [activeViewGen]);
 
   const virtualizer = useVirtualizer({
@@ -77,14 +109,181 @@ export function PackageTable({ rows }: { rows: PackageRowDto[] }) {
 
   const headerBtn = useMemo(
     () =>
-      'inline-flex items-center gap-1 text-[12.5px] font-semibold leading-none cursor-pointer transition-colors hover:text-[var(--text-primary)]',
+      'inline-flex items-center gap-1 type-footnote font-semibold leading-none cursor-pointer transition-colors hover:text-[var(--text-primary)]',
     [],
   );
 
+  const handleTableKeyDown = useCallback(
+    (e: KeyboardEvent<HTMLDivElement>) => {
+      if (rows.length === 0) return;
+      const curIdx = rows.findIndex((r) => r.packageId === focusedPackage);
+
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        const nextIdx = curIdx < 0 ? 0 : Math.min(rows.length - 1, curIdx + 1);
+        const nextRow = rows[nextIdx];
+        if (nextRow) {
+          setFocusedPackage(nextRow.packageId);
+          virtualizer.scrollToIndex(nextIdx, { align: 'auto' });
+        }
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        const nextIdx = curIdx <= 0 ? 0 : curIdx - 1;
+        const nextRow = rows[nextIdx];
+        if (nextRow) {
+          setFocusedPackage(nextRow.packageId);
+          virtualizer.scrollToIndex(nextIdx, { align: 'auto' });
+        }
+      } else if (e.key === ' ' && curIdx >= 0) {
+        const cur = rows[curIdx];
+        if (cur && !cur.safetyLocked) {
+          e.preventDefault();
+          toggleSelectPackage(cur.packageId);
+        }
+      } else if (e.key === 'Escape' && Object.keys(selectedPackages).length > 0) {
+        e.preventDefault();
+        clearSelection();
+      }
+    },
+    [rows, focusedPackage, setFocusedPackage, virtualizer, toggleSelectPackage, selectedPackages, clearSelection],
+  );
+
+  // Resolve active context menu target against live rows + activeViewGen (never act on stale package!)
+  const ctxRow =
+    ctxMenu && ctxMenu.viewGen === activeViewGen
+      ? rows.find((r) => r.packageId === ctxMenu.packageId) ?? null
+      : null;
+
+  const busy = batchRunning || loadingPackages || dryRunLoading;
+
+  const ctxItems: ContextMenuItem[] = useMemo(() => {
+    if (!ctxRow) return [];
+    const lockedOrBusy = ctxRow.safetyLocked || busy;
+    const lockTitle = ctxRow.safetyLocked
+      ? (ctxRow.lockReason ?? t(lang, 'Locked by Safety Engine', 'Bị khóa bởi lớp bảo vệ lõi'))
+      : undefined;
+    const list: ContextMenuItem[] = [
+      {
+        id: 'inspect',
+        label: t(lang, 'Show Details', 'Xem chi tiết'),
+        icon: <Info size={14} className="text-[var(--text-muted)]" />,
+        onSelect: () => setFocusedPackage(ctxRow.packageId, true),
+      },
+      {
+        id: 'copy-id',
+        label: t(lang, 'Copy Package ID', 'Sao chép mã gói'),
+        icon: <Copy size={14} className="text-[var(--text-muted)]" />,
+        onSelect: () => {
+          void navigator.clipboard?.writeText(ctxRow.packageId);
+          pushToast({
+            level: 'info',
+            en: `Copied ${ctxRow.packageId}`,
+            vi: `Đã sao chép ${ctxRow.packageId}`,
+          });
+        },
+      },
+    ];
+
+    if (ctxRow.state === 'enabled') {
+      list.push({
+        id: 'disable',
+        label: t(lang, 'Disable App...', 'Tắt ứng dụng...'),
+        icon: <Ban size={14} className="text-[var(--text-muted)]" />,
+        disabled: lockedOrBusy,
+        title: lockTitle,
+        dividerBefore: true,
+        onSelect: () => onRequestDryRun([{ packageId: ctxRow.packageId, action: 'disable' }]),
+      });
+      list.push({
+        id: 'remove',
+        label: t(lang, 'Remove App...', 'Gỡ bỏ ứng dụng...'),
+        icon: <Trash2 size={14} />,
+        danger: true,
+        disabled: lockedOrBusy,
+        title: lockTitle,
+        onSelect: () => onRequestDryRun([{ packageId: ctxRow.packageId, action: 'remove' }]),
+      });
+    } else if (ctxRow.state === 'disabled') {
+      list.push({
+        id: 'enable',
+        label: t(lang, 'Enable App...', 'Bật lại ứng dụng...'),
+        icon: <Play size={14} className="text-[var(--text-muted)]" />,
+        disabled: busy,
+        dividerBefore: true,
+        onSelect: () => onRequestDryRun([{ packageId: ctxRow.packageId, action: 'enable' }]),
+      });
+      list.push({
+        id: 'remove',
+        label: t(lang, 'Remove App...', 'Gỡ bỏ ứng dụng...'),
+        icon: <Trash2 size={14} />,
+        danger: true,
+        disabled: lockedOrBusy,
+        title: lockTitle,
+        onSelect: () => onRequestDryRun([{ packageId: ctxRow.packageId, action: 'remove' }]),
+      });
+    } else if (ctxRow.origin !== 'user') {
+      list.push({
+        id: 'restore',
+        label: t(lang, 'Restore System App...', 'Khôi phục ứng dụng hệ thống...'),
+        icon: <RotateCcw size={14} className="text-[var(--text-muted)]" />,
+        disabled: busy,
+        dividerBefore: true,
+        onSelect: () => onRequestDryRun([{ packageId: ctxRow.packageId, action: 'restore' }]),
+      });
+    }
+
+    if (ctxRow.state !== 'uninstalledForUser') {
+      if (ctxRow.state === 'enabled') {
+        list.push({
+          id: 'open',
+          label: t(lang, 'Open App', 'Mở ứng dụng'),
+          icon: <Play size={14} className="text-[var(--text-muted)]" />,
+          disabled: busy,
+          dividerBefore: true,
+          onSelect: () => void desktopApi.launchPackage(ctxRow.packageId),
+        });
+        list.push({
+          id: 'force-stop',
+          label: t(lang, 'Force Stop', 'Buộc dừng'),
+          icon: <Square size={13} className="text-[var(--text-muted)]" />,
+          disabled: busy,
+          onSelect: () => void desktopApi.forceStopPackage(ctxRow.packageId),
+        });
+      }
+      list.push({
+        id: 'export-apk',
+        label: t(lang, 'Export APK...', 'Xuất tệp APK...'),
+        icon: <Download size={14} className="text-[var(--text-muted)]" />,
+        disabled: busy,
+        dividerBefore: ctxRow.state !== 'enabled',
+        onSelect: () => {
+          void desktopApi
+            .pickFolder()
+            .then((dir) => {
+              if (dir) {
+                return desktopApi.exportPackageApk({
+                  packageId: ctxRow.packageId,
+                  destDir: dir,
+                  splitFolder: false,
+                });
+              }
+              return undefined;
+            })
+            .catch((e) => pushToast({ level: 'error', en: String(e), vi: String(e) }));
+        },
+      });
+    }
+
+    return list;
+  }, [ctxRow, busy, lang, setFocusedPackage, onRequestDryRun, pushToast]);
+
   return (
-    <div className="flex-1 min-h-0 flex flex-col rounded-[12px] bg-[var(--bg-card)] border border-[var(--border)] shadow-[var(--shadow-card)] overflow-hidden">
+    <div
+      onKeyDown={handleTableKeyDown}
+      className="apple-card-specular flex-1 min-h-0 flex flex-col rounded-[var(--radius-card)] border overflow-hidden"
+    >
       {/* Sticky Header */}
-      <div className="h-[36px] shrink-0 grid grid-cols-[40px_minmax(140px,1fr)_82px_108px] items-center px-1 border-b border-[var(--border)] bg-[var(--bg-card)]">
+      <div className="h-[36px] shrink-0 grid grid-cols-[40px_minmax(140px,1fr)_82px_108px] items-center px-1 border-b border-[var(--border)] bg-[var(--bg-card)] select-none">
         <div />
         <div className="px-2">
           <button
@@ -118,10 +317,16 @@ export function PackageTable({ rows }: { rows: PackageRowDto[] }) {
         </div>
       </div>
 
-      {/* Virtualized Rows (Zero animation on rows for maximum 60/120fps scroll performance) */}
-      <div ref={parentRef} className="flex-1 min-h-0 overflow-y-auto contain-strict">
+      {/* Virtualized Scroll Body — zero row animations, zero row blur */}
+      <div
+        ref={parentRef}
+        role="grid"
+        aria-label={t(lang, 'Installed applications', 'Danh sách ứng dụng')}
+        tabIndex={0}
+        className="scroll-viewport flex-1 min-h-0 overflow-y-auto focus:outline-none"
+      >
         {rows.length === 0 ? (
-          <div className="h-full flex items-center justify-center text-[13.5px] text-[var(--text-muted)] p-6">
+          <div className="h-full flex items-center justify-center p-8 type-body text-[var(--text-muted)]">
             {t(lang, 'No matching apps found.', 'Không tìm thấy ứng dụng phù hợp.')}
           </div>
         ) : (
@@ -143,10 +348,21 @@ export function PackageTable({ rows }: { rows: PackageRowDto[] }) {
                 <div
                   key={row.packageId}
                   role="row"
-                  tabIndex={0}
+                  aria-selected={isFocused}
+                  tabIndex={isFocused ? 0 : -1}
                   onClick={() => setFocusedPackage(row.packageId, true)}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    setFocusedPackage(row.packageId);
+                    setCtxMenu({
+                      x: e.clientX,
+                      y: e.clientY,
+                      packageId: row.packageId,
+                      viewGen: activeViewGen,
+                    });
+                  }}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
+                    if (e.key === 'Enter') {
                       e.preventDefault();
                       setFocusedPackage(row.packageId, true);
                     }
@@ -159,12 +375,12 @@ export function PackageTable({ rows }: { rows: PackageRowDto[] }) {
                     height: vRow.size,
                     transform: `translateY(${vRow.start}px)`,
                   }}
-                  className={`grid grid-cols-[40px_minmax(140px,1fr)_82px_108px] items-center px-1 cursor-pointer transition-colors ${
+                  className={`grid grid-cols-[40px_minmax(140px,1fr)_82px_108px] items-center px-1 cursor-pointer transition-colors duration-100 ${
                     isFocused
                       ? 'bg-[var(--accent-soft)]'
                       : striped
-                        ? 'bg-[var(--bg-row-alt)] hover:bg-[var(--bg-control)]/55'
-                        : 'bg-[var(--bg-card)] hover:bg-[var(--bg-control)]/55'
+                        ? 'bg-[var(--bg-row-alt)] hover:bg-[var(--bg-row-hover)]'
+                        : 'bg-[var(--bg-card)] hover:bg-[var(--bg-row-hover)]'
                   }`}
                 >
                   {/* Selection Checkbox or Red Safety Lock */}
@@ -178,23 +394,23 @@ export function PackageTable({ rows }: { rows: PackageRowDto[] }) {
                           row.lockReason ??
                           t(lang, 'Protected system component', 'Thành phần hệ thống được bảo vệ')
                         }
-                        className="w-6 h-6 rounded-[6px] bg-[var(--danger-soft)] text-[var(--danger)] inline-flex items-center justify-center"
+                        className="w-6 h-6 rounded-[var(--radius-badge)] bg-[var(--danger-soft)] text-[var(--danger)] inline-flex items-center justify-center"
                       >
                         <Lock size={13} strokeWidth={2} />
                       </span>
                     ) : (
                       <input
                         type="checkbox"
-                        aria-label={`Select ${row.friendlyName}`}
+                        aria-label={`${t(lang, 'Select', 'Chọn')} ${row.friendlyName}`}
                         checked={isSelected}
                         onChange={() => toggleSelectPackage(row.packageId)}
-                        className="w-4 h-4 rounded accent-[var(--accent)] cursor-pointer"
+                        className="w-[15px] h-[15px] rounded accent-[var(--accent)] cursor-pointer"
                       />
                     )}
                   </div>
 
                   {/* App Icon + Friendly Name + Package ID */}
-                  <div className="flex items-center gap-2.5 px-2 min-w-0">
+                  <div className="px-2 flex items-center gap-2.5 min-w-0">
                     <AppIcon
                       packageId={row.packageId}
                       friendlyName={row.friendlyName}
@@ -202,28 +418,32 @@ export function PackageTable({ rows }: { rows: PackageRowDto[] }) {
                       cacheKey={iconInfo?.status === 'ready' ? iconInfo.cacheKey : undefined}
                       size={30}
                     />
-                    <div className="min-w-0 flex-1">
-                      <div
-                        className={`text-[13.5px] font-semibold truncate leading-tight ${
+                    <div className="min-w-0 flex flex-col justify-center">
+                      <span
+                        className={`text-[13.5px] font-semibold leading-tight truncate ${
                           isFocused ? 'text-[var(--accent)]' : 'text-[var(--text-primary)]'
                         }`}
                       >
                         {row.friendlyName}
-                      </div>
-                      <div className="text-[11.5px] text-[var(--text-muted)] truncate leading-tight mt-0.5">
-                        {row.packageId} · {shortOriginLabel(row.origin, lang)}
-                      </div>
+                      </span>
+                      <span className="text-[11.5px] text-[var(--text-muted)] leading-tight truncate mt-0.5">
+                        <span className="font-mono-code text-[11px]">{row.packageId}</span> ·{' '}
+                        {shortOriginLabel(row.origin, lang)}
+                      </span>
                     </div>
                   </div>
 
-                  {/* State Badge */}
-                  <div className="px-2">
+                  {/* Status Badge */}
+                  <div className="px-2 flex items-center">
                     <PillBadge label={stateLabel(row.state, lang)} tone={stateTone} />
                   </div>
 
                   {/* Safety Tier Badge */}
-                  <div className="px-2">
-                    <PillBadge label={tierLabel(row.tier, lang)} tone={tierTone(row.tier)} />
+                  <div className="px-2 flex items-center">
+                    <PillBadge
+                      label={tierLabel(row.tier, lang)}
+                      tone={row.safetyLocked ? 'danger' : tierTone(row.tier)}
+                    />
                   </div>
                 </div>
               );
@@ -231,6 +451,20 @@ export function PackageTable({ rows }: { rows: PackageRowDto[] }) {
           </div>
         )}
       </div>
+
+      {/* Liquid Glass Right-Click Context Menu */}
+      <ContextMenu
+        open={Boolean(ctxRow)}
+        x={ctxMenu?.x ?? 0}
+        y={ctxMenu?.y ?? 0}
+        ariaLabel={
+          ctxRow
+            ? `${t(lang, 'Actions for', 'Thao tác cho')} ${ctxRow.friendlyName}`
+            : t(lang, 'App actions', 'Thao tác ứng dụng')
+        }
+        items={ctxItems}
+        onClose={() => setCtxMenu(null)}
+      />
     </div>
   );
 }

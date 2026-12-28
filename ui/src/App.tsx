@@ -1,7 +1,9 @@
 import { useCallback, useEffect } from 'react';
 import { Loader2, RefreshCw } from 'lucide-react';
+import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { desktopApi, isTauriRuntime } from './api/tauri';
 import { t } from './lib/i18n';
+import { INSTANT_TRANSITION, SPRING_GENTLE, SPRING_SNAPPY } from './lib/motion';
 import { useAppStore } from './store/useAppStore';
 import type {
   ActionItemInput,
@@ -33,10 +35,22 @@ import { ProfilesPage } from './pages/ProfilesPage';
 import { RecoveryPage } from './pages/RecoveryPage';
 import { SettingsPage } from './pages/SettingsPage';
 
+function isEditableElement(el: EventTarget | null): boolean {
+  if (!(el instanceof HTMLElement)) return false;
+  const tag = el.tagName;
+  return (
+    tag === 'INPUT' ||
+    tag === 'TEXTAREA' ||
+    tag === 'SELECT' ||
+    el.isContentEditable
+  );
+}
+
 export function App() {
   const lang = useAppStore((s) => s.lang);
   const theme = useAppStore((s) => s.theme);
   const reducedEffects = useAppStore((s) => s.reducedEffects);
+  const windowFocused = useAppStore((s) => s.windowFocused);
   const activeTab = useAppStore((s) => s.activeTab);
   const safetyMode = useAppStore((s) => s.safetyMode);
   const downgradeInSafe = useAppStore((s) => s.downgradeSystemUninstallInSafe);
@@ -46,12 +60,127 @@ export function App() {
   const batchRunning = useAppStore((s) => s.batchProgress.running);
   const apkInstallRunning = useAppStore((s) => s.apkInstall.running);
 
-  // Sync Light/Dark and reduced-effects classes on documentElement
+  // Resolve System / Light / Dark theme + reduced-effects + inactive window state
   useEffect(() => {
     const root = document.documentElement;
-    root.classList.toggle('dark', theme === 'dark');
-    root.classList.toggle('reduced-effects', reducedEffects);
-  }, [theme, reducedEffects]);
+    const mq =
+      typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-color-scheme: dark)')
+        : null;
+
+    const applyTheme = () => {
+      const isDark = theme === 'dark' || (theme === 'system' && Boolean(mq?.matches));
+      root.classList.toggle('dark', isDark);
+      root.classList.toggle('reduced-effects', reducedEffects);
+      root.classList.toggle('window-inactive', !windowFocused);
+    };
+
+    applyTheme();
+    if (theme === 'system' && mq) {
+      const onChange = () => applyTheme();
+      mq.addEventListener('change', onChange);
+      return () => mq.removeEventListener('change', onChange);
+    }
+    return undefined;
+  }, [theme, reducedEffects, windowFocused]);
+
+  // Native window focus & maximize state tracking (cleaned up on unmount)
+  useEffect(() => {
+    let cancelled = false;
+    const unlisteners: Array<() => void> = [];
+
+    const setupWindowListeners = async () => {
+      try {
+        const initialMax = await desktopApi.window.isMaximized();
+        if (!cancelled) useAppStore.getState().setWindowMaximized(initialMax);
+
+        const uFocus = await desktopApi.window.onFocusChanged((focused) => {
+          useAppStore.getState().setWindowFocused(focused);
+        });
+        if (cancelled) uFocus();
+        else unlisteners.push(uFocus);
+
+        const uResize = await desktopApi.window.onResized(() => {
+          void desktopApi.window.isMaximized().then((m) => {
+            if (!cancelled) useAppStore.getState().setWindowMaximized(m);
+          });
+        });
+        if (cancelled) uResize();
+        else unlisteners.push(uResize);
+      } catch {
+        // Ignore gracefully in non-Tauri test environments
+      }
+    };
+
+    void setupWindowListeners();
+    return () => {
+      cancelled = true;
+      for (const u of unlisteners) u();
+    };
+  }, []);
+
+  // Global desktop keyboard shortcuts (respects modals, inputs, and busy state)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const state = useAppStore.getState();
+      const modalOpen =
+        Boolean(state.dryRunReport) ||
+        state.batchProgress.running ||
+        state.apkInstall.running;
+      if (modalOpen) return;
+
+      const mod = e.ctrlKey || e.metaKey;
+      if (!mod || e.altKey) return;
+
+      const key = e.key.toLowerCase();
+
+      // Ctrl+K / Ctrl+F always focus search (even if inside search input)
+      if (key === 'k' || key === 'f') {
+        e.preventDefault();
+        if (state.activeTab !== 'apps') {
+          state.setActiveTab('apps');
+          window.setTimeout(() => window.dispatchEvent(new CustomEvent('appdock:focus-search')), 30);
+        } else {
+          window.dispatchEvent(new CustomEvent('appdock:focus-search'));
+        }
+        return;
+      }
+
+      // Skip all other shortcuts when typing inside inputs/textareas/contenteditable
+      if (isEditableElement(e.target)) return;
+
+      if (key === '1') {
+        e.preventDefault();
+        state.setActiveTab('apps');
+      } else if (key === '2') {
+        e.preventDefault();
+        state.setActiveTab('recovery');
+        void desktopApi.refreshHistory();
+      } else if (key === '3') {
+        e.preventDefault();
+        state.setActiveTab('profiles');
+      } else if (key === '4') {
+        e.preventDefault();
+        state.setActiveTab('settings');
+      } else if (key === 'i') {
+        e.preventDefault();
+        if (state.activeTab === 'apps') {
+          state.setInspectorOpen(!state.inspectorOpen);
+        }
+      } else if (key === 'r') {
+        e.preventDefault();
+        if (!state.loadingPackages && !state.batchProgress.running) {
+          if (state.activeDevice) state.setLoadingPackages(true);
+          void desktopApi.refreshDevices().catch(() => {
+            useAppStore.getState().setLoadingPackages(false);
+          });
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   // Subscribe once to all Rust Core push events
   useEffect(() => {
@@ -110,6 +239,7 @@ export function App() {
   const handleRequestDryRun = useCallback(
     async (items: ActionItemInput[]) => {
       const store = useAppStore.getState();
+      if (store.dryRunLoading || store.batchProgress.running) return;
       store.setDryRunLoading(true);
       try {
         const report = await desktopApi.buildDryRun({
@@ -145,50 +275,72 @@ export function App() {
               : '';
 
   return (
-    <div className="h-screen w-screen flex flex-col overflow-hidden bg-[var(--bg-surface)] text-[var(--text-primary)]">
-      <TitleBar />
+    <MotionConfig reducedMotion={reducedEffects ? 'always' : 'user'}>
+      <div className="h-screen w-screen flex flex-col overflow-hidden bg-[var(--bg-surface)] text-[var(--text-primary)]">
+        <TitleBar />
 
-      <div className="flex-1 min-h-0 flex overflow-hidden">
-        <Sidebar />
+        <div className="flex-1 min-h-0 flex overflow-hidden">
+          <Sidebar />
 
-        <main className="flex-1 min-w-0 h-full flex flex-col overflow-hidden">
-          {unresolvedCount > 0 && (
-            <div className="mx-5 mt-3 px-3.5 py-2 rounded-[10px] bg-[var(--warning-soft)] border border-[color-mix(in_srgb,var(--warning)_45%,transparent)] flex flex-wrap items-center justify-between gap-2 shrink-0">
-              <span className="text-[13px] font-semibold text-[var(--warning)]">
-                {t(
-                  lang,
-                  'Some previous changes were interrupted.',
-                  'Một số thao tác trước đó bị gián đoạn.',
-                )}{' '}
-                ({unresolvedCount})
-              </span>
-              <AppleButton
-                variant="secondary"
-                icon={<RefreshCw size={13} className="text-[var(--text-muted)]" />}
-                onClick={() => void desktopApi.reconcileJournal()}
-              >
-                {t(lang, 'Check Device', 'Kiểm tra máy')}
-              </AppleButton>
-            </div>
-          )}
+          <main className="relative flex-1 min-w-0 h-full flex flex-col overflow-hidden">
+            {unresolvedCount > 0 && (
+              <div className="mx-5 mt-3 px-3.5 py-2 rounded-[var(--radius-panel)] bg-[var(--warning-soft)] border border-[color-mix(in_srgb,var(--warning)_40%,transparent)] flex flex-wrap items-center justify-between gap-2 shrink-0">
+                <span className="type-subheadline font-semibold text-[var(--warning)]">
+                  {t(
+                    lang,
+                    'Some previous changes were interrupted.',
+                    'Một số thao tác trước đó bị gián đoạn.',
+                  )}{' '}
+                  ({unresolvedCount})
+                </span>
+                <AppleButton
+                  variant="secondary"
+                  size="compact"
+                  icon={<RefreshCw size={13} className="text-[var(--text-muted)]" />}
+                  onClick={() => void desktopApi.reconcileJournal()}
+                >
+                  {t(lang, 'Check Device', 'Kiểm tra máy')}
+                </AppleButton>
+              </div>
+            )}
 
-          {activeTab === 'apps' && <AppsPage onRequestDryRun={handleRequestDryRun} />}
-          {activeTab === 'recovery' && <RecoveryPage onRequestDryRun={handleRequestDryRun} />}
-          {activeTab === 'profiles' && <ProfilesPage onRequestDryRun={handleRequestDryRun} />}
-          {activeTab === 'settings' && <SettingsPage />}
+            {/* Subtle GPU-only space transition */}
+            <motion.div
+              key={activeTab}
+              initial={reducedEffects ? false : { opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={reducedEffects ? INSTANT_TRANSITION : SPRING_GENTLE}
+              className="flex-1 min-h-0 flex overflow-hidden"
+            >
+              {activeTab === 'apps' && <AppsPage onRequestDryRun={handleRequestDryRun} />}
+              {activeTab === 'recovery' && <RecoveryPage onRequestDryRun={handleRequestDryRun} />}
+              {activeTab === 'profiles' && <ProfilesPage onRequestDryRun={handleRequestDryRun} />}
+              {activeTab === 'settings' && <SettingsPage />}
+            </motion.div>
 
-          {showLightweightStrip && (
-            <div className="h-[38px] shrink-0 px-4 bg-[var(--bg-card)] border-t border-[var(--border)] flex items-center gap-2.5 text-[13px] font-semibold text-[var(--accent)]">
-              <Loader2 size={15} className="animate-spin" />
-              <span>{taskLabel}</span>
-            </div>
-          )}
-        </main>
+            {/* Floating Liquid Glass Activity Pill */}
+            <AnimatePresence>
+              {showLightweightStrip && (
+                <motion.div
+                  key="task-pill"
+                  initial={reducedEffects ? false : { opacity: 0, y: 10, scale: 0.96 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={reducedEffects ? undefined : { opacity: 0, y: 8, scale: 0.96 }}
+                  transition={reducedEffects ? INSTANT_TRANSITION : SPRING_SNAPPY}
+                  className="apple-glass fixed bottom-4 left-1/2 -translate-x-1/2 z-30 h-[36px] px-4 rounded-full border flex items-center gap-2.5 type-subheadline font-semibold text-[var(--accent)]"
+                >
+                  <Loader2 size={14} className="animate-spin" />
+                  <span>{taskLabel}</span>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </main>
+        </div>
+
+        <ReviewChangesModal />
+        <ProgressModal />
+        <ToastStack />
       </div>
-
-      <ReviewChangesModal />
-      <ProgressModal />
-      <ToastStack />
-    </div>
+    </MotionConfig>
   );
 }

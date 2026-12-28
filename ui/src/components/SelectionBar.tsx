@@ -1,9 +1,10 @@
 import { Ban, Play, RotateCcw, Trash2, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { t } from '../lib/i18n';
+import { INSTANT_TRANSITION, SPRING_SHEET } from '../lib/motion';
 import { useAppStore } from '../store/useAppStore';
 import type { ActionItemInput } from '../types/ipc';
-import { APPLE_SPRING, AppleButton } from './AppleControls';
+import { AppleButton } from './AppleControls';
 
 export function SelectionBar({
   onRequestDryRun,
@@ -44,14 +45,14 @@ export function SelectionBar({
           key="selection-bar"
           role="region"
           aria-label={t(lang, 'Selected apps actions', 'Thao tác cho ứng dụng đã chọn')}
-          initial={reduced ? false : { opacity: 0, y: 16, scale: 0.98 }}
+          initial={reduced ? false : { opacity: 0, y: 14, scale: 0.985 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={reduced ? undefined : { opacity: 0, y: 14, scale: 0.98 }}
-          transition={reduced ? { duration: 0 } : APPLE_SPRING}
-          className="apple-glass shrink-0 mt-2.5 px-3.5 py-2.5 rounded-[12px] border border-[color-mix(in_srgb,var(--accent)_45%,transparent)] shadow-[var(--shadow-float)] flex flex-wrap items-center justify-between gap-2.5"
+          exit={reduced ? undefined : { opacity: 0, y: 12, scale: 0.985 }}
+          transition={reduced ? INSTANT_TRANSITION : SPRING_SHEET}
+          className="apple-glass shrink-0 mt-2.5 p-2 rounded-[var(--radius-bar)] border border-[color-mix(in_srgb,var(--accent)_40%,transparent)] flex flex-wrap items-center justify-between gap-2"
         >
-          <div className="flex items-center gap-2.5">
-            <span className="text-[14px] font-semibold text-[var(--accent)] tabular-nums">
+          <div className="flex items-center gap-2 pl-1.5">
+            <span className="text-[13.5px] font-semibold text-[var(--accent)] tabular-nums">
               {count} {t(lang, 'selected', 'đã chọn')}
             </span>
             <AppleButton

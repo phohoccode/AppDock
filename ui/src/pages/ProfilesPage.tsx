@@ -63,10 +63,10 @@ export function ProfilesPage({
   return (
     <div className="flex-1 min-w-0 h-full overflow-y-auto px-5 py-5">
       <div className="max-w-[840px] mx-auto flex flex-col gap-3.5 pb-6">
-        <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-[var(--text-primary)]">
+        <h1 className="type-large-title text-[var(--text-primary)]">
           {t(lang, 'Profiles', 'Cấu hình')}
         </h1>
-        <p className="text-[13.5px] text-[var(--text-muted)] -mt-2">
+        <p className="type-body text-[var(--text-muted)] -mt-2">
           {t(
             lang,
             'Save your disabled apps as a reusable profile. Every profile is checked for safety before applying to another phone.',
@@ -75,7 +75,7 @@ export function ProfilesPage({
         </p>
 
         {!hasDev && (
-          <div className="rounded-[10px] bg-[var(--bg-card)] border border-[var(--border)] px-3.5 py-2.5 text-[13.5px] text-[var(--text-muted)]">
+          <div className="rounded-[var(--radius-panel)] apple-card-specular border px-3.5 py-2.5 type-body text-[var(--text-muted)]">
             {t(
               lang,
               'Connect an Android phone to save or apply cleanup profiles.',
@@ -86,7 +86,7 @@ export function ProfilesPage({
 
         {/* Save Profile Card */}
         <AppleCard>
-          <h2 className="text-[15.5px] font-semibold text-[var(--text-primary)] mb-3">
+          <h2 className="type-headline text-[var(--text-primary)] mb-3">
             {t(lang, 'Save Profile', 'Lưu cấu hình')}
           </h2>
 
@@ -97,7 +97,7 @@ export function ProfilesPage({
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder={t(lang, 'Profile name', 'Tên cấu hình')}
-                className="h-[34px] w-full max-w-[320px] px-3 rounded-[8px] bg-[var(--bg-card)] border border-[var(--border)] focus:border-[var(--accent)] text-[13.5px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+                className="h-[34px] w-full max-w-[320px] px-3 rounded-[var(--radius-control)] bg-[var(--bg-card)] border border-[var(--border)] focus:border-[var(--accent)] text-[13.5px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
               />
             </FormRow>
             <FormRow label={t(lang, 'Note', 'Ghi chú')} labelWidth={96}>
@@ -106,7 +106,7 @@ export function ProfilesPage({
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder={t(lang, 'Optional description...', 'Mô tả ngắn (tùy chọn)...')}
-                className="h-[34px] w-full max-w-[400px] px-3 rounded-[8px] bg-[var(--bg-card)] border border-[var(--border)] focus:border-[var(--accent)] text-[13.5px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+                className="h-[34px] w-full max-w-[400px] px-3 rounded-[var(--radius-control)] bg-[var(--bg-card)] border border-[var(--border)] focus:border-[var(--accent)] text-[13.5px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
               />
             </FormRow>
           </div>

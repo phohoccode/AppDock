@@ -1,5 +1,5 @@
 export type Language = 'en' | 'vi';
-export type ThemeMode = 'light' | 'dark';
+export type ThemeMode = 'system' | 'light' | 'dark';
 export type NavTab = 'apps' | 'recovery' | 'profiles' | 'settings';
 export type SafetyMode = 'safe' | 'expert';
 export type CategoryFilter =

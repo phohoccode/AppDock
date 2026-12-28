@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   ChevronDown,
+  Copy,
   Globe,
   Minus,
   Plus,
@@ -14,8 +15,9 @@ import {
 import { AnimatePresence, motion } from 'motion/react';
 import { desktopApi } from '../api/tauri';
 import { t } from '../lib/i18n';
+import { INSTANT_TRANSITION, SPRING_SNAPPY } from '../lib/motion';
 import { useAppStore } from '../store/useAppStore';
-import { APPLE_SPRING, AppleButton, PillBadge } from './AppleControls';
+import { AppleButton, PillBadge } from './AppleControls';
 
 export function TitleBar() {
   const lang = useAppStore((s) => s.lang);
@@ -32,6 +34,8 @@ export function TitleBar() {
   const batchRunning = useAppStore((s) => s.batchProgress.running);
   const apkInstallRunning = useAppStore((s) => s.apkInstall.running);
   const reduced = useAppStore((s) => s.reducedEffects);
+  const windowMaximized = useAppStore((s) => s.windowMaximized);
+  const setWindowMaximized = useAppStore((s) => s.setWindowMaximized);
   const pushToast = useAppStore((s) => s.pushToast);
 
   const [devMenuOpen, setDevMenuOpen] = useState(false);
@@ -96,6 +100,12 @@ export function TitleBar() {
     }
   };
 
+  const handleToggleMaximize = async () => {
+    await desktopApi.window.toggleMaximize();
+    const maxed = await desktopApi.window.isMaximized();
+    setWindowMaximized(maxed);
+  };
+
   const canInstall =
     Boolean(activeDevice) && !apkInstallRunning && !batchRunning && !loadingPackages;
 
@@ -104,12 +114,12 @@ export function TitleBar() {
       data-tauri-drag-region
       onDoubleClick={(e) => {
         if ((e.target as HTMLElement).closest('button, [role="menu"]')) return;
-        void desktopApi.window.toggleMaximize();
+        void handleToggleMaximize();
       }}
-      className="h-[52px] shrink-0 px-3.5 flex items-center justify-between gap-2 bg-[var(--bg-titlebar)] border-b border-[var(--border)] select-none"
+      className="apple-glass-bar h-[52px] shrink-0 px-3.5 flex items-center justify-between gap-2 select-none relative z-30"
     >
       {/* Left: Device Selector, User Selector (multi-user), Refresh */}
-      <div className="flex items-center gap-2 min-w-0">
+      <div className="titlebar-chrome flex items-center gap-2 min-w-0 transition-opacity duration-150">
         {/* Device Dropdown */}
         <div ref={devRef} className="relative">
           <button
@@ -120,8 +130,14 @@ export function TitleBar() {
               setDevMenuOpen((v) => !v);
               setUserMenuOpen(false);
             }}
-            className="inline-flex items-center gap-2 h-[34px] px-3 rounded-[8px] bg-[var(--bg-card)] border border-[var(--border)] hover:bg-[var(--bg-control)] text-[13.5px] font-semibold text-[var(--text-primary)] max-w-[260px] cursor-pointer transition-colors"
+            className="inline-flex items-center gap-2 h-[34px] px-3 rounded-[var(--radius-control)] bg-[var(--bg-card)] border border-[var(--border)] shadow-[var(--shadow-card)] hover:bg-[var(--bg-control)] text-[13.5px] font-semibold text-[var(--text-primary)] max-w-[268px] cursor-pointer transition-colors"
           >
+            <span
+              aria-hidden="true"
+              className={`w-[7px] h-[7px] rounded-full shrink-0 ${
+                activeDevice ? 'bg-[var(--success)]' : 'bg-[var(--text-muted)]/45'
+              }`}
+            />
             <Smartphone size={14} strokeWidth={1.85} className="text-[var(--text-muted)] shrink-0" />
             <span className="truncate leading-none">{deviceLabel}</span>
             <ChevronDown size={13} className="text-[var(--text-muted)] shrink-0 ml-0.5" />
@@ -130,12 +146,13 @@ export function TitleBar() {
           <AnimatePresence>
             {devMenuOpen && (
               <motion.div
+                key="device-dropdown"
                 role="menu"
                 initial={reduced ? false : { opacity: 0, y: -4, scale: 0.98 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={reduced ? undefined : { opacity: 0, y: -4, scale: 0.98 }}
-                transition={reduced ? { duration: 0 } : APPLE_SPRING}
-                className="apple-glass absolute left-0 mt-1.5 w-[270px] rounded-[11px] border border-[var(--border-strong)] shadow-[var(--shadow-float)] p-1.5 z-50"
+                transition={reduced ? INSTANT_TRANSITION : SPRING_SNAPPY}
+                className="apple-glass absolute left-0 mt-1.5 w-[276px] rounded-[var(--radius-menu)] border p-1.5 z-50"
               >
                 {devices.map((dev) => {
                   const isCur = activeDevice?.physicalSerial === dev.physicalSerial;
@@ -151,7 +168,7 @@ export function TitleBar() {
                           void desktopApi.selectDevice(dev.physicalSerial);
                         }
                       }}
-                      className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-[7px] text-left text-[13px] cursor-pointer transition-colors ${
+                      className={`w-full flex items-center justify-between gap-2 h-[34px] px-2.5 rounded-[var(--radius-control)] text-left text-[13px] cursor-pointer transition-colors ${
                         isCur
                           ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-semibold'
                           : 'text-[var(--text-primary)] hover:bg-[var(--bg-control)]'
@@ -160,7 +177,7 @@ export function TitleBar() {
                       <span className="truncate">
                         {dev.displayName} · Android {dev.androidRelease}
                       </span>
-                      <span className="text-[11px] text-[var(--text-muted)] shrink-0">
+                      <span className="text-[11px] font-semibold text-[var(--text-muted)] shrink-0">
                         {dev.connection === 'usb' ? 'USB' : 'Wi-Fi'}
                       </span>
                     </button>
@@ -174,7 +191,7 @@ export function TitleBar() {
                     setDevMenuOpen(false);
                     setActiveTab('settings');
                   }}
-                  className="w-full flex items-center gap-2 px-2.5 py-2 rounded-[7px] text-left text-[13px] text-[var(--text-primary)] hover:bg-[var(--bg-control)] cursor-pointer"
+                  className="w-full flex items-center gap-2 h-[34px] px-2.5 rounded-[var(--radius-control)] text-left text-[13px] text-[var(--text-primary)] hover:bg-[var(--bg-control)] cursor-pointer transition-colors"
                 >
                   <Wifi size={14} className="text-[var(--text-muted)]" />
                   <span>{t(lang, 'Connect over Wi-Fi...', 'Kết nối qua Wi-Fi...')}</span>
@@ -195,7 +212,7 @@ export function TitleBar() {
                 setUserMenuOpen((v) => !v);
                 setDevMenuOpen(false);
               }}
-              className="inline-flex items-center gap-1.5 h-[34px] px-3 rounded-[8px] bg-[var(--bg-card)] border border-[var(--border)] hover:bg-[var(--bg-control)] text-[13.5px] font-semibold text-[var(--text-primary)] max-w-[180px] cursor-pointer transition-colors"
+              className="inline-flex items-center gap-1.5 h-[34px] px-3 rounded-[var(--radius-control)] bg-[var(--bg-card)] border border-[var(--border)] shadow-[var(--shadow-card)] hover:bg-[var(--bg-control)] text-[13.5px] font-semibold text-[var(--text-primary)] max-w-[180px] cursor-pointer transition-colors"
             >
               <User size={14} strokeWidth={1.85} className="text-[var(--text-muted)] shrink-0" />
               <span className="truncate leading-none">{userLabel}</span>
@@ -205,12 +222,13 @@ export function TitleBar() {
             <AnimatePresence>
               {userMenuOpen && (
                 <motion.div
+                  key="user-dropdown"
                   role="menu"
                   initial={reduced ? false : { opacity: 0, y: -4, scale: 0.98 }}
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={reduced ? undefined : { opacity: 0, y: -4, scale: 0.98 }}
-                  transition={reduced ? { duration: 0 } : APPLE_SPRING}
-                  className="apple-glass absolute left-0 mt-1.5 w-[210px] rounded-[11px] border border-[var(--border-strong)] shadow-[var(--shadow-float)] p-1.5 z-50"
+                  transition={reduced ? INSTANT_TRANSITION : SPRING_SNAPPY}
+                  className="apple-glass absolute left-0 mt-1.5 w-[216px] rounded-[var(--radius-menu)] border p-1.5 z-50"
                 >
                   {users.map((u) => {
                     const isCur = activeUserId === u.id;
@@ -227,7 +245,7 @@ export function TitleBar() {
                             void desktopApi.selectUser(u.id);
                           }
                         }}
-                        className={`w-full flex items-center justify-between px-2.5 py-2 rounded-[7px] text-left text-[13px] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                        className={`w-full flex items-center justify-between h-[34px] px-2.5 rounded-[var(--radius-control)] text-left text-[13px] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed transition-colors ${
                           isCur
                             ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-semibold'
                             : 'text-[var(--text-primary)] hover:bg-[var(--bg-control)]'
@@ -252,7 +270,7 @@ export function TitleBar() {
 
         <AppleButton
           variant="secondary"
-          disabled={loadingPackages}
+          disabled={loadingPackages || batchRunning}
           icon={
             <RefreshCw
               size={14}
@@ -260,7 +278,12 @@ export function TitleBar() {
               className={loadingPackages ? 'animate-spin text-[var(--accent)]' : 'text-[var(--text-muted)]'}
             />
           }
-          title={t(lang, 'Rescan connected devices and app list', 'Quét lại thiết bị và danh sách ứng dụng')}
+          title={t(
+            lang,
+            'Rescan connected devices and app list (Ctrl+R)',
+            'Quét lại thiết bị và danh sách ứng dụng (Ctrl+R)',
+          )}
+          aria-keyshortcuts="Control+R"
           onClick={() => void handleRefresh()}
         >
           {t(lang, 'Refresh', 'Làm mới')}
@@ -271,7 +294,7 @@ export function TitleBar() {
       <div data-tauri-drag-region className="flex-1 h-full min-w-[24px]" />
 
       {/* Right: Expert pill, Language quick toggle, Install APK, Window controls */}
-      <div className="flex items-center gap-2 shrink-0">
+      <div className="titlebar-chrome flex items-center gap-2 shrink-0 transition-opacity duration-150">
         {safetyMode === 'expert' && (
           <PillBadge label={t(lang, 'Expert Mode', 'Chuyên gia')} tone="warning" className="h-[26px] px-2.5" />
         )}
@@ -299,29 +322,37 @@ export function TitleBar() {
           {t(lang, 'Install APK', 'Cài APK')}
         </AppleButton>
 
-        {/* Native-feeling minimal Windows window controls */}
+        {/* Native Windows right-aligned monochrome window controls */}
         <div className="flex items-center ml-1 pl-2 border-l border-[var(--border)] gap-0.5">
           <button
             type="button"
             aria-label={t(lang, 'Minimize', 'Thu nhỏ')}
             onClick={() => void desktopApi.window.minimize()}
-            className="h-[30px] w-[32px] rounded-[7px] inline-flex items-center justify-center text-[var(--text-muted)] hover:bg-[var(--bg-control)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
+            className="h-[30px] w-[32px] rounded-[var(--radius-badge)] inline-flex items-center justify-center text-[var(--text-muted)] hover:bg-[var(--bg-control)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
           >
             <Minus size={14} strokeWidth={1.8} />
           </button>
           <button
             type="button"
-            aria-label={t(lang, 'Maximize', 'Phóng to')}
-            onClick={() => void desktopApi.window.toggleMaximize()}
-            className="h-[30px] w-[32px] rounded-[7px] inline-flex items-center justify-center text-[var(--text-muted)] hover:bg-[var(--bg-control)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
+            aria-label={
+              windowMaximized
+                ? t(lang, 'Restore Down', 'Thu gọn cửa sổ')
+                : t(lang, 'Maximize', 'Phóng to')
+            }
+            onClick={() => void handleToggleMaximize()}
+            className="h-[30px] w-[32px] rounded-[var(--radius-badge)] inline-flex items-center justify-center text-[var(--text-muted)] hover:bg-[var(--bg-control)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
           >
-            <Square size={12} strokeWidth={1.8} />
+            {windowMaximized ? (
+              <Copy size={11.5} strokeWidth={1.8} />
+            ) : (
+              <Square size={12} strokeWidth={1.8} />
+            )}
           </button>
           <button
             type="button"
             aria-label={t(lang, 'Close', 'Đóng')}
             onClick={() => void desktopApi.window.close()}
-            className="h-[30px] w-[32px] rounded-[7px] inline-flex items-center justify-center text-[var(--text-muted)] hover:bg-[var(--danger)] hover:text-white cursor-pointer transition-colors"
+            className="h-[30px] w-[32px] rounded-[var(--radius-badge)] inline-flex items-center justify-center text-[var(--text-muted)] hover:bg-[var(--danger)] hover:text-white cursor-pointer transition-colors"
           >
             <X size={15} strokeWidth={1.8} />
           </button>

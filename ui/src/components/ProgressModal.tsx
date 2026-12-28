@@ -1,10 +1,18 @@
+import { useRef } from 'react';
 import { Loader2, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { desktopApi } from '../api/tauri';
 import { progressVerb, t } from '../lib/i18n';
+import {
+  INSTANT_TRANSITION,
+  SPRING_GENTLE,
+  SPRING_SHEET,
+  TRANSITION_FAST_FADE,
+} from '../lib/motion';
+import { useFocusTrap } from '../lib/useFocusTrap';
 import { useAppStore } from '../store/useAppStore';
 import { AppIcon } from './AppIcon';
-import { APPLE_SPRING, AppleButton, PillBadge } from './AppleControls';
+import { AppleButton, PillBadge } from './AppleControls';
 
 export function ProgressModal() {
   const lang = useAppStore((s) => s.lang);
@@ -15,6 +23,8 @@ export function ProgressModal() {
   const reduced = useAppStore((s) => s.reducedEffects);
 
   const open = bp.running || apkInstall.running;
+  const sheetRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(sheetRef, open);
 
   const title = apkInstall.running
     ? t(lang, 'Installing APK', 'Đang cài đặt APK')
@@ -39,6 +49,7 @@ export function ProgressModal() {
     <AnimatePresence>
       {open && (
         <div
+          key="progress-modal-dialog"
           role="dialog"
           aria-modal="true"
           aria-labelledby="progress-modal-title"
@@ -48,20 +59,22 @@ export function ProgressModal() {
             initial={reduced ? false : { opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={reduced ? undefined : { opacity: 0 }}
-            transition={{ duration: reduced ? 0 : 0.16 }}
+            transition={reduced ? INSTANT_TRANSITION : TRANSITION_FAST_FADE}
             className="apple-scrim fixed inset-0"
           />
 
           <motion.div
-            initial={reduced ? false : { opacity: 0, scale: 0.96, y: 8 }}
+            ref={sheetRef}
+            tabIndex={-1}
+            initial={reduced ? false : { opacity: 0, scale: 0.96, y: 10 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={reduced ? undefined : { opacity: 0, scale: 0.96, y: 8 }}
-            transition={reduced ? { duration: 0 } : APPLE_SPRING}
-            className="relative z-10 w-full max-w-[440px] rounded-[14px] bg-[var(--bg-card)] border border-[var(--border-strong)] shadow-[var(--shadow-sheet)] p-5"
+            transition={reduced ? INSTANT_TRANSITION : SPRING_SHEET}
+            className="apple-glass-sheet relative z-10 w-full max-w-[440px] rounded-[var(--radius-sheet)] border p-5 focus:outline-none"
           >
             <h2
               id="progress-modal-title"
-              className="text-[17px] font-semibold text-center text-[var(--text-primary)]"
+              className="type-title-2 text-center text-[var(--text-primary)]"
             >
               {title}
             </h2>
@@ -74,7 +87,7 @@ export function ProgressModal() {
                     <div className="text-[14px] font-semibold text-[var(--text-primary)] truncate">
                       {apkInstall.label ?? 'package.apk'}
                     </div>
-                    <div className="text-[12.5px] text-[var(--text-muted)]">
+                    <div className="type-footnote text-[var(--text-muted)]">
                       {t(
                         lang,
                         'Transferring and verifying package...',
@@ -92,7 +105,7 @@ export function ProgressModal() {
               </div>
             ) : bp.preparingSnapshot ? (
               <div className="mt-4">
-                <div className="flex items-center gap-2.5 text-[13.5px] font-semibold text-[var(--text-primary)]">
+                <div className="flex items-center gap-2.5 type-subheadline font-semibold text-[var(--text-primary)]">
                   <Loader2 size={18} className="animate-spin text-[var(--accent)] shrink-0" />
                   <span>
                     {t(
@@ -115,15 +128,19 @@ export function ProgressModal() {
                   <span className="text-[var(--accent)]">{pct}%</span>
                 </div>
 
+                {/* GPU-composited scaleX spring progress bar (zero layout thrash) */}
                 <div className="mt-2 h-[8px] w-full rounded-full bg-[var(--bg-control)] overflow-hidden">
-                  <div
-                    style={{ width: `${pct}%` }}
-                    className="h-full rounded-full bg-[var(--accent)] transition-[width] duration-200 ease-out"
+                  <motion.div
+                    initial={false}
+                    animate={{ scaleX: Math.max(0.02, pct / 100) }}
+                    transition={reduced ? INSTANT_TRANSITION : SPRING_GENTLE}
+                    style={{ transformOrigin: 'left center' }}
+                    className="h-full w-full rounded-full bg-[var(--accent)]"
                   />
                 </div>
 
                 {bp.packageId && (
-                  <div className="mt-3.5 flex items-center gap-2.5 rounded-[10px] bg-[var(--bg-surface)] border border-[var(--border)] px-3 py-2.5">
+                  <div className="mt-3.5 flex items-center gap-2.5 rounded-[var(--radius-panel)] bg-[var(--bg-surface)] border border-[var(--border)] px-3 py-2.5">
                     <AppIcon
                       packageId={bp.packageId}
                       friendlyName={bp.friendlyName ?? bp.packageId}
@@ -138,7 +155,7 @@ export function ProgressModal() {
                       <div className="text-[13.5px] font-semibold text-[var(--text-primary)] truncate">
                         {bp.friendlyName ?? bp.packageId}
                       </div>
-                      <div className="text-[11.5px] text-[var(--text-muted)] truncate">
+                      <div className="font-mono-code text-[11px] text-[var(--text-muted)] truncate">
                         {bp.packageId}
                       </div>
                     </div>

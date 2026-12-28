@@ -72,7 +72,7 @@ export function RecoveryPage({
       <div className="max-w-[840px] mx-auto flex flex-col gap-3.5 pb-6">
         {/* Centered Header */}
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-[var(--text-primary)]">
+          <h1 className="type-large-title text-[var(--text-primary)]">
             {t(lang, 'Recovery', 'Khôi phục')}
           </h1>
           <div className="flex items-center gap-2">

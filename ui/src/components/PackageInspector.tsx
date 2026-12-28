@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   Ban,
-  ChevronDown,
-  ChevronRight,
+  Copy,
   Download,
   FolderOpen,
   LayoutGrid,
@@ -14,12 +13,14 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { motion } from 'motion/react';
 import { desktopApi } from '../api/tauri';
 import { formatBytes, originLabel, t, tierLabel } from '../lib/i18n';
+import { INSTANT_TRANSITION, SPRING_SHEET } from '../lib/motion';
 import { useAppStore } from '../store/useAppStore';
 import type { ActionItemInput, ClassificationTier } from '../types/ipc';
 import { AppIcon } from './AppIcon';
-import { AppleButton, PillBadge } from './AppleControls';
+import { AppleButton, AppleDisclosure, PillBadge } from './AppleControls';
 
 function tierTone(tier: ClassificationTier) {
   switch (tier) {
@@ -56,6 +57,7 @@ export function PackageInspector({
   const batchRunning = useAppStore((s) => s.batchProgress.running);
   const loadingPackages = useAppStore((s) => s.loadingPackages);
   const dryRunLoading = useAppStore((s) => s.dryRunLoading);
+  const reduced = useAppStore((s) => s.reducedEffects);
   const pushToast = useAppStore((s) => s.pushToast);
 
   const [permsOpen, setPermsOpen] = useState(false);
@@ -63,7 +65,7 @@ export function PackageInspector({
 
   const row = rows.find((r) => r.packageId === focusedPackage) ?? null;
 
-  // Auto-inspect any focused package (zero redundant manual button!)
+  // Auto-inspect focused package (bounded by Rust semaphore)
   useEffect(() => {
     if (!activeDevice || !focusedPackage) return;
     if (detailsCache[focusedPackage] || inspectingPackages[focusedPackage]) return;
@@ -78,12 +80,19 @@ export function PackageInspector({
 
   if (!row) {
     return (
-      <aside className="w-[330px] shrink-0 h-full bg-[var(--bg-card)] border-l border-[var(--border)] flex flex-col items-center justify-center text-center p-6">
+      <motion.aside
+        key="inspector-empty"
+        initial={reduced ? false : { opacity: 0, x: 14 }}
+        animate={{ opacity: 1, x: 0 }}
+        exit={reduced ? undefined : { opacity: 0, x: 14 }}
+        transition={reduced ? INSTANT_TRANSITION : SPRING_SHEET}
+        className="w-[280px] lg:w-[320px] xl:w-[350px] shrink-0 h-full bg-[var(--bg-card)] border-l border-[var(--border)] flex flex-col items-center justify-center text-center p-6"
+      >
         <LayoutGrid size={28} strokeWidth={1.6} className="text-[var(--text-muted)] mb-2" />
-        <p className="text-[13.5px] text-[var(--text-muted)]">
+        <p className="type-body text-[var(--text-muted)]">
           {t(lang, 'Select an app to view details', 'Chọn một ứng dụng để xem chi tiết')}
         </p>
-      </aside>
+      </motion.aside>
     );
   }
 
@@ -110,123 +119,156 @@ export function PackageInspector({
     }
   };
 
+  const handleCopyId = () => {
+    void navigator.clipboard?.writeText(row.packageId);
+    pushToast({
+      level: 'info',
+      en: `Copied ${row.packageId}`,
+      vi: `Đã sao chép ${row.packageId}`,
+    });
+  };
+
   return (
-    <aside className="w-[280px] lg:w-[320px] xl:w-[350px] shrink-0 h-full bg-[var(--bg-card)] border-l border-[var(--border)] overflow-y-auto p-4.5">
-      {/* Header: 44x44 Icon + Name + Package ID + Close */}
+    <motion.aside
+      key="inspector-pane"
+      initial={reduced ? false : { opacity: 0, x: 14 }}
+      animate={{ opacity: 1, x: 0 }}
+      exit={reduced ? undefined : { opacity: 0, x: 14 }}
+      transition={reduced ? INSTANT_TRANSITION : SPRING_SHEET}
+      className="w-[280px] lg:w-[320px] xl:w-[350px] shrink-0 h-full bg-[var(--bg-card)] border-l border-[var(--border)] overflow-y-auto p-4.5"
+    >
+      {/* Header: 46x46 Squircle Icon + Name + Monospace Package ID + Close */}
       <div className="flex items-start gap-3">
         <AppIcon
           packageId={row.packageId}
           friendlyName={row.friendlyName}
           origin={row.origin}
           cacheKey={iconInfo?.status === 'ready' ? iconInfo.cacheKey : undefined}
-          size={44}
+          size={46}
         />
         <div className="min-w-0 flex-1">
-          <h2 className="text-[16px] font-semibold text-[var(--text-primary)] truncate leading-snug">
+          <h2 className="type-title-2 text-[var(--text-primary)] leading-snug break-words">
             {row.friendlyName}
           </h2>
-          <p className="text-[12px] text-[var(--text-muted)] truncate leading-snug">
-            {row.packageId}
-          </p>
+          <button
+            type="button"
+            onClick={handleCopyId}
+            title={t(lang, 'Click to copy package ID', 'Nhấn để sao chép mã gói')}
+            className="mt-0.5 inline-flex items-center gap-1 max-w-full font-mono-code text-[11.5px] text-[var(--text-muted)] hover:text-[var(--accent)] transition-colors cursor-pointer text-left break-all"
+          >
+            <span className="truncate">{row.packageId}</span>
+            <Copy size={11} className="shrink-0 opacity-70" />
+          </button>
         </div>
         <button
           type="button"
-          aria-label={t(lang, 'Close Inspector', 'Đóng chi tiết')}
+          aria-label={t(lang, 'Hide Info', 'Ẩn chi tiết')}
+          title={t(lang, 'Hide Info (Ctrl+I)', 'Ẩn chi tiết (Ctrl+I)')}
           onClick={() => setInspectorOpen(false)}
-          className="h-7 w-7 rounded-[7px] inline-flex items-center justify-center text-[var(--text-muted)] hover:bg-[var(--bg-control)] hover:text-[var(--text-primary)] cursor-pointer shrink-0"
+          className="p-1.5 rounded-[var(--radius-badge)] text-[var(--text-muted)] hover:bg-[var(--bg-control)] hover:text-[var(--text-primary)] cursor-pointer transition-colors shrink-0"
         >
           <X size={15} />
         </button>
       </div>
 
-      {/* Optional manual real-icon load for oversized APKs */}
-      {iconInfo?.status === 'tooLarge' && iconInfo.sizeBytes && (
-        <div className="mt-2.5">
+      {/* Oversized APK manual icon loader */}
+      {iconInfo?.status === 'tooLarge' && row.baseApkPath && (
+        <div className="mt-3">
           <AppleButton
             variant="secondary"
-            icon={<Download size={14} className="text-[var(--text-muted)]" />}
+            size="compact"
+            icon={<Download size={13} className="text-[var(--text-muted)]" />}
+            title={t(
+              lang,
+              'Downloads APK temporarily to extract its real icon (cached locally).',
+              'Tải tạm tệp APK để trích xuất icon thật (chỉ cần làm một lần và lưu đệm).',
+            )}
             onClick={() => {
               clearIconStateFor(row.packageId);
               void desktopApi.requestPackageIcon(row.packageId, row.baseApkPath, true);
             }}
           >
-            {t(lang, 'Load Real Icon', 'Tải icon thật')} ({formatBytes(iconInfo.sizeBytes)})
+            {t(lang, 'Load Real Icon', 'Tải icon thật')} ({formatBytes(iconInfo.sizeBytes ?? 0)})
           </AppleButton>
         </div>
       )}
 
-      {/* Safety & Classification Summary */}
-      <div className="mt-3.5">
-        {row.safetyLocked ? (
-          <div className="rounded-[10px] bg-[var(--danger-soft)] border border-[color-mix(in_srgb,var(--danger)_35%,transparent)] p-3">
-            <div className="flex items-center gap-1.5 text-[13.5px] font-semibold text-[var(--danger)]">
-              <Lock size={14} strokeWidth={2} />
-              <span>{t(lang, 'Protected System App', 'Ứng dụng hệ thống được bảo vệ')}</span>
+      {/* Safety Badges */}
+      <div className="mt-3 flex flex-wrap items-center gap-1.5">
+        <PillBadge
+          label={tierLabel(row.tier, lang)}
+          tone={row.safetyLocked ? 'danger' : tierTone(row.tier)}
+        />
+        <PillBadge label={originLabel(row.origin, lang)} tone="neutral" />
+      </div>
+
+      {/* Protected Banner */}
+      {row.safetyLocked && (
+        <div className="mt-3 rounded-[var(--radius-inner)] bg-[var(--danger-soft)] border border-[color-mix(in_srgb,var(--danger)_30%,transparent)] px-3 py-2.5 flex items-start gap-2">
+          <Lock size={14} className="text-[var(--danger)] shrink-0 mt-0.5" />
+          <div className="min-w-0">
+            <div className="type-subheadline font-semibold text-[var(--danger)]">
+              {t(lang, 'Protected System Component', 'Thành phần hệ thống được bảo vệ')}
             </div>
-            {summary && (
-              <p className="mt-1.5 text-[13px] text-[var(--text-primary)] leading-relaxed">
-                {summary}
+            {row.lockReason && (
+              <p className="type-footnote text-[var(--text-primary)] mt-0.5 leading-snug">
+                {row.lockReason}
               </p>
             )}
           </div>
-        ) : (
-          <>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <PillBadge label={tierLabel(row.tier, lang)} tone={tierTone(row.tier)} />
-              <PillBadge label={originLabel(row.origin, lang)} tone="neutral" />
-            </div>
-            {summary && (
-              <p className="mt-2.5 text-[13px] text-[var(--text-primary)] leading-relaxed whitespace-pre-line">
-                {summary}
-              </p>
-            )}
-            {impact && impact !== summary && (
-              <p className="mt-1.5 text-[12.5px] text-[var(--text-muted)] leading-relaxed">
-                {impact}
-              </p>
-            )}
-          </>
-        )}
+        </div>
+      )}
 
-        {row.neededBy.length > 0 && (
-          <p className="mt-2 text-[12.5px] text-[var(--warning)] leading-relaxed">
-            {t(lang, 'Used by', 'Được dùng bởi')}: {row.neededBy.join(', ')}
-          </p>
-        )}
-      </div>
+      {/* Clean Description */}
+      {summary && (
+        <p className="mt-3 type-body text-[var(--text-primary)] whitespace-pre-line">{summary}</p>
+      )}
+      {impact && (
+        <p className="mt-2 type-footnote text-[var(--text-muted)] leading-relaxed">{impact}</p>
+      )}
 
-      {/* Primary & Secondary Actions */}
+      {/* Action Buttons */}
       <div className="mt-4 pt-4 border-t border-[var(--border)] flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-2">
           {row.state === 'enabled' && (
-            <AppleButton
-              variant="primary"
-              disabled={lockedOrBusy}
-              icon={<Ban size={14} />}
-              onClick={() => onRequestDryRun([{ packageId: row.packageId, action: 'disable' }])}
-            >
-              {t(lang, 'Disable', 'Tắt')}
-            </AppleButton>
-          )}
-          {row.state !== 'uninstalledForUser' && (
-            <AppleButton
-              variant="danger"
-              disabled={lockedOrBusy}
-              icon={<Trash2 size={14} />}
-              onClick={() => onRequestDryRun([{ packageId: row.packageId, action: 'remove' }])}
-            >
-              {t(lang, 'Remove', 'Gỡ bỏ')}
-            </AppleButton>
+            <>
+              <AppleButton
+                variant="primary"
+                disabled={lockedOrBusy}
+                icon={<Ban size={14} />}
+                onClick={() => onRequestDryRun([{ packageId: row.packageId, action: 'disable' }])}
+              >
+                {t(lang, 'Disable', 'Tắt')}
+              </AppleButton>
+              <AppleButton
+                variant="danger"
+                disabled={lockedOrBusy}
+                icon={<Trash2 size={14} />}
+                onClick={() => onRequestDryRun([{ packageId: row.packageId, action: 'remove' }])}
+              >
+                {t(lang, 'Remove', 'Gỡ bỏ')}
+              </AppleButton>
+            </>
           )}
           {row.state === 'disabled' && (
-            <AppleButton
-              variant="primary"
-              disabled={busy}
-              icon={<Play size={14} />}
-              onClick={() => onRequestDryRun([{ packageId: row.packageId, action: 'enable' }])}
-            >
-              {t(lang, 'Enable', 'Bật lại')}
-            </AppleButton>
+            <>
+              <AppleButton
+                variant="primary"
+                disabled={busy}
+                icon={<Play size={14} />}
+                onClick={() => onRequestDryRun([{ packageId: row.packageId, action: 'enable' }])}
+              >
+                {t(lang, 'Enable', 'Bật lại')}
+              </AppleButton>
+              <AppleButton
+                variant="danger"
+                disabled={lockedOrBusy}
+                icon={<Trash2 size={14} />}
+                onClick={() => onRequestDryRun([{ packageId: row.packageId, action: 'remove' }])}
+              >
+                {t(lang, 'Remove', 'Gỡ bỏ')}
+              </AppleButton>
+            </>
           )}
           {row.state === 'uninstalledForUser' && row.origin !== 'user' && (
             <AppleButton
@@ -235,7 +277,7 @@ export function PackageInspector({
               icon={<RotateCcw size={14} />}
               onClick={() => onRequestDryRun([{ packageId: row.packageId, action: 'restore' }])}
             >
-              {t(lang, 'Restore', 'Khôi phục')}
+              {t(lang, 'Restore App', 'Khôi phục ứng dụng')}
             </AppleButton>
           )}
         </div>
@@ -282,7 +324,7 @@ export function PackageInspector({
 
       {/* App Info */}
       <div className="mt-4 pt-4 border-t border-[var(--border)]">
-        <h3 className="text-[13.5px] font-semibold text-[var(--text-primary)] mb-2">
+        <h3 className="type-subheadline font-semibold text-[var(--text-primary)] mb-2.5">
           {t(lang, 'App Info', 'Thông tin ứng dụng')}
         </h3>
         <div className="flex flex-col gap-1.5 text-[13px]">
@@ -299,88 +341,79 @@ export function PackageInspector({
                 }
               />
               {details.installerPackage && (
-                <KvRow label={t(lang, 'Installer', 'Nguồn cài')} value={details.installerPackage} />
+                <KvRow
+                  label={t(lang, 'Installer', 'Nguồn cài')}
+                  value={details.installerPackage}
+                  mono
+                />
               )}
               {details.lastUpdateTime && (
                 <KvRow label={t(lang, 'Updated', 'Cập nhật')} value={details.lastUpdateTime} />
               )}
 
-              {/* Permissions disclosure */}
-              <div className="mt-2">
-                <button
-                  type="button"
-                  onClick={() => setPermsOpen((v) => !v)}
-                  className="inline-flex items-center gap-1 text-[13px] font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
-                >
-                  {permsOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                  <span>
-                    {t(lang, 'Permissions', 'Quyền truy cập')} ({details.grantedPermissions.length})
-                  </span>
-                </button>
-                {permsOpen && (
-                  <ul className="mt-1.5 pl-4 flex flex-col gap-1 text-[12px] text-[var(--text-muted)] break-all">
-                    {details.grantedPermissions.length === 0 ? (
-                      <li>{t(lang, 'None', 'Không có')}</li>
-                    ) : (
-                      details.grantedPermissions.map((p) => (
-                        <li key={p}>{p.replace(/^android\.permission\./, '')}</li>
-                      ))
-                    )}
-                  </ul>
-                )}
-              </div>
+              <AppleDisclosure
+                className="mt-2"
+                title={`${t(lang, 'Permissions', 'Quyền truy cập')} (${details.grantedPermissions.length})`}
+                open={permsOpen}
+                onToggle={() => setPermsOpen((v) => !v)}
+              >
+                <ul className="pl-4 flex flex-col gap-1 font-mono-code text-[11.5px] text-[var(--text-muted)] break-all">
+                  {details.grantedPermissions.length === 0 ? (
+                    <li className="font-sans">{t(lang, 'None', 'Không có')}</li>
+                  ) : (
+                    details.grantedPermissions.map((p) => (
+                      <li key={p}>{p.replace(/^android\.permission\./, '')}</li>
+                    ))
+                  )}
+                </ul>
+              </AppleDisclosure>
             </>
           ) : isInspecting ? (
-            <div className="mt-1 flex items-center gap-2 text-[12.5px] text-[var(--text-muted)]">
+            <div className="mt-1 flex items-center gap-2 type-footnote text-[var(--text-muted)]">
               <Loader2 size={14} className="animate-spin text-[var(--accent)]" />
               <span>{t(lang, 'Loading info...', 'Đang tải thông tin...')}</span>
             </div>
           ) : null}
         </div>
 
-        {/* Technical Details Disclosure */}
-        <div className="mt-3">
-          <button
-            type="button"
-            onClick={() => setTechOpen((v) => !v)}
-            className="inline-flex items-center gap-1 text-[13px] font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
-          >
-            {techOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-            <span>{t(lang, 'Technical Details', 'Chi tiết kỹ thuật')}</span>
-          </button>
-          {techOpen && (
-            <div className="mt-2 pl-4 flex flex-col gap-1.5 text-[12px]">
-              <KvRow
-                label={t(lang, 'Source', 'Nguồn')}
-                value={lang === 'vi' ? row.sourceLabelVi : row.sourceLabelEn}
-              />
-              <KvRow label={t(lang, 'APK Path', 'Đường dẫn')} value={row.baseApkPath} mono />
-              {row.summaryUrls.map((u) => (
-                <p key={u} className="text-[11.5px] text-[var(--text-muted)] break-all">
-                  {u}
-                </p>
-              ))}
-              {row.state !== 'uninstalledForUser' && (
-                <div className="mt-1.5">
-                  <AppleButton
-                    variant="secondary"
-                    icon={<FolderOpen size={14} className="text-[var(--text-muted)]" />}
-                    onClick={() => void handleExport(true)}
-                  >
-                    {t(lang, 'Export Split Folder...', 'Xuất thư mục Split...')}
-                  </AppleButton>
-                </div>
-              )}
-              {row.conflicts.map((c, idx) => (
-                <p key={idx} className="text-[12px] text-[var(--warning)]">
-                  {lang === 'vi' ? c.resolutionVi : c.resolutionEn}
-                </p>
-              ))}
-            </div>
-          )}
-        </div>
+        <AppleDisclosure
+          className="mt-3"
+          title={t(lang, 'Technical Details', 'Chi tiết kỹ thuật')}
+          open={techOpen}
+          onToggle={() => setTechOpen((v) => !v)}
+        >
+          <div className="pl-4 flex flex-col gap-1.5 text-[12px]">
+            <KvRow
+              label={t(lang, 'Source', 'Nguồn')}
+              value={lang === 'vi' ? row.sourceLabelVi : row.sourceLabelEn}
+            />
+            <KvRow label={t(lang, 'APK Path', 'Đường dẫn')} value={row.baseApkPath} mono />
+            {row.summaryUrls.map((u) => (
+              <p key={u} className="type-footnote text-[var(--text-muted)] break-all">
+                {u}
+              </p>
+            ))}
+            {row.state !== 'uninstalledForUser' && (
+              <div className="mt-1.5">
+                <AppleButton
+                  variant="secondary"
+                  size="compact"
+                  icon={<FolderOpen size={13} className="text-[var(--text-muted)]" />}
+                  onClick={() => void handleExport(true)}
+                >
+                  {t(lang, 'Export Split Folder...', 'Xuất thư mục Split...')}
+                </AppleButton>
+              </div>
+            )}
+            {row.conflicts.map((c, idx) => (
+              <p key={idx} className="type-footnote text-[var(--warning)]">
+                {lang === 'vi' ? c.resolutionVi : c.resolutionEn}
+              </p>
+            ))}
+          </div>
+        </AppleDisclosure>
       </div>
-    </aside>
+    </motion.aside>
   );
 }
 
@@ -389,7 +422,9 @@ function KvRow({ label, value, mono }: { label: string; value: string; mono?: bo
     <div className="flex flex-wrap items-baseline gap-1.5">
       <span className="font-semibold text-[var(--text-muted)] shrink-0">{label}:</span>
       <span
-        className={`text-[var(--text-primary)] break-all ${mono ? 'font-mono text-[11.5px]' : ''}`}
+        className={`text-[var(--text-primary)] tabular-nums break-all ${
+          mono ? 'font-mono-code text-[11.5px]' : ''
+        }`}
       >
         {value}
       </span>
