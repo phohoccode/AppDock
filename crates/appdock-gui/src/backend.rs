@@ -1,0 +1,979 @@
+//! Non-blocking Tokio actor backend bridging `appdock-gui` with `appdock-core`,
+//! `appdock-safety`, `appdock-classify`, and `appdock-store`.
+//!
+//! Security & architecture guarantees:
+//! - GUI NEVER calls ADB mutation commands directly.
+//! - Sealed `ValidatedExecutionPlan` instances live ONLY inside this backend (keyed by `plan_id`);
+//!   the GUI receives only the inspectable `DryRunReport`.
+//! - Changing device or Android user immediately cancels the previous view's `CancellationToken`
+//!   and bumps `view_generation` so stale background responses are discarded.
+//! - Bounded concurrency (`Semaphore`) protects ADB transport from flooding.
+
+use appdock_adb::{AdbClient, AdbDeviceState, AdbServerInfo, AdbTransport};
+use appdock_android::{
+    AndroidUser, DeviceFingerprint, LogicalDevice, PackageDetails, PackageId, PackageStateCounts,
+    ScannedPackage, deduplicate_devices, discover_users, inspect_package_details,
+    probe_device_fingerprint, scan_packages_for_user,
+};
+use appdock_classify::{ClassificationEngine, ClassificationResult, ExternalUadFeed};
+use appdock_core::{
+    BatchExecutionReport, BatchExecutor, DeviceLockRegistry, DryRunPlanner, DryRunReport,
+    ExecutionOptions, ReconciliationReport, RecoveryEngine, SinglePackageLiveState, SnapshotEngine,
+    UndoPlanProposal, verify_single_package_state,
+};
+use appdock_safety::{
+    DynamicProtectionSnapshot, OperationTarget, PackageAction, PlanItemRequest, PlanRequest,
+    SafetyMode, UserAcknowledgments, ValidatedExecutionPlan, probe_dynamic_protections,
+};
+use appdock_store::{
+    AppDockStore, JournalItemRecord, JournalOperationRecord, PackageStateSnapshot,
+};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
+use tokio::sync::{Semaphore, mpsc};
+use tokio_util::sync::CancellationToken;
+use tracing::{info, warn};
+
+/// View-ready row combining a scanned package with its explainable classification verdict.
+#[derive(Debug, Clone)]
+pub struct PackageRowView {
+    pub package: ScannedPackage,
+    pub classification: ClassificationResult,
+}
+
+/// Summary of an operation and its journal items for History view.
+#[derive(Debug, Clone)]
+pub struct OperationHistoryEntry {
+    pub operation: JournalOperationRecord,
+    pub items: Vec<JournalItemRecord>,
+}
+
+/// Commands sent from UI thread (non-blocking `try_send`) to the Tokio backend actor.
+#[derive(Debug)]
+pub enum UiCommand {
+    RefreshDevices,
+    SelectDevice {
+        physical_serial: String,
+    },
+    SelectUser {
+        user_id: u32,
+    },
+    RefreshPackages {
+        include_sizes: bool,
+    },
+    InspectPackage {
+        package_id: PackageId,
+    },
+    BuildDryRun {
+        mode: SafetyMode,
+        downgrade_system_uninstall: bool,
+        items: Vec<PlanItemRequest>,
+    },
+    ExecutePlan {
+        plan_id: String,
+        ack: UserAcknowledgments,
+        capture_snapshot_first: bool,
+    },
+    CancelActiveBatch,
+    CaptureSnapshot {
+        label: String,
+    },
+    ReconcileJournal,
+    BuildUndoForOperation {
+        op_id: String,
+    },
+    RefreshHistory,
+    LoadExternalUadFeed {
+        path: PathBuf,
+        license_acknowledged: bool,
+    },
+    ClearExternalUadFeed,
+    ConnectWifi {
+        endpoint: String,
+    },
+    PairWireless {
+        endpoint: String,
+        code: String,
+    },
+}
+
+/// Events pushed from Tokio backend back to the UI thread.
+#[derive(Debug)]
+pub enum UiEvent {
+    ServerReady(AdbServerInfo),
+    DevicesUpdated {
+        devices: Vec<LogicalDevice>,
+        unauthorized_serials: Vec<String>,
+    },
+    DeviceSelected {
+        view_gen: u64,
+        session_gen: u64,
+        device: DeviceFingerprint,
+        users: Vec<AndroidUser>,
+        preferred_user_id: Option<u32>,
+        unresolved_journal_count: usize,
+    },
+    PackagesLoaded {
+        view_gen: u64,
+        user_id: u32,
+        rows: Vec<PackageRowView>,
+        counts: PackageStateCounts,
+        dynamic: DynamicProtectionSnapshot,
+        elapsed_ms: u64,
+        round_trips: u32,
+    },
+    PackageDetailsLoaded {
+        view_gen: u64,
+        details: PackageDetails,
+    },
+    PackageDeltaUpdated {
+        view_gen: u64,
+        package_id: PackageId,
+        live_state: SinglePackageLiveState,
+    },
+    DryRunReady {
+        view_gen: u64,
+        report: DryRunReport,
+    },
+    BatchStarted {
+        plan_id: String,
+        total_steps: usize,
+    },
+    BatchFinished {
+        report: BatchExecutionReport,
+    },
+    SnapshotCaptured(PackageStateSnapshot),
+    JournalReconciled(ReconciliationReport),
+    UndoProposalReady(UndoPlanProposal),
+    HistoryLoaded {
+        operations: Vec<OperationHistoryEntry>,
+        snapshots: Vec<PackageStateSnapshot>,
+    },
+    CatalogStatusChanged {
+        baseline_rules: usize,
+        baseline_version: String,
+        external_rules: usize,
+        external_label: Option<String>,
+    },
+    StatusNotice(String),
+    ErrorNotice(String),
+}
+
+/// Testable handle owned by the GUI (or automated tests) communicating over async channels.
+#[derive(Debug)]
+pub struct GuiController {
+    cmd_tx: mpsc::UnboundedSender<UiCommand>,
+    evt_rx: mpsc::UnboundedReceiver<UiEvent>,
+    active_view_gen: Arc<AtomicU64>,
+    _runtime: Option<tokio::runtime::Runtime>,
+}
+
+impl GuiController {
+    /// Spawns a production background Tokio runtime talking to the local ADB smart socket.
+    pub fn spawn_default(repaint_cb: Arc<dyn Fn() + Send + Sync>) -> Result<Self, String> {
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .map_err(|e| format!("Failed to create Tokio runtime: {e}"))?;
+
+        let db_path = appdock_store::default_db_path();
+        let store = AppDockStore::open(&db_path)
+            .map_err(|e| format!("Failed to open SQLite store '{}': {e}", db_path.display()))?;
+        let classify = ClassificationEngine::with_cleanroom_baseline()
+            .map_err(|e| format!("Failed to load clean-room catalog: {e}"))?;
+        let adb = Arc::new(AdbClient::default());
+
+        let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
+        let (evt_tx, evt_rx) = mpsc::unbounded_channel();
+        let active_view_gen = Arc::new(AtomicU64::new(0));
+
+        let actor = BackendActor::new(
+            adb.clone(),
+            Some(adb),
+            store,
+            classify,
+            evt_tx,
+            repaint_cb,
+            Arc::clone(&active_view_gen),
+        );
+        rt.spawn(actor.run(cmd_rx));
+
+        Ok(Self {
+            cmd_tx,
+            evt_rx,
+            active_view_gen,
+            _runtime: Some(rt),
+        })
+    }
+
+    /// Spawns the backend actor on an existing Tokio runtime with an injected `AdbTransport`
+    /// and `AppDockStore` (used for automated GUI-backend integration tests).
+    pub fn spawn_on_current_runtime(
+        transport: Arc<dyn AdbTransport>,
+        store: AppDockStore,
+        classify: ClassificationEngine,
+    ) -> Self {
+        let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
+        let (evt_tx, evt_rx) = mpsc::unbounded_channel();
+        let active_view_gen = Arc::new(AtomicU64::new(0));
+
+        let actor = BackendActor::new(
+            transport,
+            None,
+            store,
+            classify,
+            evt_tx,
+            Arc::new(|| {}),
+            Arc::clone(&active_view_gen),
+        );
+        tokio::spawn(actor.run(cmd_rx));
+
+        Self {
+            cmd_tx,
+            evt_rx,
+            active_view_gen,
+            _runtime: None,
+        }
+    }
+
+    pub fn send(&self, cmd: UiCommand) {
+        let _ = self.cmd_tx.send(cmd);
+    }
+
+    pub fn drain_events(&mut self) -> Vec<UiEvent> {
+        let mut out = Vec::new();
+        while let Ok(ev) = self.evt_rx.try_recv() {
+            out.push(ev);
+        }
+        out
+    }
+
+    pub async fn recv_event(&mut self) -> Option<UiEvent> {
+        self.evt_rx.recv().await
+    }
+
+    pub fn current_view_gen(&self) -> u64 {
+        self.active_view_gen.load(Ordering::SeqCst)
+    }
+}
+
+struct BackendActor {
+    transport: Arc<dyn AdbTransport>,
+    raw_adb: Option<Arc<AdbClient>>,
+    store: AppDockStore,
+    locks: DeviceLockRegistry,
+    classify: ClassificationEngine,
+    external_label: Option<String>,
+    evt_tx: mpsc::UnboundedSender<UiEvent>,
+    repaint_cb: Arc<dyn Fn() + Send + Sync>,
+    active_view_gen: Arc<AtomicU64>,
+    session_gen: Arc<AtomicU64>,
+    inspect_sem: Arc<Semaphore>,
+
+    devices: Vec<LogicalDevice>,
+    selected_device: Option<DeviceFingerprint>,
+    selected_user_id: Option<u32>,
+    last_dynamic: Option<DynamicProtectionSnapshot>,
+    /// Sealed execution plans live strictly inside the backend (GUI cannot forge/mutate them).
+    pending_plans: HashMap<String, ValidatedExecutionPlan>,
+    view_cancel: CancellationToken,
+    batch_cancel: Option<CancellationToken>,
+}
+
+impl BackendActor {
+    fn new(
+        transport: Arc<dyn AdbTransport>,
+        raw_adb: Option<Arc<AdbClient>>,
+        store: AppDockStore,
+        classify: ClassificationEngine,
+        evt_tx: mpsc::UnboundedSender<UiEvent>,
+        repaint_cb: Arc<dyn Fn() + Send + Sync>,
+        active_view_gen: Arc<AtomicU64>,
+    ) -> Self {
+        Self {
+            transport,
+            raw_adb,
+            store,
+            locks: DeviceLockRegistry::default(),
+            classify,
+            external_label: None,
+            evt_tx,
+            repaint_cb,
+            active_view_gen,
+            session_gen: Arc::new(AtomicU64::new(1)),
+            inspect_sem: Arc::new(Semaphore::new(2)),
+            devices: Vec::new(),
+            selected_device: None,
+            selected_user_id: None,
+            last_dynamic: None,
+            pending_plans: HashMap::new(),
+            view_cancel: CancellationToken::new(),
+            batch_cancel: None,
+        }
+    }
+
+    fn emit(&self, ev: UiEvent) {
+        let _ = self.evt_tx.send(ev);
+        (self.repaint_cb)();
+    }
+
+    fn bump_view_generation(&mut self) -> u64 {
+        self.view_cancel.cancel();
+        self.view_cancel = CancellationToken::new();
+        self.pending_plans.clear();
+        self.active_view_gen.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    async fn run(mut self, mut cmd_rx: mpsc::UnboundedReceiver<UiCommand>) {
+        self.emit(UiEvent::CatalogStatusChanged {
+            baseline_rules: self.classify.baseline_len(),
+            baseline_version: self.classify.baseline_version().to_string(),
+            external_rules: self.classify.external_feed_len(),
+            external_label: self.external_label.clone(),
+        });
+
+        while let Some(cmd) = cmd_rx.recv().await {
+            self.handle_command(cmd).await;
+        }
+        self.view_cancel.cancel();
+        if let Some(bc) = self.batch_cancel.take() {
+            bc.cancel();
+        }
+    }
+
+    async fn handle_command(&mut self, cmd: UiCommand) {
+        match cmd {
+            UiCommand::RefreshDevices => self.cmd_refresh_devices().await,
+            UiCommand::SelectDevice { physical_serial } => {
+                self.cmd_select_device(&physical_serial).await;
+            }
+            UiCommand::SelectUser { user_id } => self.cmd_select_user(user_id).await,
+            UiCommand::RefreshPackages { include_sizes } => {
+                self.cmd_refresh_packages(include_sizes).await;
+            }
+            UiCommand::InspectPackage { package_id } => self.cmd_inspect_package(package_id),
+            UiCommand::BuildDryRun {
+                mode,
+                downgrade_system_uninstall,
+                items,
+            } => {
+                self.cmd_build_dry_run(mode, downgrade_system_uninstall, items)
+                    .await;
+            }
+            UiCommand::ExecutePlan {
+                plan_id,
+                ack,
+                capture_snapshot_first,
+            } => {
+                self.cmd_execute_plan(&plan_id, ack, capture_snapshot_first)
+                    .await;
+            }
+            UiCommand::CancelActiveBatch => {
+                if let Some(ref c) = self.batch_cancel {
+                    c.cancel();
+                    self.emit(UiEvent::StatusNotice(
+                        "Cancellation requested; waiting for in-flight step to finish cleanly."
+                            .into(),
+                    ));
+                }
+            }
+            UiCommand::CaptureSnapshot { label } => self.cmd_capture_snapshot(label).await,
+            UiCommand::ReconcileJournal => self.cmd_reconcile_journal().await,
+            UiCommand::BuildUndoForOperation { op_id } => self.cmd_build_undo(&op_id),
+            UiCommand::RefreshHistory => self.cmd_refresh_history(),
+            UiCommand::LoadExternalUadFeed {
+                path,
+                license_acknowledged,
+            } => self.cmd_load_external_feed(&path, license_acknowledged),
+            UiCommand::ClearExternalUadFeed => {
+                self.classify.set_external_feed(None);
+                self.external_label = None;
+                self.emit(UiEvent::CatalogStatusChanged {
+                    baseline_rules: self.classify.baseline_len(),
+                    baseline_version: self.classify.baseline_version().to_string(),
+                    external_rules: 0,
+                    external_label: None,
+                });
+                self.emit(UiEvent::StatusNotice(
+                    "Cleared external UAD-NG feed; using AppDock clean-room catalog only.".into(),
+                ));
+            }
+            UiCommand::ConnectWifi { endpoint } => self.cmd_connect_wifi(&endpoint).await,
+            UiCommand::PairWireless { endpoint, code } => {
+                self.cmd_pair_wireless(&endpoint, &code).await;
+            }
+        }
+    }
+
+    async fn cmd_refresh_devices(&mut self) {
+        match self.transport.ensure_server_ready().await {
+            Ok(info) => self.emit(UiEvent::ServerReady(info)),
+            Err(e) => {
+                self.emit(UiEvent::ErrorNotice(format!("ADB server error: {e}")));
+                return;
+            }
+        }
+
+        let entries = match self.transport.list_devices().await {
+            Ok(e) => e,
+            Err(e) => {
+                self.emit(UiEvent::ErrorNotice(format!("Failed to list devices: {e}")));
+                return;
+            }
+        };
+
+        let unauthorized: Vec<String> = entries
+            .iter()
+            .filter(|e| e.state == AdbDeviceState::Unauthorized)
+            .map(|e| e.serial.clone())
+            .collect();
+
+        let mut probed = Vec::new();
+        for entry in entries.iter().filter(|e| e.state == AdbDeviceState::Device) {
+            match probe_device_fingerprint(self.transport.as_ref(), entry, CancellationToken::new())
+                .await
+            {
+                Ok(fp) => probed.push(fp),
+                Err(e) => warn!(serial = %entry.serial, error = %e, "Device probe skipped"),
+            }
+        }
+
+        let logical = deduplicate_devices(probed);
+        self.devices.clone_from(&logical);
+        self.emit(UiEvent::DevicesUpdated {
+            devices: logical.clone(),
+            unauthorized_serials: unauthorized,
+        });
+
+        // Auto-select first device if none selected yet.
+        if self.selected_device.is_none()
+            && let Some(first) = logical.first()
+        {
+            self.cmd_select_device(&first.primary.physical_serial).await;
+        }
+    }
+
+    async fn cmd_select_device(&mut self, physical_serial: &str) {
+        let Some(dev) = self
+            .devices
+            .iter()
+            .find(|d| d.primary.physical_serial == physical_serial)
+            .map(|d| d.primary.clone())
+        else {
+            self.emit(UiEvent::ErrorNotice(format!(
+                "Device '{physical_serial}' is no longer connected."
+            )));
+            return;
+        };
+
+        let view_gen = self.bump_view_generation();
+        let sess_gen = self.session_gen.fetch_add(1, Ordering::SeqCst) + 1;
+        self.selected_device = Some(dev.clone());
+        self.selected_user_id = None;
+        self.last_dynamic = None;
+
+        let users_res = discover_users(
+            self.transport.as_ref(),
+            &dev.transport_serial,
+            dev.sdk_int,
+            self.view_cancel.clone(),
+        )
+        .await;
+
+        let users_report = match users_res {
+            Ok(r) => r,
+            Err(e) => {
+                self.emit(UiEvent::ErrorNotice(format!(
+                    "Failed to discover Android users: {e}"
+                )));
+                return;
+            }
+        };
+
+        let preferred_uid = users_report.preferred_user().map(|u| u.id);
+        let unresolved_count = self
+            .store
+            .find_items_requiring_reconciliation(&dev.physical_serial)
+            .ok()
+            .map_or(0, |v| v.len());
+
+        self.emit(UiEvent::DeviceSelected {
+            view_gen,
+            session_gen: sess_gen,
+            device: dev,
+            users: users_report.users,
+            preferred_user_id: preferred_uid,
+            unresolved_journal_count: unresolved_count,
+        });
+
+        self.cmd_refresh_history();
+
+        if let Some(uid) = preferred_uid {
+            self.selected_user_id = Some(uid);
+            self.load_packages_for_current_view(view_gen, uid, false)
+                .await;
+        }
+    }
+
+    async fn cmd_select_user(&mut self, user_id: u32) {
+        if self.selected_device.is_none() {
+            return;
+        }
+        let view_gen = self.bump_view_generation();
+        self.selected_user_id = Some(user_id);
+        self.last_dynamic = None;
+        self.load_packages_for_current_view(view_gen, user_id, false)
+            .await;
+    }
+
+    async fn cmd_refresh_packages(&mut self, include_sizes: bool) {
+        let Some(uid) = self.selected_user_id else {
+            return;
+        };
+        let view_gen = self.bump_view_generation();
+        self.load_packages_for_current_view(view_gen, uid, include_sizes)
+            .await;
+    }
+
+    async fn load_packages_for_current_view(
+        &mut self,
+        view_gen: u64,
+        user_id: u32,
+        include_sizes: bool,
+    ) {
+        let Some(dev) = self.selected_device.clone() else {
+            return;
+        };
+        let cancel = self.view_cancel.clone();
+
+        let scan = match scan_packages_for_user(
+            self.transport.as_ref(),
+            &dev.transport_serial,
+            user_id,
+            dev.sdk_int,
+            include_sizes,
+            cancel.clone(),
+        )
+        .await
+        {
+            Ok(s) => s,
+            Err(e) => {
+                if !cancel.is_cancelled() {
+                    self.emit(UiEvent::ErrorNotice(format!("Package scan failed: {e}")));
+                }
+                return;
+            }
+        };
+
+        let dynamic = match probe_dynamic_protections(
+            self.transport.as_ref(),
+            &dev.transport_serial,
+            user_id,
+            dev.sdk_int,
+            cancel.clone(),
+        )
+        .await
+        {
+            Ok(d) => d,
+            Err(e) => {
+                if !cancel.is_cancelled() {
+                    self.emit(UiEvent::ErrorNotice(format!(
+                        "Dynamic safety probe failed (fail-closed active): {e}"
+                    )));
+                }
+                DynamicProtectionSnapshot {
+                    user_id,
+                    ..DynamicProtectionSnapshot::default()
+                }
+            }
+        };
+
+        if cancel.is_cancelled() || self.active_view_gen.load(Ordering::SeqCst) != view_gen {
+            return;
+        }
+
+        let rows: Vec<PackageRowView> = scan
+            .packages
+            .into_iter()
+            .map(|package| {
+                let classification =
+                    self.classify
+                        .classify(&package.package_id, &dev, Some(&dynamic));
+                PackageRowView {
+                    package,
+                    classification,
+                }
+            })
+            .collect();
+
+        self.last_dynamic = Some(dynamic.clone());
+        self.emit(UiEvent::PackagesLoaded {
+            view_gen,
+            user_id,
+            rows,
+            counts: scan.counts,
+            dynamic,
+            elapsed_ms: scan.elapsed_ms,
+            round_trips: scan.round_trips + 1,
+        });
+    }
+
+    fn cmd_inspect_package(&self, package_id: PackageId) {
+        let (Some(dev), Some(uid)) = (self.selected_device.clone(), self.selected_user_id) else {
+            return;
+        };
+        let view_gen = self.active_view_gen.load(Ordering::SeqCst);
+        let cancel = self.view_cancel.clone();
+        let transport = Arc::clone(&self.transport);
+        let sem = Arc::clone(&self.inspect_sem);
+        let evt_tx = self.evt_tx.clone();
+        let repaint = Arc::clone(&self.repaint_cb);
+        let active_gen = Arc::clone(&self.active_view_gen);
+
+        tokio::spawn(async move {
+            let Ok(_permit) = sem.acquire_owned().await else {
+                return;
+            };
+            if cancel.is_cancelled() || active_gen.load(Ordering::SeqCst) != view_gen {
+                return;
+            }
+            match inspect_package_details(
+                transport.as_ref(),
+                &dev.transport_serial,
+                &package_id,
+                uid,
+                dev.sdk_int,
+                cancel.clone(),
+            )
+            .await
+            {
+                Ok(details) => {
+                    if !cancel.is_cancelled() && active_gen.load(Ordering::SeqCst) == view_gen {
+                        let _ = evt_tx.send(UiEvent::PackageDetailsLoaded { view_gen, details });
+                        repaint();
+                    }
+                }
+                Err(e) => {
+                    if !cancel.is_cancelled() {
+                        let _ = evt_tx.send(UiEvent::ErrorNotice(format!(
+                            "Failed to inspect {package_id}: {e}"
+                        )));
+                        repaint();
+                    }
+                }
+            }
+        });
+    }
+
+    async fn cmd_build_dry_run(
+        &mut self,
+        mode: SafetyMode,
+        downgrade_system_uninstall: bool,
+        mut items: Vec<PlanItemRequest>,
+    ) {
+        let (Some(dev), Some(uid)) = (self.selected_device.clone(), self.selected_user_id) else {
+            self.emit(UiEvent::ErrorNotice(
+                "Select an Android device and user first.".into(),
+            ));
+            return;
+        };
+
+        // Enrich `known_needed_by` from ClassificationEngine (informational warnings only).
+        for item in &mut items {
+            if item.known_needed_by.is_empty() {
+                let c = self
+                    .classify
+                    .classify(&item.package_id, &dev, self.last_dynamic.as_ref());
+                item.known_needed_by = c.needed_by;
+            }
+        }
+
+        let target = OperationTarget {
+            physical_serial: dev.physical_serial.clone(),
+            transport_serial: dev.transport_serial.clone(),
+            session_generation: self.session_gen.load(Ordering::SeqCst),
+            user_id: uid,
+        };
+        let req = PlanRequest {
+            target,
+            mode,
+            downgrade_system_uninstall_to_disable: downgrade_system_uninstall,
+            max_plan_age_secs: Some(300),
+            items,
+        };
+
+        let view_gen = self.active_view_gen.load(Ordering::SeqCst);
+        match DryRunPlanner::build_plan(
+            self.transport.as_ref(),
+            &dev,
+            &req,
+            self.view_cancel.clone(),
+        )
+        .await
+        {
+            Ok(out) => {
+                self.pending_plans
+                    .insert(out.plan.plan_id().to_string(), out.plan);
+                self.emit(UiEvent::DryRunReady {
+                    view_gen,
+                    report: out.report,
+                });
+            }
+            Err(e) => {
+                self.emit(UiEvent::ErrorNotice(format!("Dry Run failed: {e}")));
+            }
+        }
+    }
+
+    async fn cmd_execute_plan(
+        &mut self,
+        plan_id: &str,
+        ack: UserAcknowledgments,
+        capture_snapshot_first: bool,
+    ) {
+        let Some(plan) = self.pending_plans.remove(plan_id) else {
+            self.emit(UiEvent::ErrorNotice(
+                "Execution rejected: Dry Run plan is missing or expired. Run Dry Run again.".into(),
+            ));
+            return;
+        };
+
+        let Some(dev) = self.selected_device.clone() else {
+            self.emit(UiEvent::ErrorNotice("No active device selected.".into()));
+            return;
+        };
+
+        let snapshot_id = if capture_snapshot_first {
+            let snap_res = SnapshotEngine::capture_snapshot(
+                self.transport.as_ref(),
+                &mut self.store,
+                &dev,
+                plan.target().user_id,
+                format!("Auto pre-operation ({})", plan.plan_id()),
+                CancellationToken::new(),
+            )
+            .await;
+            match snap_res {
+                Ok(snap) => {
+                    let id = snap.snapshot_id.clone();
+                    self.emit(UiEvent::SnapshotCaptured(snap));
+                    Some(id)
+                }
+                Err(e) => {
+                    self.emit(UiEvent::ErrorNotice(format!(
+                        "Pre-operation snapshot failed; aborting mutation for safety: {e}"
+                    )));
+                    return;
+                }
+            }
+        } else {
+            None
+        };
+
+        let batch_cancel = CancellationToken::new();
+        self.batch_cancel = Some(batch_cancel.clone());
+        self.emit(UiEvent::BatchStarted {
+            plan_id: plan.plan_id().to_string(),
+            total_steps: plan.steps().len(),
+        });
+
+        let sess_gen = Arc::clone(&self.session_gen);
+        let exec_res = BatchExecutor::execute(
+            self.transport.as_ref(),
+            &mut self.store,
+            &self.locks,
+            &plan,
+            ack,
+            ExecutionOptions {
+                snapshot_id,
+                ..ExecutionOptions::default()
+            },
+            move || sess_gen.load(Ordering::SeqCst),
+            batch_cancel,
+        )
+        .await;
+        self.batch_cancel = None;
+
+        match exec_res {
+            Ok(report) => {
+                let view_gen = self.active_view_gen.load(Ordering::SeqCst);
+                // Targeted single-package delta refresh (never rescans all 400+ packages!).
+                for rec in &report.records {
+                    if let Ok(live_state) = verify_single_package_state(
+                        self.transport.as_ref(),
+                        &plan.target().transport_serial,
+                        &rec.package_id,
+                        plan.target().user_id,
+                        plan.device_sdk(),
+                        Duration::from_secs(8),
+                        CancellationToken::new(),
+                    )
+                    .await
+                    {
+                        self.emit(UiEvent::PackageDeltaUpdated {
+                            view_gen,
+                            package_id: rec.package_id.clone(),
+                            live_state,
+                        });
+                    }
+                }
+                self.emit(UiEvent::BatchFinished { report });
+                self.cmd_refresh_history();
+            }
+            Err(e) => {
+                self.emit(UiEvent::ErrorNotice(format!(
+                    "Execution blocked/failed: {e}"
+                )));
+            }
+        }
+    }
+
+    async fn cmd_capture_snapshot(&mut self, label: String) {
+        let (Some(dev), Some(uid)) = (self.selected_device.clone(), self.selected_user_id) else {
+            return;
+        };
+        let res = SnapshotEngine::capture_snapshot(
+            self.transport.as_ref(),
+            &mut self.store,
+            &dev,
+            uid,
+            label,
+            self.view_cancel.clone(),
+        )
+        .await;
+        match res {
+            Ok(snap) => {
+                self.emit(UiEvent::SnapshotCaptured(snap));
+                self.cmd_refresh_history();
+            }
+            Err(e) => self.emit(UiEvent::ErrorNotice(format!("Snapshot failed: {e}"))),
+        }
+    }
+
+    async fn cmd_reconcile_journal(&mut self) {
+        let Some(dev) = self.selected_device.clone() else {
+            return;
+        };
+        let res = RecoveryEngine::reconcile_device_journal(
+            self.transport.as_ref(),
+            &mut self.store,
+            &dev,
+            self.view_cancel.clone(),
+        )
+        .await;
+        match res {
+            Ok(rep) => {
+                self.emit(UiEvent::JournalReconciled(rep));
+                self.cmd_refresh_history();
+            }
+            Err(e) => self.emit(UiEvent::ErrorNotice(format!("Reconciliation failed: {e}"))),
+        }
+    }
+
+    fn cmd_build_undo(&self, op_id: &str) {
+        match RecoveryEngine::build_undo_proposal(&self.store, op_id) {
+            Ok(prop) => self.emit(UiEvent::UndoProposalReady(prop)),
+            Err(e) => self.emit(UiEvent::ErrorNotice(format!("Undo proposal failed: {e}"))),
+        }
+    }
+
+    fn cmd_refresh_history(&self) {
+        let Some(dev) = self.selected_device.as_ref() else {
+            return;
+        };
+        let snap_ids = self
+            .store
+            .list_snapshots_for_device(&dev.physical_serial, self.selected_user_id)
+            .unwrap_or_default();
+        let mut snapshots = Vec::new();
+        for id in snap_ids.into_iter().take(20) {
+            if let Ok(Some(s)) = self.store.load_snapshot(&id) {
+                snapshots.push(s);
+            }
+        }
+
+        let mut operations = Vec::new();
+        if let Ok(ops) = self.store.list_recent_operations(&dev.physical_serial, 30) {
+            for op in ops {
+                let items = self
+                    .store
+                    .list_operation_items(&op.op_id)
+                    .unwrap_or_default();
+                operations.push(OperationHistoryEntry {
+                    operation: op,
+                    items,
+                });
+            }
+        }
+
+        self.emit(UiEvent::HistoryLoaded {
+            operations,
+            snapshots,
+        });
+    }
+
+    fn cmd_load_external_feed(&mut self, path: &Path, license_acknowledged: bool) {
+        match ExternalUadFeed::from_file(path, license_acknowledged) {
+            Ok(feed) => {
+                let count = feed.len();
+                let label = feed.source_label.clone();
+                self.classify.set_external_feed(Some(feed));
+                self.external_label = Some(label.clone());
+                self.emit(UiEvent::CatalogStatusChanged {
+                    baseline_rules: self.classify.baseline_len(),
+                    baseline_version: self.classify.baseline_version().to_string(),
+                    external_rules: count,
+                    external_label: Some(label.clone()),
+                });
+                self.emit(UiEvent::StatusNotice(format!(
+                    "Loaded external feed '{label}' ({count} valid entries, GPL-3.0). Refresh packages to apply."
+                )));
+            }
+            Err(e) => self.emit(UiEvent::ErrorNotice(format!(
+                "Failed to load external feed: {e}"
+            ))),
+        }
+    }
+
+    async fn cmd_connect_wifi(&mut self, endpoint: &str) {
+        let Some(ref adb) = self.raw_adb else {
+            return;
+        };
+        match adb.connect_wifi(endpoint).await {
+            Ok(msg) => {
+                info!(endpoint, msg, "Wireless ADB connected");
+                self.emit(UiEvent::StatusNotice(msg));
+                self.cmd_refresh_devices().await;
+            }
+            Err(e) => self.emit(UiEvent::ErrorNotice(format!("Wi-Fi connect failed: {e}"))),
+        }
+    }
+
+    async fn cmd_pair_wireless(&mut self, endpoint: &str, code: &str) {
+        let Some(ref adb) = self.raw_adb else {
+            return;
+        };
+        match adb.pair_wireless(endpoint, code).await {
+            Ok(msg) => {
+                info!(endpoint, msg, "Wireless Debugging paired");
+                self.emit(UiEvent::StatusNotice(msg));
+            }
+            Err(e) => self.emit(UiEvent::ErrorNotice(format!(
+                "Wireless pairing failed: {e}"
+            ))),
+        }
+    }
+}
+
+/// Helper to build a single-package `PlanItemRequest` cleanly.
+pub fn single_action_request(package_id: PackageId, action: PackageAction) -> PlanItemRequest {
+    PlanItemRequest {
+        package_id,
+        action,
+        known_needed_by: Vec::new(),
+    }
+}

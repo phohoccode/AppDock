@@ -1,0 +1,41 @@
+[package]
+name = "appdock-gui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "appdock"
+path = "src/main.rs"
+
+[lib]
+name = "appdock_gui"
+path = "src/lib.rs"
+
+[dependencies]
+appdock-adb.workspace = true
+appdock-android.workspace = true
+appdock-classify.workspace = true
+appdock-core.workspace = true
+appdock-safety.workspace = true
+appdock-store.workspace = true
+eframe.workspace = true
+egui.workspace = true
+egui_extras.workspace = true
+image.workspace = true
+jiff.workspace = true
+rfd.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

@@ -212,23 +212,35 @@ impl BatchExecutor {
                     ),
                 });
             }
+            let mut rem_launchers = live_dyn.all_launchers.clone();
+            let mut rem_imes = live_dyn.enabled_imes.clone();
+            let mut rem_webviews = live_dyn.valid_webviews.clone();
             for step in plan
                 .steps()
                 .iter()
                 .filter(|s| s.effective_action.is_destructive())
             {
                 let pkg = &step.package_id;
+                let removes_last_launcher = rem_launchers.contains(pkg) && rem_launchers.len() <= 1;
+                let removes_last_ime = rem_imes.contains(pkg) && rem_imes.len() <= 1;
+                let removes_last_webview = rem_webviews.contains(pkg) && rem_webviews.len() <= 1;
                 if live_dyn.is_mdm_owner(pkg)
                     || live_dyn.active_launcher.as_ref() == Some(pkg)
                     || live_dyn.active_ime.as_ref() == Some(pkg)
                     || live_dyn.active_webview.as_ref() == Some(pkg)
+                    || removes_last_launcher
+                    || removes_last_ime
+                    || removes_last_webview
                 {
                     return Err(CoreError::PreExecutionSafetyDegraded {
                         reason: format!(
-                            "package '{pkg}' became dynamically protected (Launcher/IME/WebView/MDM) after Dry Run"
+                            "package '{pkg}' became dynamically protected or last-remaining (Launcher/IME/WebView/MDM) after Dry Run"
                         ),
                     });
                 }
+                rem_launchers.remove(pkg);
+                rem_imes.remove(pkg);
+                rem_webviews.remove(pkg);
             }
         }
 

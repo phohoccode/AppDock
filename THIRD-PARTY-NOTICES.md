@@ -14,6 +14,13 @@ Clean-room AppDock debloat catalog rules (`catalog/`, Phase 3+) are licensed und
   - `crates/appdock-android/src/device.rs`: Single-round-trip `getprop` probing pattern and `physical_serial` vs `transport_serial` separation adapted from `iDock`'s `crates/idock-android/src/device.rs`.
   - `crates/appdock-store/src/fs.rs`: CWD-independent Unicode-safe platform path resolution and Windows-safe `atomic_write_file` adapted from `iDock`'s `crates/idock-core/src/platform_paths.rs`.
 
+## Embedded Fallback Fonts (`epaint_default_fonts`)
+
+The desktop GUI (`appdock-gui`) loads the host OS Unicode system font at runtime (e.g., Segoe UI on Windows) and retains `egui` / `epaint_default_fonts` fallback fonts:
+- **Hack** monospace font (`MIT` / `Bitstream Vera`)
+- **Ubuntu-Light** proportional font (`Ubuntu-font-1.0`, Canonical Ltd.)
+- **Emoji / icon fallback fonts** (`OFL-1.1` / `Apache-2.0`)
+
 ## Zero Copyleft Code or Data Bundled
 
-AppDock does **not** incorporate source code or bundled data files from GPL-3.0 or LGPL-3.0 projects (including `Universal-Debloater-Alliance/universal-android-debloater-next-generation`, `0x192/universal-android-debloater`, or `samolego/Canta`). All third-party crate dependencies are verified automatically via `cargo-deny` (`deny.toml`).
+AppDock does **not** incorporate source code or bundled data files from GPL-3.0 or LGPL-3.0 projects (including `Universal-Debloater-Alliance/universal-android-debloater-next-generation`, `0x192/universal-android-debloater`, or `samolego/Canta`). Users may optionally import their own external UAD-NG `uad_lists.json` file at runtime after acknowledging the upstream GPL-3.0 notice. All third-party crate dependencies are verified automatically via `cargo-deny` (`deny.toml`).

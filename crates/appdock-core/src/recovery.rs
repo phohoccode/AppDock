@@ -167,7 +167,7 @@ impl RecoveryEngine {
                 let all_applied = items.iter().all(|i| {
                     i.status == JournalItemStatus::Committed
                         || (i.status == JournalItemStatus::Reconciled
-                            && i.after_state.as_deref() == Some(i.wanted_state.as_str()))
+                            && item_reconciled_as_applied(i))
                 });
                 let new_status = if all_applied {
                     JournalOperationStatus::Completed
@@ -195,7 +195,7 @@ impl RecoveryEngine {
         for item in items.into_iter().rev() {
             let applied = item.status == JournalItemStatus::Committed
                 || (item.status == JournalItemStatus::Reconciled
-                    && item.after_state.as_deref() == Some(item.wanted_state.as_str()));
+                    && item_reconciled_as_applied(&item));
             if !applied {
                 continue;
             }
@@ -230,4 +230,10 @@ impl RecoveryEngine {
 
         Ok(proposal)
     }
+}
+
+fn item_reconciled_as_applied(item: &appdock_store::JournalItemRecord) -> bool {
+    item.after_state.as_deref() == Some(item.wanted_state.as_str())
+        || (item.action.starts_with("UninstallForUser")
+            && item.after_state.as_deref() == Some("Absent"))
 }

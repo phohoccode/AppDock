@@ -1,0 +1,494 @@
+//! UI view state, precomputed filter/sort index (never clones full list per frame),
+//! and event reducer enforcing stale `view_gen` filtering.
+
+use crate::backend::{OperationHistoryEntry, PackageRowView, UiEvent};
+use crate::i18n::Language;
+use crate::theme::ThemeMode;
+use appdock_adb::AdbServerInfo;
+use appdock_android::{
+    AndroidUser, DeviceFingerprint, LogicalDevice, PackageDetails, PackageId, PackageInstallState,
+    PackageOrigin, PackageStateCounts,
+};
+use appdock_classify::ClassificationTier;
+use appdock_core::{BatchExecutionReport, DryRunReport, SinglePackageLiveState};
+use appdock_safety::{DynamicProtectionSnapshot, SafetyMode, UserAcknowledgments};
+use appdock_store::PackageStateSnapshot;
+use std::collections::{BTreeSet, HashMap};
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum NavTab {
+    #[default]
+    Applications,
+    Debloat,
+    History,
+    Wireless,
+    Settings,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum CategoryFilter {
+    #[default]
+    All,
+    User,
+    System,
+    UpdatedSystem,
+    Disabled,
+    UninstalledForUser,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SortColumn {
+    #[default]
+    PackageId,
+    Origin,
+    State,
+    Tier,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct DryRunModalState {
+    pub report: Option<DryRunReport>,
+    pub ack: UserAcknowledgments,
+    pub capture_snapshot_first: bool,
+    pub show_adb_commands: bool,
+}
+
+#[derive(Debug)]
+#[allow(clippy::struct_excessive_bools)]
+pub struct AppState {
+    pub lang: Language,
+    pub theme: ThemeMode,
+    pub active_tab: NavTab,
+    pub safety_mode: SafetyMode,
+    pub downgrade_system_uninstall_in_safe: bool,
+
+    // Server & device state
+    pub server_info: Option<AdbServerInfo>,
+    pub devices: Vec<LogicalDevice>,
+    pub unauthorized_serials: Vec<String>,
+    pub active_device: Option<DeviceFingerprint>,
+    pub users: Vec<AndroidUser>,
+    pub active_user_id: Option<u32>,
+    pub active_view_gen: u64,
+    pub active_session_gen: u64,
+    pub unresolved_journal_count: usize,
+
+    // Package list + cached filtered/sorted indices (O(visible) virtualized rendering)
+    pub rows: Vec<PackageRowView>,
+    pub filtered_indices: Vec<usize>,
+    pub filter_dirty: bool,
+    pub counts: PackageStateCounts,
+    pub dynamic_protections: Option<DynamicProtectionSnapshot>,
+    pub last_scan_ms: Option<u64>,
+    pub last_scan_round_trips: Option<u32>,
+    pub loading_packages: bool,
+
+    // Search / Filter / Sort
+    pub search_query: String,
+    pub category_filter: CategoryFilter,
+    pub tier_filters: [bool; 6],
+    pub sort_col: SortColumn,
+    pub sort_asc: bool,
+
+    // Selection & Inspector
+    pub selected_packages: BTreeSet<PackageId>,
+    pub focused_package: Option<PackageId>,
+    pub details_cache: HashMap<PackageId, PackageDetails>,
+    pub inspector_open: bool,
+
+    // Dry Run, Batch execution, History & Snapshots
+    pub dry_run_modal: DryRunModalState,
+    pub batch_running: bool,
+    pub batch_total_steps: usize,
+    pub last_batch_report: Option<BatchExecutionReport>,
+    pub history_operations: Vec<OperationHistoryEntry>,
+    pub snapshots: Vec<PackageStateSnapshot>,
+
+    // Catalog & Wireless inputs
+    pub baseline_rules: usize,
+    pub baseline_version: String,
+    pub external_rules: usize,
+    pub external_label: Option<String>,
+    pub external_license_ack: bool,
+    pub wifi_connect_input: String,
+    pub wifi_pair_endpoint: String,
+    pub wifi_pair_code: String,
+
+    // Banners
+    pub status_banner: Option<String>,
+    pub error_banner: Option<String>,
+}
+
+impl Default for AppState {
+    fn default() -> Self {
+        Self {
+            lang: Language::English, // English default per Phase 3 specification
+            theme: ThemeMode::Dark,
+            active_tab: NavTab::Applications,
+            safety_mode: SafetyMode::Safe,
+            downgrade_system_uninstall_in_safe: true,
+            server_info: None,
+            devices: Vec::new(),
+            unauthorized_serials: Vec::new(),
+            active_device: None,
+            users: Vec::new(),
+            active_user_id: None,
+            active_view_gen: 0,
+            active_session_gen: 0,
+            unresolved_journal_count: 0,
+            rows: Vec::new(),
+            filtered_indices: Vec::new(),
+            filter_dirty: true,
+            counts: PackageStateCounts::default(),
+            dynamic_protections: None,
+            last_scan_ms: None,
+            last_scan_round_trips: None,
+            loading_packages: false,
+            search_query: String::new(),
+            category_filter: CategoryFilter::All,
+            tier_filters: [true; 6],
+            sort_col: SortColumn::PackageId,
+            sort_asc: true,
+            selected_packages: BTreeSet::new(),
+            focused_package: None,
+            details_cache: HashMap::new(),
+            inspector_open: true,
+            dry_run_modal: DryRunModalState {
+                capture_snapshot_first: true,
+                ..DryRunModalState::default()
+            },
+            batch_running: false,
+            batch_total_steps: 0,
+            last_batch_report: None,
+            history_operations: Vec::new(),
+            snapshots: Vec::new(),
+            baseline_rules: 0,
+            baseline_version: String::new(),
+            external_rules: 0,
+            external_label: None,
+            external_license_ack: false,
+            wifi_connect_input: String::new(),
+            wifi_pair_endpoint: String::new(),
+            wifi_pair_code: String::new(),
+            status_banner: None,
+            error_banner: None,
+        }
+    }
+}
+
+impl AppState {
+    /// Applies a backend event while strictly dropping stale `view_gen` responses.
+    pub fn apply_event(&mut self, ev: UiEvent) {
+        match ev {
+            UiEvent::ServerReady(info) => {
+                self.server_info = Some(info);
+            }
+            UiEvent::DevicesUpdated {
+                devices,
+                unauthorized_serials,
+            } => {
+                self.devices = devices;
+                self.unauthorized_serials = unauthorized_serials;
+            }
+            UiEvent::DeviceSelected {
+                view_gen,
+                session_gen,
+                device,
+                users,
+                preferred_user_id,
+                unresolved_journal_count,
+            } => {
+                if view_gen < self.active_view_gen {
+                    return;
+                }
+                self.active_view_gen = view_gen;
+                self.active_session_gen = session_gen;
+                self.active_device = Some(device);
+                self.users = users;
+                self.active_user_id = preferred_user_id;
+                self.unresolved_journal_count = unresolved_journal_count;
+                self.rows.clear();
+                self.filtered_indices.clear();
+                self.selected_packages.clear();
+                self.focused_package = None;
+                self.details_cache.clear();
+                self.dry_run_modal.report = None;
+                self.loading_packages = preferred_user_id.is_some();
+                self.filter_dirty = true;
+            }
+            UiEvent::PackagesLoaded {
+                view_gen,
+                user_id,
+                rows,
+                counts,
+                dynamic,
+                elapsed_ms,
+                round_trips,
+            } => {
+                if view_gen < self.active_view_gen {
+                    return;
+                }
+                self.active_view_gen = view_gen;
+                self.active_user_id = Some(user_id);
+                self.rows = rows;
+                self.counts = counts;
+                self.dynamic_protections = Some(dynamic);
+                self.last_scan_ms = Some(elapsed_ms);
+                self.last_scan_round_trips = Some(round_trips);
+                self.loading_packages = false;
+                self.selected_packages
+                    .retain(|id| self.rows.iter().any(|r| &r.package.package_id == id));
+                if self.focused_package.is_none() {
+                    self.focused_package = self
+                        .rows
+                        .iter()
+                        .find(|r| r.classification.safety_locked)
+                        .or_else(|| self.rows.first())
+                        .map(|r| r.package.package_id.clone());
+                }
+                self.filter_dirty = true;
+            }
+            UiEvent::PackageDetailsLoaded { view_gen, details } => {
+                if view_gen != self.active_view_gen {
+                    return;
+                }
+                self.details_cache
+                    .insert(details.package_id.clone(), details);
+            }
+            UiEvent::PackageDeltaUpdated {
+                view_gen,
+                package_id,
+                live_state,
+            } => {
+                if view_gen != self.active_view_gen {
+                    return;
+                }
+                match live_state {
+                    SinglePackageLiveState::Absent => {
+                        self.rows.retain(|r| r.package.package_id != package_id);
+                        self.selected_packages.remove(&package_id);
+                    }
+                    SinglePackageLiveState::Present { origin, state, .. } => {
+                        if let Some(row) = self
+                            .rows
+                            .iter_mut()
+                            .find(|r| r.package.package_id == package_id)
+                        {
+                            row.package.origin = origin;
+                            row.package.state = state;
+                        }
+                    }
+                }
+                self.recompute_counts();
+                self.filter_dirty = true;
+            }
+            UiEvent::DryRunReady { view_gen, report } => {
+                if view_gen != self.active_view_gen {
+                    return;
+                }
+                self.dry_run_modal = DryRunModalState {
+                    report: Some(report),
+                    ack: UserAcknowledgments::default(),
+                    capture_snapshot_first: true,
+                    show_adb_commands: self.safety_mode == SafetyMode::Expert,
+                };
+            }
+            UiEvent::BatchStarted { total_steps, .. } => {
+                self.batch_running = true;
+                self.batch_total_steps = total_steps;
+                self.dry_run_modal.report = None;
+            }
+            UiEvent::BatchFinished { report } => {
+                self.batch_running = false;
+                self.status_banner = Some(format!(
+                    "Operation {} finished: {:?} ({} step(s))",
+                    &report.op_id[..8.min(report.op_id.len())],
+                    report.status,
+                    report.records.len()
+                ));
+                self.last_batch_report = Some(report);
+                self.selected_packages.clear();
+            }
+            UiEvent::SnapshotCaptured(snap) => {
+                self.status_banner = Some(format!(
+                    "Package State Snapshot captured ({} packages, excludes app data).",
+                    snap.packages.len()
+                ));
+            }
+            UiEvent::JournalReconciled(rep) => {
+                self.unresolved_journal_count = 0;
+                self.status_banner = Some(format!(
+                    "Reconciled {} journal item(s) against live device state.",
+                    rep.reconciled_items.len()
+                ));
+            }
+            UiEvent::UndoProposalReady(prop) => {
+                self.status_banner = Some(format!(
+                    "Undo proposal ready: {} reversible package(s), {} non-reversible note(s).",
+                    prop.reversible_requests.len(),
+                    prop.non_reversible_notes.len()
+                ));
+            }
+            UiEvent::HistoryLoaded {
+                operations,
+                snapshots,
+            } => {
+                self.history_operations = operations;
+                self.snapshots = snapshots;
+            }
+            UiEvent::CatalogStatusChanged {
+                baseline_rules,
+                baseline_version,
+                external_rules,
+                external_label,
+            } => {
+                self.baseline_rules = baseline_rules;
+                self.baseline_version = baseline_version;
+                self.external_rules = external_rules;
+                self.external_label = external_label;
+            }
+            UiEvent::StatusNotice(msg) => {
+                self.status_banner = Some(msg);
+                self.error_banner = None;
+            }
+            UiEvent::ErrorNotice(msg) => {
+                self.loading_packages = false;
+                self.batch_running = false;
+                self.error_banner = Some(msg);
+            }
+        }
+    }
+
+    pub fn ensure_filtered(&mut self) {
+        if !self.filter_dirty {
+            return;
+        }
+        let q = self.search_query.trim().to_ascii_lowercase();
+        let debloat_tab = self.active_tab == NavTab::Debloat;
+
+        let mut indices: Vec<usize> = self
+            .rows
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| {
+                if debloat_tab
+                    && r.package.state == PackageInstallState::UninstalledForUser
+                    && self.category_filter != CategoryFilter::UninstalledForUser
+                {
+                    return false;
+                }
+                let cat_ok = match self.category_filter {
+                    CategoryFilter::All => true,
+                    CategoryFilter::User => r.package.origin == PackageOrigin::User,
+                    CategoryFilter::System => r.package.origin == PackageOrigin::System,
+                    CategoryFilter::UpdatedSystem => {
+                        r.package.origin == PackageOrigin::UpdatedSystem
+                    }
+                    CategoryFilter::Disabled => r.package.state == PackageInstallState::Disabled,
+                    CategoryFilter::UninstalledForUser => {
+                        r.package.state == PackageInstallState::UninstalledForUser
+                    }
+                };
+                if !cat_ok {
+                    return false;
+                }
+                let tier_idx = tier_filter_index(r.classification.tier);
+                if !self.tier_filters[tier_idx] {
+                    return false;
+                }
+                if !q.is_empty() {
+                    let id_match = r
+                        .package
+                        .package_id
+                        .as_str()
+                        .to_ascii_lowercase()
+                        .contains(&q);
+                    let sum_match = r
+                        .classification
+                        .summary_en
+                        .to_ascii_lowercase()
+                        .contains(&q)
+                        || r.classification
+                            .summary_vi
+                            .to_ascii_lowercase()
+                            .contains(&q);
+                    if !id_match && !sum_match {
+                        return false;
+                    }
+                }
+                true
+            })
+            .map(|(i, _)| i)
+            .collect();
+
+        indices.sort_by(|&a, &b| {
+            let ra = &self.rows[a];
+            let rb = &self.rows[b];
+            let ord = match self.sort_col {
+                SortColumn::PackageId => ra.package.package_id.cmp(&rb.package.package_id),
+                SortColumn::Origin => origin_rank(ra.package.origin)
+                    .cmp(&origin_rank(rb.package.origin))
+                    .then_with(|| ra.package.package_id.cmp(&rb.package.package_id)),
+                SortColumn::State => state_rank(ra.package.state)
+                    .cmp(&state_rank(rb.package.state))
+                    .then_with(|| ra.package.package_id.cmp(&rb.package.package_id)),
+                SortColumn::Tier => ra
+                    .classification
+                    .tier
+                    .cmp(&rb.classification.tier)
+                    .then_with(|| ra.package.package_id.cmp(&rb.package.package_id)),
+            };
+            if self.sort_asc { ord } else { ord.reverse() }
+        });
+
+        self.filtered_indices = indices;
+        self.filter_dirty = false;
+    }
+
+    fn recompute_counts(&mut self) {
+        let mut c = PackageStateCounts {
+            total: self.rows.len(),
+            ..PackageStateCounts::default()
+        };
+        for r in &self.rows {
+            match r.package.origin {
+                PackageOrigin::User => c.user += 1,
+                PackageOrigin::System => c.system += 1,
+                PackageOrigin::UpdatedSystem => c.updated_system += 1,
+            }
+            match r.package.state {
+                PackageInstallState::Enabled => c.enabled += 1,
+                PackageInstallState::Disabled => c.disabled += 1,
+                PackageInstallState::UninstalledForUser => c.uninstalled_for_user += 1,
+            }
+        }
+        self.counts = c;
+    }
+}
+
+pub const fn tier_filter_index(tier: ClassificationTier) -> usize {
+    match tier {
+        ClassificationTier::Recommended => 0,
+        ClassificationTier::Optional => 1,
+        ClassificationTier::Advanced => 2,
+        ClassificationTier::Expert => 3,
+        ClassificationTier::Unsafe => 4,
+        ClassificationTier::Unknown => 5,
+    }
+}
+
+const fn origin_rank(o: PackageOrigin) -> u8 {
+    match o {
+        PackageOrigin::User => 0,
+        PackageOrigin::UpdatedSystem => 1,
+        PackageOrigin::System => 2,
+    }
+}
+
+const fn state_rank(s: PackageInstallState) -> u8 {
+    match s {
+        PackageInstallState::Enabled => 0,
+        PackageInstallState::Disabled => 1,
+        PackageInstallState::UninstalledForUser => 2,
+    }
+}

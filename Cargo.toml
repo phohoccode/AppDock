@@ -6,9 +6,10 @@ members = [
     "crates/appdock-store",
     "crates/appdock-safety",
     "crates/appdock-core",
+    "crates/appdock-classify",
+    "crates/appdock-gui",
 ]
 # Future phases will add:
-# - Phase 3: crates/appdock-classify, crates/appdock-gui
 # - Phase 5: crates/appdock-cli
 
 [workspace.package]
@@ -25,6 +26,15 @@ appdock-adb = { path = "crates/appdock-adb" }
 appdock-android = { path = "crates/appdock-android" }
 appdock-store = { path = "crates/appdock-store" }
 appdock-safety = { path = "crates/appdock-safety" }
+appdock-core = { path = "crates/appdock-core" }
+appdock-classify = { path = "crates/appdock-classify" }
+
+# GUI (Phase 3)
+eframe = { version = "0.38", default-features = false, features = ["wgpu", "default_fonts"] }
+egui = "0.38"
+egui_extras = "0.38"
+image = { version = "0.25", default-features = false, features = ["png", "webp"] }
+rfd = "0.18"
 
 # Async & concurrency
 async-trait = "0.1"

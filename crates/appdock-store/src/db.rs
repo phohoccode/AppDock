@@ -612,6 +612,53 @@ impl AppDockStore {
         }))
     }
 
+    pub fn list_recent_operations(
+        &self,
+        physical_serial: &str,
+        limit: usize,
+    ) -> StoreResult<Vec<JournalOperationRecord>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT op_id, physical_serial, transport_serial, user_id, device_model,
+                    snapshot_id, status, created_at, finished_at
+             FROM operations
+             WHERE physical_serial = ?1
+             ORDER BY created_at DESC
+             LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(
+            params![physical_serial, i64::try_from(limit).unwrap_or(50)],
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, u32>(3)?,
+                    r.get::<_, String>(4)?,
+                    r.get::<_, Option<String>>(5)?,
+                    r.get::<_, String>(6)?,
+                    r.get::<_, String>(7)?,
+                    r.get::<_, Option<String>>(8)?,
+                ))
+            },
+        )?;
+        let mut out = Vec::new();
+        for row in rows {
+            let r = row?;
+            out.push(JournalOperationRecord {
+                op_id: r.0,
+                physical_serial: r.1,
+                transport_serial: r.2,
+                user_id: r.3,
+                device_model: r.4,
+                snapshot_id: r.5,
+                status: JournalOperationStatus::parse(&r.6)?,
+                created_at: r.7,
+                finished_at: r.8,
+            });
+        }
+        Ok(out)
+    }
+
     pub fn list_operation_items(&self, op_id: &str) -> StoreResult<Vec<JournalItemRecord>> {
         let mut stmt = self.conn.prepare(
             "SELECT item_id, op_id, seq_no, package_id, action, before_state,
