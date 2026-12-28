@@ -10,9 +10,9 @@ use crate::i18n::Language;
 use crate::state::{AppState, CategoryFilter, SortColumn, tier_filter_index};
 use crate::theme::{Palette, ThemeMode, tier_pill_colors};
 use crate::ui_kit::{
-    danger_icon_button, humanize_package_id, icon_label_job, icon_text, lock_badge, pill_badge,
+    app_icon, danger_icon_button, humanize_package_id, icon_text, lock_badge, pill_badge,
     primary_icon_button, search_input, secondary_icon_button, segmented_control, semibold,
-    tier_plain_label, toggle_icon_button,
+    sort_header_button, tier_plain_label, toggle_icon_button,
 };
 use appdock_android::{PackageInstallState, PackageOrigin};
 use appdock_classify::ClassificationTier;
@@ -276,6 +276,7 @@ pub fn render_packages_view(ui: &mut egui::Ui, state: &mut AppState, controller:
 
     let mut clicked_sort: Option<SortColumn> = None;
     let mut newly_focused: Option<appdock_android::PackageId> = None;
+    let mut icons_to_request: Vec<(appdock_android::PackageId, String)> = Vec::new();
 
     // 4. Full-Width Responsive Virtualized App List (entire row clickable!)
     egui::Frame::new()
@@ -341,7 +342,7 @@ pub fn render_packages_view(ui: &mut egui::Ui, state: &mut AppState, controller:
                     });
                 })
                 .body(|body| {
-                    body.rows(48.0, visible_len, |mut row| {
+                    body.rows(52.0, visible_len, |mut row| {
                         let visible_idx = row.index();
                         let row_idx = state.filtered_indices[visible_idx];
                         let item = &state.rows[row_idx];
@@ -350,6 +351,17 @@ pub fn render_packages_view(ui: &mut egui::Ui, state: &mut AppState, controller:
                         let is_focused = state.focused_package.as_ref() == Some(pid);
 
                         row.set_selected(is_focused);
+
+                        // Lazily queue real APK icon extraction for visible rows (capped at 6 per frame)
+                        if icons_to_request.len() < 6
+                            && !state.icon_textures.contains_key(pid)
+                            && !state.requested_icons.contains(pid)
+                            && !state.unavailable_icons.contains(pid)
+                            && !state.too_large_icons.contains_key(pid)
+                        {
+                            icons_to_request
+                                .push((pid.clone(), item.package.base_apk_path.clone()));
+                        }
 
                         row.col(|ui| {
                             ui.centered_and_justified(|ui| {
@@ -381,31 +393,47 @@ pub fn render_packages_view(ui: &mut egui::Ui, state: &mut AppState, controller:
                                     lang.pick("System", "Hệ thống")
                                 }
                             };
-                            ui.vertical(|ui| {
-                                ui.spacing_mut().item_spacing.y = 1.0;
-                                ui.add(
-                                    Label::new(semibold(
-                                        friendly,
-                                        14.0,
-                                        if is_focused {
-                                            pal.accent
-                                        } else {
-                                            pal.text_primary
-                                        },
-                                    ))
-                                    .truncate()
-                                    .selectable(false),
-                                );
-                                ui.add(
-                                    Label::new(
-                                        RichText::new(format!("{} · {kind_tag}", pid.as_str()))
-                                            .size(12.0)
-                                            .color(pal.text_muted),
-                                    )
-                                    .truncate()
-                                    .selectable(false),
-                                );
-                            });
+                            ui.spacing_mut().item_spacing.x = 10.0;
+                            app_icon(
+                                ui,
+                                pal,
+                                dark,
+                                state.icon_texture(pid),
+                                pid.as_str(),
+                                &friendly,
+                                Some(item.package.origin),
+                                30.0,
+                            );
+                            let text_w = ui.available_width().max(80.0);
+                            ui.allocate_ui_with_layout(
+                                Vec2::new(text_w, 34.0),
+                                egui::Layout::top_down(egui::Align::LEFT),
+                                |ui| {
+                                    ui.spacing_mut().item_spacing.y = 1.0;
+                                    ui.add(
+                                        Label::new(semibold(
+                                            friendly,
+                                            14.0,
+                                            if is_focused {
+                                                pal.accent
+                                            } else {
+                                                pal.text_primary
+                                            },
+                                        ))
+                                        .truncate()
+                                        .selectable(false),
+                                    );
+                                    ui.add(
+                                        Label::new(
+                                            RichText::new(format!("{} · {kind_tag}", pid.as_str()))
+                                                .size(12.0)
+                                                .color(pal.text_muted),
+                                        )
+                                        .truncate()
+                                        .selectable(false),
+                                    );
+                                },
+                            );
                         });
 
                         row.col(|ui| {
@@ -524,6 +552,16 @@ pub fn render_packages_view(ui: &mut egui::Ui, state: &mut AppState, controller:
             });
     }
 
+    for (pid, base_apk_path) in icons_to_request {
+        if state.requested_icons.insert(pid.clone()) {
+            controller.send(UiCommand::LoadPackageIcon {
+                package_id: pid,
+                base_apk_path,
+                force: false,
+            });
+        }
+    }
+
     if let Some(col) = clicked_sort {
         if state.sort_col == col {
             state.sort_asc = !state.sort_asc;
@@ -586,15 +624,36 @@ pub fn render_inspector(ui: &mut egui::Ui, state: &mut AppState, controller: &Gu
         .show(ui, |ui| {
             ui.set_max_width(content_w);
 
-            // Header: Friendly Name + Close icon button
+            // App Store style Header: 44x44 App Icon + Friendly Name + Package ID + Close button
+            let friendly = humanize_package_id(focused_id.as_str());
             ui.horizontal(|ui| {
-                ui.add(
-                    Label::new(semibold(
-                        humanize_package_id(focused_id.as_str()),
-                        17.0,
-                        pal.text_primary,
-                    ))
-                    .wrap(),
+                ui.spacing_mut().item_spacing.x = 12.0;
+                app_icon(
+                    ui,
+                    pal,
+                    dark,
+                    state.icon_texture(&focused_id),
+                    focused_id.as_str(),
+                    &friendly,
+                    Some(row.package.origin),
+                    44.0,
+                );
+                let title_w = (content_w - 44.0 - 12.0 - 32.0).max(100.0);
+                ui.allocate_ui_with_layout(
+                    Vec2::new(title_w, 44.0),
+                    egui::Layout::top_down(egui::Align::LEFT),
+                    |ui| {
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        ui.add(Label::new(semibold(&friendly, 16.5, pal.text_primary)).truncate());
+                        ui.add(
+                            Label::new(
+                                RichText::new(focused_id.as_str())
+                                    .size(12.0)
+                                    .color(pal.text_muted),
+                            )
+                            .truncate(),
+                        );
+                    },
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui
@@ -610,14 +669,24 @@ pub fn render_inspector(ui: &mut egui::Ui, state: &mut AppState, controller: &Gu
                 });
             });
 
-            ui.add(
-                Label::new(
-                    RichText::new(focused_id.as_str())
-                        .size(12.5)
-                        .color(pal.text_muted),
-                )
-                .wrap(),
-            );
+            if let Some(&apk_sz) = state.too_large_icons.get(&focused_id)
+                && !state.icon_textures.contains_key(&focused_id)
+            {
+                ui.add_space(6.0);
+                let lbl = format!(
+                    "{} ({})",
+                    lang.pick("Load Real Icon", "Tải icon thật"),
+                    format_bytes(apk_sz)
+                );
+                if secondary_icon_button(ui, pal, Some(Icon::Download), &lbl).clicked() {
+                    state.too_large_icons.remove(&focused_id);
+                    controller.send(UiCommand::LoadPackageIcon {
+                        package_id: focused_id.clone(),
+                        base_apk_path: row.package.base_apk_path.clone(),
+                        force: true,
+                    });
+                }
+            }
 
             ui.add_space(10.0);
 
@@ -1006,27 +1075,6 @@ fn kv_row(ui: &mut egui::Ui, pal: Palette, k: &str, v: &str) {
         ui.label(semibold(format!("{k}:"), 13.0, pal.text_muted));
         ui.add(Label::new(RichText::new(v).size(13.0).color(pal.text_primary)).wrap());
     });
-}
-
-fn sort_header_button(
-    ui: &mut egui::Ui,
-    pal: Palette,
-    label: &str,
-    active: bool,
-    asc: bool,
-) -> egui::Response {
-    let ic = if active {
-        Some(if asc { Icon::ArrowUp } else { Icon::ArrowDown })
-    } else {
-        None
-    };
-    let col = if active {
-        pal.text_primary
-    } else {
-        pal.text_muted
-    };
-    let job = icon_label_job(ic, label, 13.0, col, col);
-    ui.add(egui::Button::new(job).frame(false))
 }
 
 fn format_bytes(bytes: u64) -> String {

@@ -59,6 +59,18 @@ pub struct DryRunModalState {
     pub show_adb_commands: bool,
 }
 
+/// Debug-safe wrapper around `egui::TextureHandle` so `AppState` keeps `#[derive(Debug)]`.
+#[derive(Clone)]
+pub struct CachedIconTexture(pub egui::TextureHandle);
+
+impl std::fmt::Debug for CachedIconTexture {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("CachedIconTexture")
+            .field(&self.0.resolution())
+            .finish()
+    }
+}
+
 #[derive(Debug)]
 #[allow(clippy::struct_excessive_bools)]
 pub struct AppState {
@@ -97,12 +109,17 @@ pub struct AppState {
     pub sort_col: SortColumn,
     pub sort_asc: bool,
 
-    // Selection & Inspector
+    // Selection, Inspector & Hybrid App Icons (LRU cached on disk, lazy GPU textures)
     pub selected_packages: BTreeSet<PackageId>,
     pub focused_package: Option<PackageId>,
     pub details_cache: HashMap<PackageId, PackageDetails>,
     pub inspecting_packages: BTreeSet<PackageId>,
     pub inspector_open: bool,
+    pub icon_textures: HashMap<PackageId, CachedIconTexture>,
+    pub pending_icon_uploads: Vec<(PackageId, u32, u32, Vec<u8>)>,
+    pub requested_icons: BTreeSet<PackageId>,
+    pub unavailable_icons: BTreeSet<PackageId>,
+    pub too_large_icons: HashMap<PackageId, u64>,
 
     // Dry Run, Batch execution, APK Install/Export, Profiles, History & Recovery Center
     pub dry_run_loading: bool,
@@ -175,6 +192,11 @@ impl Default for AppState {
             details_cache: HashMap::new(),
             inspecting_packages: BTreeSet::new(),
             inspector_open: true,
+            icon_textures: HashMap::new(),
+            pending_icon_uploads: Vec::new(),
+            requested_icons: BTreeSet::new(),
+            unavailable_icons: BTreeSet::new(),
+            too_large_icons: HashMap::new(),
             dry_run_loading: false,
             dry_run_modal: DryRunModalState {
                 capture_snapshot_first: true,
@@ -236,6 +258,7 @@ impl AppState {
                 self.focused_package = None;
                 self.details_cache.clear();
                 self.inspecting_packages.clear();
+                self.clear_icon_memory_state();
                 self.dry_run_loading = false;
                 self.dry_run_modal.report = None;
                 self.loading_packages = false;
@@ -264,6 +287,7 @@ impl AppState {
                 self.focused_package = None;
                 self.details_cache.clear();
                 self.inspecting_packages.clear();
+                self.clear_icon_memory_state();
                 self.dry_run_modal.report = None;
                 self.active_profile_eval = None;
                 self.active_snapshot_diff = None;
@@ -316,6 +340,43 @@ impl AppState {
                 self.inspecting_packages.remove(&details.package_id);
                 self.details_cache
                     .insert(details.package_id.clone(), details);
+            }
+            UiEvent::PackageIconLoaded {
+                view_gen,
+                package_id,
+                width,
+                height,
+                rgba,
+            } => {
+                if view_gen != self.active_view_gen {
+                    return;
+                }
+                self.too_large_icons.remove(&package_id);
+                self.unavailable_icons.remove(&package_id);
+                self.pending_icon_uploads
+                    .push((package_id, width, height, rgba));
+            }
+            UiEvent::PackageIconTooLarge {
+                view_gen,
+                package_id,
+                size_bytes,
+            } => {
+                if view_gen != self.active_view_gen {
+                    return;
+                }
+                self.too_large_icons.insert(package_id, size_bytes);
+            }
+            UiEvent::PackageIconUnavailable {
+                view_gen,
+                package_id,
+            } => {
+                if view_gen != self.active_view_gen {
+                    return;
+                }
+                self.unavailable_icons.insert(package_id);
+            }
+            UiEvent::IconCacheCleared => {
+                self.clear_icon_memory_state();
             }
             UiEvent::PackageDeltaUpdated {
                 view_gen,
@@ -498,6 +559,41 @@ impl AppState {
                 self.error_banner = Some(msg);
             }
         }
+    }
+
+    /// Uploads any decoded RGBA icon payloads onto the GPU once per frame.
+    pub fn flush_pending_icon_uploads(&mut self, ctx: &egui::Context) {
+        if self.pending_icon_uploads.is_empty() {
+            return;
+        }
+        for (pid, width, height, rgba) in self.pending_icon_uploads.drain(..) {
+            let expected = (width as usize)
+                .saturating_mul(height as usize)
+                .saturating_mul(4);
+            if rgba.len() != expected {
+                continue;
+            }
+            let image =
+                egui::ColorImage::from_rgba_unmultiplied([width as usize, height as usize], &rgba);
+            let handle = ctx.load_texture(
+                format!("app_icon_{}", pid.as_str()),
+                image,
+                egui::TextureOptions::LINEAR,
+            );
+            self.icon_textures.insert(pid, CachedIconTexture(handle));
+        }
+    }
+
+    pub fn icon_texture(&self, pid: &PackageId) -> Option<&egui::TextureHandle> {
+        self.icon_textures.get(pid).map(|t| &t.0)
+    }
+
+    pub fn clear_icon_memory_state(&mut self) {
+        self.icon_textures.clear();
+        self.pending_icon_uploads.clear();
+        self.requested_icons.clear();
+        self.unavailable_icons.clear();
+        self.too_large_icons.clear();
     }
 
     /// Count of enabled, non-locked `Recommended` apps ready for one-click safe cleanup.

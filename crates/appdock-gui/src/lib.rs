@@ -2,6 +2,7 @@
 
 pub mod backend;
 pub mod i18n;
+pub mod icons;
 pub mod state;
 pub mod theme;
 pub mod ui_kit;

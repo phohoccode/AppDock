@@ -9,7 +9,12 @@
 //!   and bumps `view_generation` so stale background responses are discarded.
 //! - Bounded concurrency (`Semaphore`) protects ADB transport from flooding.
 
-use appdock_adb::{AdbClient, AdbDeviceState, AdbServerInfo, AdbTransport};
+use crate::icons::{
+    AUTO_ICON_MAX_APK_USB_BYTES, AUTO_ICON_MAX_APK_WIFI_BYTES, ICON_CACHE_MAX_BYTES,
+    ICON_CACHE_MAX_ENTRIES, MANUAL_ICON_MAX_APK_BYTES, compute_icon_cache_key,
+    extract_icon_from_apk_file, load_cached_icon_png,
+};
+use appdock_adb::{AdbClient, AdbConnectionKind, AdbDeviceState, AdbServerInfo, AdbTransport};
 use appdock_android::{
     AndroidUser, DeviceFingerprint, LogicalDevice, PackageDetails, PackageId, PackageStateCounts,
     ScannedPackage, deduplicate_devices, discover_users, inspect_package_details,
@@ -32,7 +37,7 @@ use appdock_safety::{
     SafetyMode, UserAcknowledgments, ValidatedExecutionPlan, probe_dynamic_protections,
 };
 use appdock_store::{
-    AppDockStore, JournalItemRecord, JournalOperationRecord, PackageStateSnapshot,
+    AppDockStore, IconCacheEntry, JournalItemRecord, JournalOperationRecord, PackageStateSnapshot,
 };
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -92,6 +97,12 @@ pub enum UiCommand {
     InspectPackage {
         package_id: PackageId,
     },
+    LoadPackageIcon {
+        package_id: PackageId,
+        base_apk_path: String,
+        force: bool,
+    },
+    ClearIconCache,
     BuildDryRun {
         mode: SafetyMode,
         downgrade_system_uninstall: bool,
@@ -194,6 +205,23 @@ pub enum UiEvent {
         view_gen: u64,
         details: PackageDetails,
     },
+    PackageIconLoaded {
+        view_gen: u64,
+        package_id: PackageId,
+        width: u32,
+        height: u32,
+        rgba: Vec<u8>,
+    },
+    PackageIconTooLarge {
+        view_gen: u64,
+        package_id: PackageId,
+        size_bytes: u64,
+    },
+    PackageIconUnavailable {
+        view_gen: u64,
+        package_id: PackageId,
+    },
+    IconCacheCleared,
     PackageDeltaUpdated {
         view_gen: u64,
         package_id: PackageId,
@@ -283,6 +311,8 @@ impl GuiController {
             adb.clone(),
             Some(adb),
             store,
+            Some(db_path),
+            Some(appdock_store::icons_cache_dir()),
             Some(catalog_mgr),
             classify,
             evt_tx,
@@ -314,6 +344,8 @@ impl GuiController {
             transport,
             None,
             store,
+            None,
+            None,
             None,
             classify,
             evt_tx,
@@ -355,6 +387,8 @@ struct BackendActor {
     transport: Arc<dyn AdbTransport>,
     raw_adb: Option<Arc<AdbClient>>,
     store: AppDockStore,
+    db_path: Option<PathBuf>,
+    icons_dir: Option<PathBuf>,
     locks: DeviceLockRegistry,
     catalog_mgr: Option<CatalogManager>,
     classify: ClassificationEngine,
@@ -364,6 +398,7 @@ struct BackendActor {
     active_view_gen: Arc<AtomicU64>,
     session_gen: Arc<AtomicU64>,
     inspect_sem: Arc<Semaphore>,
+    icon_sem: Arc<Semaphore>,
 
     devices: Vec<LogicalDevice>,
     selected_device: Option<DeviceFingerprint>,
@@ -382,6 +417,8 @@ impl BackendActor {
         transport: Arc<dyn AdbTransport>,
         raw_adb: Option<Arc<AdbClient>>,
         store: AppDockStore,
+        db_path: Option<PathBuf>,
+        icons_dir: Option<PathBuf>,
         catalog_mgr: Option<CatalogManager>,
         classify: ClassificationEngine,
         evt_tx: mpsc::UnboundedSender<UiEvent>,
@@ -398,6 +435,8 @@ impl BackendActor {
             transport,
             raw_adb,
             store,
+            db_path,
+            icons_dir,
             locks: DeviceLockRegistry::default(),
             catalog_mgr,
             classify,
@@ -407,6 +446,7 @@ impl BackendActor {
             active_view_gen,
             session_gen: Arc::new(AtomicU64::new(1)),
             inspect_sem: Arc::new(Semaphore::new(2)),
+            icon_sem: Arc::new(Semaphore::new(2)),
             devices: Vec::new(),
             selected_device: None,
             selected_user_id: None,
@@ -460,6 +500,12 @@ impl BackendActor {
                 self.cmd_refresh_packages(include_sizes).await;
             }
             UiCommand::InspectPackage { package_id } => self.cmd_inspect_package(package_id),
+            UiCommand::LoadPackageIcon {
+                package_id,
+                base_apk_path,
+                force,
+            } => self.cmd_load_package_icon(package_id, base_apk_path, force),
+            UiCommand::ClearIconCache => self.cmd_clear_icon_cache(),
             UiCommand::BuildDryRun {
                 mode,
                 downgrade_system_uninstall,
@@ -824,6 +870,239 @@ impl BackendActor {
                 }
             }
         });
+    }
+
+    fn cmd_load_package_icon(&self, package_id: PackageId, base_apk_path: String, force: bool) {
+        let Some(dev) = self.selected_device.clone() else {
+            return;
+        };
+        if base_apk_path.is_empty() || !base_apk_path.starts_with('/') {
+            self.emit(UiEvent::PackageIconUnavailable {
+                view_gen: self.active_view_gen.load(Ordering::SeqCst),
+                package_id,
+            });
+            return;
+        }
+
+        let view_gen = self.active_view_gen.load(Ordering::SeqCst);
+        let cancel = self.view_cancel.clone();
+        let transport = Arc::clone(&self.transport);
+        let sem = Arc::clone(&self.icon_sem);
+        let evt_tx = self.evt_tx.clone();
+        let repaint = Arc::clone(&self.repaint_cb);
+        let active_gen = Arc::clone(&self.active_view_gen);
+        let icons_dir = self.icons_dir.clone();
+        let db_path = self.db_path.clone();
+
+        let auto_cap = match dev.connection {
+            AdbConnectionKind::Usb => AUTO_ICON_MAX_APK_USB_BYTES,
+            AdbConnectionKind::WifiTcpIp | AdbConnectionKind::WifiTls => {
+                AUTO_ICON_MAX_APK_WIFI_BYTES
+            }
+        };
+
+        tokio::spawn(async move {
+            let Ok(_permit) = sem.acquire_owned().await else {
+                return;
+            };
+            if cancel.is_cancelled() || active_gen.load(Ordering::SeqCst) != view_gen {
+                return;
+            }
+
+            // 1. Cheap ~1ms remote stat to compute invalidation-safe cache key & check size cap.
+            let stat = match transport
+                .sync_stat(&dev.transport_serial, &base_apk_path)
+                .await
+            {
+                Ok(Some(st)) if st.size > 0 => st,
+                _ => {
+                    if !cancel.is_cancelled() && active_gen.load(Ordering::SeqCst) == view_gen {
+                        let _ = evt_tx.send(UiEvent::PackageIconUnavailable {
+                            view_gen,
+                            package_id,
+                        });
+                        repaint();
+                    }
+                    return;
+                }
+            };
+
+            let cache_key = compute_icon_cache_key(
+                &dev.physical_serial,
+                package_id.as_str(),
+                stat.size,
+                stat.mtime,
+            );
+            let rel_png = format!("{cache_key}.png");
+            let rel_none = format!("{cache_key}.none");
+
+            // 2. Check local disk cache BEFORE pulling anything over ADB!
+            if let Some(ref dir) = icons_dir {
+                let png_path = dir.join(&rel_png);
+                let none_path = dir.join(&rel_none);
+                if png_path.exists() {
+                    let png_path_bg = png_path.clone();
+                    let db_bg = db_path.clone();
+                    let key_bg = cache_key.clone();
+                    if let Ok(Some(decoded)) = tokio::task::spawn_blocking(move || {
+                        let dec = load_cached_icon_png(&png_path_bg);
+                        if dec.is_some()
+                            && let Some(p) = db_bg
+                            && let Ok(mut s) = AppDockStore::open(&p)
+                        {
+                            let _ = s.touch_icon_cache_entry(&key_bg);
+                        }
+                        dec
+                    })
+                    .await
+                    {
+                        if !cancel.is_cancelled() && active_gen.load(Ordering::SeqCst) == view_gen {
+                            let _ = evt_tx.send(UiEvent::PackageIconLoaded {
+                                view_gen,
+                                package_id,
+                                width: decoded.width,
+                                height: decoded.height,
+                                rgba: decoded.rgba,
+                            });
+                            repaint();
+                        }
+                        return;
+                    }
+                } else if none_path.exists() {
+                    if !cancel.is_cancelled() && active_gen.load(Ordering::SeqCst) == view_gen {
+                        let _ = evt_tx.send(UiEvent::PackageIconUnavailable {
+                            view_gen,
+                            package_id,
+                        });
+                        repaint();
+                    }
+                    return;
+                }
+            }
+
+            // 3. Enforce Wi-Fi / USB automatic size cap (or hard safety cap when forced).
+            let limit = if force {
+                MANUAL_ICON_MAX_APK_BYTES
+            } else {
+                auto_cap
+            };
+            if stat.size > limit {
+                if !cancel.is_cancelled() && active_gen.load(Ordering::SeqCst) == view_gen {
+                    let _ = evt_tx.send(UiEvent::PackageIconTooLarge {
+                        view_gen,
+                        package_id,
+                        size_bytes: stat.size,
+                    });
+                    repaint();
+                }
+                return;
+            }
+
+            // 4. Stream APK into an auto-cleaned temporary file and extract 64x64 raster icon.
+            let Ok(tmp_file) = tempfile::NamedTempFile::new() else {
+                return;
+            };
+            let tmp_path = tmp_file.path().to_path_buf();
+            if transport
+                .sync_recv_file(
+                    &dev.transport_serial,
+                    &base_apk_path,
+                    &tmp_path,
+                    cancel.clone(),
+                )
+                .await
+                .is_err()
+            {
+                if !cancel.is_cancelled() && active_gen.load(Ordering::SeqCst) == view_gen {
+                    let _ = evt_tx.send(UiEvent::PackageIconUnavailable {
+                        view_gen,
+                        package_id,
+                    });
+                    repaint();
+                }
+                return;
+            }
+
+            let icons_dir_bg = icons_dir.clone();
+            let db_bg = db_path.clone();
+            let extracted = tokio::task::spawn_blocking(move || {
+                let res = extract_icon_from_apk_file(&tmp_path);
+                drop(tmp_file); // Delete pulled APK immediately after icon extraction!
+
+                if let Some(ref dir) = icons_dir_bg {
+                    let _ = std::fs::create_dir_all(dir);
+                    if let Some(ref dec) = res {
+                        let dest = dir.join(&rel_png);
+                        if std::fs::write(&dest, &dec.png_bytes).is_ok()
+                            && let Some(ref db_p) = db_bg
+                            && let Ok(mut s) = AppDockStore::open(db_p)
+                        {
+                            let _ = s.upsert_icon_cache_entry(&IconCacheEntry {
+                                cache_key,
+                                file_rel_path: rel_png,
+                                size_bytes: dec.png_bytes.len() as u64,
+                                width: dec.width,
+                                height: dec.height,
+                            });
+                            if let Ok(evicted) =
+                                s.evict_icons_lru(ICON_CACHE_MAX_BYTES, ICON_CACHE_MAX_ENTRIES)
+                            {
+                                for old_rel in evicted.evicted_rel_paths {
+                                    let _ = std::fs::remove_file(dir.join(old_rel));
+                                }
+                            }
+                        }
+                    } else {
+                        let _ = std::fs::write(dir.join(&rel_none), b"");
+                    }
+                }
+                res
+            })
+            .await
+            .ok()
+            .flatten();
+
+            if cancel.is_cancelled() || active_gen.load(Ordering::SeqCst) != view_gen {
+                return;
+            }
+            match extracted {
+                Some(dec) => {
+                    let _ = evt_tx.send(UiEvent::PackageIconLoaded {
+                        view_gen,
+                        package_id,
+                        width: dec.width,
+                        height: dec.height,
+                        rgba: dec.rgba,
+                    });
+                }
+                None => {
+                    let _ = evt_tx.send(UiEvent::PackageIconUnavailable {
+                        view_gen,
+                        package_id,
+                    });
+                }
+            }
+            repaint();
+        });
+    }
+
+    fn cmd_clear_icon_cache(&mut self) {
+        let mut removed_files = 0usize;
+        if let Some(ref dir) = self.icons_dir
+            && let Ok(entries) = std::fs::read_dir(dir)
+        {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                if p.is_file() && std::fs::remove_file(p).is_ok() {
+                    removed_files += 1;
+                }
+            }
+        }
+        let _ = self.store.evict_icons_lru(0, 0);
+        self.emit(UiEvent::IconCacheCleared);
+        self.emit(UiEvent::StatusNotice(format!(
+            "Cleared {removed_files} cached icon file(s)."
+        )));
     }
 
     async fn cmd_build_dry_run(

@@ -4,9 +4,9 @@
 use crate::backend::{GuiController, UiCommand};
 use crate::i18n::Language;
 use crate::state::AppState;
-use crate::theme::Palette;
+use crate::theme::{Palette, ThemeMode};
 use crate::ui_kit::{
-    humanize_package_id, pill_badge, primary_icon_button, secondary_icon_button, semibold,
+    app_icon, humanize_package_id, pill_badge, primary_icon_button, secondary_icon_button, semibold,
 };
 use appdock_safety::Reversibility;
 use egui::{CornerRadius, Label, Margin, RichText, Stroke};
@@ -17,6 +17,7 @@ pub fn render_dry_run_modal(ctx: &egui::Context, state: &mut AppState, controlle
         return;
     };
     let pal = Palette::for_mode(state.theme);
+    let dark = state.theme == ThemeMode::Dark;
     let lang = state.lang;
 
     let mut close_modal = false;
@@ -90,11 +91,18 @@ pub fn render_dry_run_modal(ctx: &egui::Context, state: &mut AppState, controlle
                             .show(ui, |ui| {
                                 ui.set_width(ui.available_width());
                                 ui.horizontal_wrapped(|ui| {
-                                    ui.label(semibold(
-                                        humanize_package_id(s.package_id.as_str()),
-                                        14.0,
-                                        pal.text_primary,
-                                    ));
+                                    let friendly = humanize_package_id(s.package_id.as_str());
+                                    app_icon(
+                                        ui,
+                                        pal,
+                                        dark,
+                                        state.icon_texture(&s.package_id),
+                                        s.package_id.as_str(),
+                                        &friendly,
+                                        None,
+                                        24.0,
+                                    );
+                                    ui.label(semibold(friendly, 14.0, pal.text_primary));
                                     pill_badge(
                                         ui,
                                         s.effective_action.as_label(),

@@ -32,7 +32,7 @@ appdock-classify = { path = "crates/appdock-classify" }
 eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts"] }
 egui = "0.38"
 egui_extras = "0.38"
-image = { version = "0.25", default-features = false, features = ["png"] }
+image = { version = "0.25", default-features = false, features = ["png", "webp"] }
 lucide-icons = { version = "1.96", default-features = false }
 rfd = "0.18"
 

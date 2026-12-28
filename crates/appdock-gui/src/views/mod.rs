@@ -16,13 +16,13 @@ use crate::i18n::Language;
 use crate::state::{AppState, CategoryFilter, NavTab};
 use crate::theme::{Palette, ThemeMode, apply_theme, configure_unicode_fonts};
 use crate::ui_kit::{
-    CONTROL_H, icon_label_job, icon_text, primary_icon_button, secondary_icon_button, semibold,
-    status_icon_row,
+    CONTROL_H, icon_label_job, icon_text, nav_item_button, primary_icon_button,
+    secondary_icon_button, semibold, status_icon_row,
 };
 use appdock_adb::AdbConnectionKind;
 use appdock_core::ApkInstallOptions;
 use appdock_safety::SafetyMode;
-use egui::{Color32, CornerRadius, Margin, Stroke, Vec2};
+use egui::{CornerRadius, Margin, Stroke, Vec2};
 use lucide_icons::Icon;
 use serde::Serialize;
 use std::path::PathBuf;
@@ -183,6 +183,7 @@ impl eframe::App for AppDockApp {
         for ev in self.controller.drain_events() {
             self.state.apply_event(ev);
         }
+        self.state.flush_pending_icon_uploads(&ctx);
         self.state.ensure_filtered();
 
         let pal = Palette::for_mode(self.state.theme);
@@ -467,30 +468,7 @@ impl eframe::App for AppDockApp {
 
                 for (tab, ic, label) in nav_items {
                     let selected = self.state.active_tab == tab;
-                    let fill = if selected {
-                        pal.accent_soft
-                    } else {
-                        Color32::TRANSPARENT
-                    };
-                    let fg = if selected {
-                        pal.accent
-                    } else {
-                        pal.text_primary
-                    };
-                    let icon_col = if selected { pal.accent } else { pal.text_muted };
-                    let job = icon_label_job(Some(ic), label, 14.0, icon_col, fg);
-                    let btn = egui::Button::new(job)
-                        .fill(fill)
-                        .stroke(Stroke::NONE)
-                        .corner_radius(CornerRadius::same(9))
-                        .min_size(Vec2::new(180.0, 38.0));
-                    if ui
-                        .with_layout(egui::Layout::top_down_justified(egui::Align::LEFT), |ui| {
-                            ui.add(btn)
-                        })
-                        .inner
-                        .clicked()
-                    {
+                    if nav_item_button(ui, pal, selected, ic, label).clicked() {
                         self.state.active_tab = tab;
                         self.state.filter_dirty = true;
                         if tab == NavTab::Recovery {

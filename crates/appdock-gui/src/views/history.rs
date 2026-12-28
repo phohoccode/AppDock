@@ -3,9 +3,10 @@
 
 use crate::backend::{GuiController, UiCommand, single_action_request};
 use crate::state::AppState;
-use crate::theme::Palette;
+use crate::theme::{Palette, ThemeMode};
 use crate::ui_kit::{
-    card, humanize_package_id, pill_badge, primary_icon_button, secondary_icon_button, semibold,
+    app_icon, card, humanize_package_id, pill_badge, primary_icon_button, secondary_icon_button,
+    semibold,
 };
 use appdock_android::{PackageInstallState, PackageOrigin};
 use appdock_core::SnapshotEngine;
@@ -15,6 +16,7 @@ use lucide_icons::Icon;
 
 pub fn render_history_view(ui: &mut egui::Ui, state: &AppState, controller: &GuiController) {
     let pal = Palette::for_mode(state.theme);
+    let dark = state.theme == ThemeMode::Dark;
     let lang = state.lang;
     let has_dev = state.active_device.is_some();
 
@@ -274,14 +276,21 @@ pub fn render_history_view(ui: &mut egui::Ui, state: &AppState, controller: &Gui
                 );
             } else {
                 for row in uninstalled_sys.iter().take(40) {
+                    let friendly = humanize_package_id(row.package.package_id.as_str());
                     ui.horizontal(|ui| {
+                        app_icon(
+                            ui,
+                            pal,
+                            dark,
+                            state.icon_texture(&row.package.package_id),
+                            row.package.package_id.as_str(),
+                            &friendly,
+                            Some(row.package.origin),
+                            24.0,
+                        );
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = 0.0;
-                            ui.label(semibold(
-                                humanize_package_id(row.package.package_id.as_str()),
-                                14.0,
-                                pal.text_primary,
-                            ));
+                            ui.label(semibold(friendly, 14.0, pal.text_primary));
                             ui.label(
                                 RichText::new(row.package.package_id.as_str())
                                     .size(12.0)

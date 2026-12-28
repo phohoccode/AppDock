@@ -306,6 +306,30 @@ pub fn render_settings_view(ui: &mut egui::Ui, state: &mut AppState, controller:
                     );
                 }
 
+                ui.add_space(6.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(
+                        RichText::new(format!(
+                            "{}: {} {} (LRU 50 MB / 1,000)",
+                            lang.pick("Loaded app icons", "Icon ứng dụng đã tải"),
+                            state.icon_textures.len(),
+                            lang.pick("in memory", "trong bộ nhớ"),
+                        ))
+                        .size(12.5)
+                        .color(pal.text_muted),
+                    );
+                    if secondary_icon_button(
+                        ui,
+                        pal,
+                        Some(Icon::Trash2),
+                        lang.pick("Clear Icon Cache", "Xóa cache icon"),
+                    )
+                    .clicked()
+                    {
+                        controller.send(UiCommand::ClearIconCache);
+                    }
+                });
+
                 ui.add_space(4.0);
                 ui.add(
                     Label::new(
