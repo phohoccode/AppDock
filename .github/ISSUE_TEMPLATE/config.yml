@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: User Guide & Troubleshooting
+    url: https://github.com/phohoccode/AppDock/blob/main/docs/USER_GUIDE.md
+    about: Installation, ADB setup, OPPO/Xiaomi OEM tips, and troubleshooting
+  - name: Security Advisories (Private)
+    url: https://github.com/phohoccode/AppDock/security/advisories
+    about: Privately report security vulnerabilities without opening a public issue

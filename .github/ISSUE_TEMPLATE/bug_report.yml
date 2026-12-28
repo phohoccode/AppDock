@@ -1,0 +1,87 @@
+name: Bug Report
+description: Report a bug in AppDock Desktop GUI, CLI, ADB client, or Safety Engine
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! Please remove any **Wireless Debugging pairing codes**, **personal device serial numbers**, or **private APK files** before posting.
+        For security vulnerabilities (shell injection, safety bypass, zip-slip), report privately via [GitHub Security Advisories](https://github.com/phohoccode/AppDock/security/advisories).
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: Affected Component
+      options:
+        - Desktop GUI (appdock)
+        - CLI (appdock-cli)
+        - ADB Connection (USB / Wi-Fi)
+        - Safety Engine / Dry Run / Recovery
+        - APK Install / Export
+        - Classification / Catalogs
+        - Documentation
+    validations:
+      required: true
+
+  - type: input
+    id: os
+    attributes:
+      label: Host Operating System
+      placeholder: "e.g., Windows 11 x86_64, Ubuntu 24.04 x86_64, macOS 15 arm64"
+    validations:
+      required: true
+
+  - type: input
+    id: device
+    attributes:
+      label: Android Device, OEM ROM & Version
+      placeholder: "e.g., OPPO Reno6 5G, ColorOS 13, Android 13 (SDK 33) — omit personal serials"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: connection
+    attributes:
+      label: ADB Connection Mode
+      options:
+        - USB
+        - Wi-Fi TCP/IP (5555)
+        - Android 11+ Wireless Debugging (TLS)
+        - Not applicable / Offline
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: AppDock Version or Commit Hash
+      placeholder: "Output of `appdock-cli --version` or `git rev-parse --short HEAD`"
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What Happened?
+      description: Clear description of the bug and what you expected to happen instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Connect device via USB/Wi-Fi
+        2. Open tab ...
+        3. Click ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant Logs or Error Output (Sanitized)
+      description: Optional output with `RUST_LOG=info` or error banner text. Redact serial numbers and IPs if needed.
+      render: text

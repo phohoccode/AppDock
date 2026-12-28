@@ -1,0 +1,33 @@
+name: Feature Request
+description: Suggest an improvement or new capability for AppDock
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        AppDock prioritizes **non-root safety**, **offline/local-first operation**, and **clean-room MIT/Apache-2.0 licensing**.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Use Case
+      description: What problem are you trying to solve or what workflow feels clunky today?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe the behavior, UI flow, or CLI command you would like to see.
+    validations:
+      required: true
+
+  - type: textarea
+    id: safety
+    attributes:
+      label: Safety, Scope & License Considerations
+      description: Does this involve package mutations, Android OEM quirks, network access, or third-party data?
+    validations:
+      required: false
