@@ -27,16 +27,14 @@ import type {
 } from './types/ipc';
 import { AppleButton } from './components/AppleControls';
 import { ControlReviewModal } from './components/ControlReviewModal';
-import { InstallApkModal } from './components/InstallApkModal';
 import { ProgressModal } from './components/ProgressModal';
+import { RecoverySheet } from './components/RecoverySheet';
 import { ReviewChangesModal } from './components/ReviewChangesModal';
 import { Sidebar } from './components/Sidebar';
 import { TitleBar } from './components/TitleBar';
 import { ToastStack } from './components/ToastStack';
 import { TweakReviewModal } from './components/TweakReviewModal';
 import { AppsPage } from './pages/AppsPage';
-import { ProfilesPage } from './pages/ProfilesPage';
-import { RecoveryPage } from './pages/RecoveryPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { SystemPage } from './pages/SystemPage';
 
@@ -130,7 +128,7 @@ export function App() {
         Boolean(state.dryRunReport) ||
         Boolean(state.controlPlanPreview) ||
         Boolean(state.tweakPlanPreview) ||
-        Boolean(state.pendingApkInstallPaths && state.pendingApkInstallPaths.length > 0) ||
+        Boolean(state.activeUtilitySheet) ||
         state.batchProgress.running ||
         state.apkInstall.running;
       if (modalOpen) return;
@@ -160,17 +158,14 @@ export function App() {
         state.setActiveTab('apps');
       } else if (key === '2') {
         e.preventDefault();
-        state.setActiveTab('recovery');
-        void desktopApi.refreshHistory();
+        state.setActiveTab('system');
       } else if (key === '3') {
         e.preventDefault();
-        state.setActiveTab('profiles');
-      } else if (key === '4') {
-        e.preventDefault();
         state.setActiveTab('settings');
-      } else if (key === '5') {
+      } else if (key === 'h') {
         e.preventDefault();
-        state.setActiveTab('system');
+        state.setActiveUtilitySheet('recovery');
+        void desktopApi.refreshHistory();
       } else if (key === 'i') {
         e.preventDefault();
         if (state.activeTab === 'apps') {
@@ -262,7 +257,7 @@ export function App() {
     try {
       const report = await desktopApi.buildDryRun({
         mode: store.safetyMode,
-        downgradeSystemUninstall: store.downgradeSystemUninstallInSafe,
+        downgradeSystemUninstall: true,
         items,
       });
       store.setDryRunReport(report);
@@ -330,8 +325,6 @@ export function App() {
             >
               {activeTab === 'apps' && <AppsPage onRequestDryRun={handleRequestDryRun} />}
               {activeTab === 'system' && <SystemPage />}
-              {activeTab === 'recovery' && <RecoveryPage onRequestDryRun={handleRequestDryRun} />}
-              {activeTab === 'profiles' && <ProfilesPage onRequestDryRun={handleRequestDryRun} />}
               {activeTab === 'settings' && <SettingsPage />}
             </motion.div>
 
@@ -354,10 +347,10 @@ export function App() {
           </main>
         </div>
 
+        <RecoverySheet onRequestDryRun={handleRequestDryRun} />
         <ReviewChangesModal onRequestDryRun={handleRequestDryRun} />
         <ControlReviewModal />
         <TweakReviewModal />
-        <InstallApkModal />
         <ProgressModal />
         <ToastStack />
       </div>

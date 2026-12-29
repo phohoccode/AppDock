@@ -140,18 +140,17 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     seedConnectedDevice();
   });
 
-  it('switches language between English and Vietnamese and toggles Dark Mode', async () => {
+  it('switches language between English and Vietnamese and toggles Dark Mode in Settings', async () => {
     const user = userEvent.setup();
     render(<App />);
 
     expect(screen.getByRole('heading', { name: 'Apps' })).toBeInTheDocument();
 
-    // Switch language via TitleBar button
-    await user.click(screen.getByRole('button', { name: 'EN' }));
-    expect(screen.getByRole('heading', { name: 'Ứng dụng' })).toBeInTheDocument();
+    // Navigate to Settings, switch to Vietnamese and Dark Mode
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(screen.getByRole('heading', { name: 'Settings' })).toBeInTheDocument();
 
-    // Navigate to Settings and switch to Dark Mode
-    await user.click(screen.getByRole('button', { name: 'Cài đặt' }));
+    await user.click(screen.getByRole('tab', { name: 'Tiếng Việt' }));
     expect(screen.getByRole('heading', { name: 'Cài đặt' })).toBeInTheDocument();
 
     await user.click(screen.getByRole('tab', { name: 'Tối' }));
@@ -192,7 +191,6 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     const applyBtn = screen.getByRole('button', { name: /Apply Changes \(1\)/i });
     expect(applyBtn).toBeDisabled();
 
-    // Check required data-loss confirmation
     const ackBox = screen.getByLabelText(/permanently deletes their data/i);
     await user.click(ackBox);
     expect(applyBtn).toBeEnabled();
@@ -255,7 +253,6 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     useAppStore.getState().toggleSelectPackage('android');
     expect(useAppStore.getState().selectedPackages['android']).toBeUndefined();
 
-    // Select an active recommended package
     useAppStore.getState().toggleSelectPackage('com.facebook.system');
     render(<App />);
 
@@ -270,40 +267,6 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
         items: [{ packageId: 'com.facebook.system', action: 'disable' }],
       });
     });
-  });
-
-  it('toggles Reduced Effects class on document root and dismisses Review modal with Escape', async () => {
-    const user = userEvent.setup();
-    useAppStore.setState({ reducedEffects: false });
-    render(<App />);
-
-    await user.click(screen.getByRole('button', { name: 'Settings' }));
-    const toggleSwitch = screen.getByRole('switch', { name: /reduce motion & transparency/i });
-    expect(toggleSwitch).toHaveAttribute('aria-checked', 'false');
-    expect(document.documentElement.classList.contains('reduced-effects')).toBe(false);
-
-    await user.click(toggleSwitch);
-    expect(toggleSwitch).toHaveAttribute('aria-checked', 'true');
-    expect(document.documentElement.classList.contains('reduced-effects')).toBe(true);
-
-    // Open Review modal and dismiss via Escape key
-    act(() => {
-      useAppStore.getState().setDryRunReport({
-        planId: 'plan-esc',
-        deviceModel: 'CPH2251',
-        userId: 0,
-        executableSteps: [],
-        blockedItems: [],
-        warnings: [],
-        requiresExpertAck: false,
-        requiresSystemUninstallAck: false,
-        requiresUserDataLossAck: false,
-      });
-    });
-    await waitFor(() => expect(screen.getByRole('dialog')).toBeInTheDocument());
-    await user.keyboard('{Escape}');
-    await waitFor(() => expect(useAppStore.getState().dryRunReport).toBeNull());
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
   it('handles 2,000-package dataset filtering and search cleanly without lag', async () => {
@@ -347,7 +310,6 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
   it('drops stale viewGen events when device/user view generation advances', () => {
     const s = useAppStore.getState();
     expect(s.activeViewGen).toBe(1);
-    // Advance viewGen to 2
     s.onDeviceSelected({
       viewGen: 2,
       sessionGen: 2,
@@ -356,7 +318,6 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
       preferredUserId: 0,
       unresolvedJournalCount: 0,
     });
-    // Stale packages-loaded from viewGen=1 MUST be ignored!
     s.onPackagesLoaded({
       viewGen: 1,
       userId: 0,
@@ -370,7 +331,7 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     expect(useAppStore.getState().rows).toHaveLength(0);
   });
 
-  it('persists System/Light/Dark preferences in localStorage and resolves System mode cleanly', async () => {
+  it('persists System/Light/Dark preferences in localStorage', async () => {
     const user = userEvent.setup();
     window.localStorage.clear();
     render(<App />);
@@ -388,11 +349,24 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     const user = userEvent.setup();
     render(<App />);
 
-    // Ctrl+2 switches to Recovery
-    fireEvent.keyDown(window, { key: '2', ctrlKey: true });
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Recovery' })).toBeInTheDocument());
+    // Sidebar exposes exactly 3 core destinations (Apps, System, Settings)
+    const nav = screen.getByRole('navigation', { name: 'Main navigation' });
+    expect(within(nav).getAllByRole('button')).toHaveLength(3);
 
-    // Ctrl+1 returns to Apps
+    // Ctrl+H opens Recovery & Undo sheet; Escape closes it without closing Inspector
+    fireEvent.keyDown(window, { key: 'h', ctrlKey: true });
+    expect(await screen.findByRole('dialog', { name: /Recovery & Undo/i })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: /Recovery & Undo/i })).not.toBeInTheDocument(),
+    );
+
+    // Ctrl+3 switches to Settings, Ctrl+1 returns to Apps
+    fireEvent.keyDown(window, { key: '3', ctrlKey: true });
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Settings' })).toBeInTheDocument(),
+    );
+
     fireEvent.keyDown(window, { key: '1', ctrlKey: true });
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Apps' })).toBeInTheDocument());
 
@@ -406,8 +380,8 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     const searchInput = screen.getByPlaceholderText('Search apps...');
     expect(document.activeElement).toBe(searchInput);
 
-    // While typing inside search input, Ctrl+2 must NOT navigate away
-    fireEvent.keyDown(searchInput, { key: '2', ctrlKey: true });
+    // While typing inside search input, Ctrl+3 must NOT navigate away
+    fireEvent.keyDown(searchInput, { key: '3', ctrlKey: true });
     expect(useAppStore.getState().activeTab).toBe('apps');
 
     // When modal is open, global shortcuts must be ignored
@@ -425,12 +399,12 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
       });
     });
     await waitFor(() => expect(screen.getByRole('dialog')).toBeInTheDocument());
-    fireEvent.keyDown(window, { key: '4', ctrlKey: true });
+    fireEvent.keyDown(window, { key: '3', ctrlKey: true });
     expect(useAppStore.getState().activeTab).toBe('apps');
     await user.keyboard('{Escape}');
   });
 
-  it('opens Liquid Glass ContextMenu on right-click, locks protected apps, and routes mutations through buildDryRun', async () => {
+  it('opens ContextMenu on right-click, locks protected apps, and routes mutations through buildDryRun', async () => {
     const user = userEvent.setup();
     const dryRunSpy = vi.spyOn(desktopApi, 'buildDryRun').mockResolvedValue({
       planId: 'plan-ctx',
@@ -444,7 +418,6 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
       requiresUserDataLossAck: false,
     });
 
-    // Mock scroll viewport dimensions for @tanstack/react-virtual in jsdom
     Object.defineProperty(HTMLElement.prototype, 'getBoundingClientRect', {
       configurable: true,
       value: () => ({ width: 800, height: 600, top: 0, left: 0, bottom: 600, right: 800 }),
@@ -460,9 +433,6 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
 
     render(<App />);
 
-    // Verify keyboard ↑/↓ & Space row navigation inside virtualized table
-    // Sorted by packageId: ['android', 'com.example.demo', 'com.facebook.system']
-    // onPackagesLoaded auto-focuses the first unlocked row ('com.example.demo' or 'com.facebook.system')
     const grid = screen.getByRole('grid', { name: /Installed applications/i });
     fireEvent.keyDown(grid, { key: 'ArrowDown' });
     expect(useAppStore.getState().focusedPackage).toBe('com.facebook.system');
@@ -569,21 +539,15 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     );
   });
 
-  it('keeps APK install optional flags off by default and allows canceling active APK install', async () => {
+  it('installs picked APK immediately with safe defaults and allows canceling active APK install', async () => {
     const user = userEvent.setup();
+    vi.spyOn(desktopApi, 'pickApkFiles').mockResolvedValue(['C:\\tmp\\demo.apk']);
     const installSpy = vi.spyOn(desktopApi, 'installApks').mockResolvedValue();
     const cancelSpy = vi.spyOn(desktopApi, 'cancelActiveBatch').mockResolvedValue(true);
 
-    useAppStore.getState().setPendingApkInstallPaths(['C:\\tmp\\demo.apk']);
     render(<App />);
 
-    const dialog = await screen.findByRole('dialog');
-    const downgradeBox = within(dialog).getByRole('checkbox', { name: /Allow older version/i });
-    const grantBox = within(dialog).getByRole('checkbox', { name: /Grant app permissions automatically/i });
-    expect(downgradeBox).not.toBeChecked();
-    expect(grantBox).not.toBeChecked();
-
-    await user.click(within(dialog).getByRole('button', { name: /Install Now \(1\)/i }));
+    await user.click(screen.getByRole('button', { name: /Install APK/i }));
     await waitFor(() => {
       expect(installSpy).toHaveBeenCalledWith({
         paths: ['C:\\tmp\\demo.apk'],
@@ -607,100 +571,7 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     expect(within(progDialog).getByRole('button', { name: 'Stopping...' })).toBeDisabled();
   });
 
-  it('shows Reset Updates only for updatedSystem apps and rebuilds plan when keep_data (-k) is toggled', async () => {
-    const user = userEvent.setup();
-    const updatedRow: PackageRowDto = {
-      ...MOCK_ROWS[1],
-      packageId: 'com.google.android.youtube',
-      friendlyName: 'YouTube',
-      origin: 'updatedSystem',
-    };
-    const dryRunSpy = vi.spyOn(desktopApi, 'buildDryRun').mockResolvedValue({
-      planId: 'plan-keep-data',
-      deviceModel: 'CPH2251',
-      userId: 0,
-      executableSteps: [
-        {
-          packageId: 'com.example.demo',
-          friendlyName: 'Demo User App',
-          effectiveAction: 'removeKeepData',
-          reversibility: 'irreversibleUserDataLoss',
-          adbCommands: ['pm uninstall -k --user 0 com.example.demo'],
-        },
-      ],
-      blockedItems: [],
-      warnings: [],
-      requiresExpertAck: false,
-      requiresSystemUninstallAck: false,
-      requiresUserDataLossAck: true,
-    });
-
-    useAppStore.getState().onPackagesLoaded({
-      viewGen: 1,
-      userId: 0,
-      rows: [...MOCK_ROWS, updatedRow],
-      counts: {
-        total: 4,
-        user: 1,
-        system: 2,
-        updatedSystem: 1,
-        enabled: 4,
-        disabled: 0,
-        uninstalledForUser: 0,
-      },
-      dynamic: useAppStore.getState().dynamicProtections!,
-      coverage: useAppStore.getState().coverage,
-      elapsedMs: 100,
-      roundTrips: 1,
-    });
-    useAppStore.getState().setFocusedPackage('com.google.android.youtube', true);
-
-    render(<App />);
-    const resetBtn = screen.getByRole('button', { name: /Reset Updates/i });
-    await user.click(resetBtn);
-    await waitFor(() => {
-      expect(dryRunSpy).toHaveBeenCalledWith({
-        mode: 'safe',
-        downgradeSystemUninstall: true,
-        items: [{ packageId: 'com.google.android.youtube', action: 'resetUpdates' }],
-      });
-    });
-
-    act(() => {
-      useAppStore.getState().setPendingDryRunItems([{ packageId: 'com.example.demo', action: 'remove' }]);
-      useAppStore.getState().setDryRunReport({
-        planId: 'plan-rm',
-        deviceModel: 'CPH2251',
-        userId: 0,
-        executableSteps: [
-          {
-            packageId: 'com.example.demo',
-            friendlyName: 'Demo User App',
-            effectiveAction: 'remove',
-            reversibility: 'irreversibleUserDataLoss',
-            adbCommands: ['pm uninstall --user 0 com.example.demo'],
-          },
-        ],
-        blockedItems: [],
-        warnings: [],
-        requiresExpertAck: false,
-        requiresSystemUninstallAck: false,
-        requiresUserDataLossAck: true,
-      });
-    });
-    const keepBox = await screen.findByRole('checkbox', { name: /Keep app data & cache/i });
-    expect(keepBox).not.toBeChecked();
-    await user.click(keepBox);
-    await waitFor(() => {
-      expect(dryRunSpy).toHaveBeenCalledWith({
-        mode: 'safe',
-        downgradeSystemUninstall: true,
-        items: [{ packageId: 'com.example.demo', action: 'removeKeepData' }],
-      });
-    });
-  });
-
-  it('exposes mDNS scan and explicit confirmation gate for USB TCP/IP in SettingsPage', async () => {
+  it('exposes mDNS Wi-Fi scan cleanly in SettingsPage', async () => {
     const user = userEvent.setup();
     const mdnsSpy = vi.spyOn(desktopApi, 'discoverWirelessDevices').mockResolvedValue([
       {
@@ -711,29 +582,16 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
         kind: 'tlsConnect',
       },
     ]);
-    const tcpipSpy = vi.spyOn(desktopApi, 'enableUsbTcpip').mockResolvedValue('restarting in TCP mode port: 5555');
 
-    useAppStore.setState({
-      activeDevice: { ...useAppStore.getState().activeDevice!, connection: 'usb' },
-      activeTab: 'settings',
-    });
-
+    useAppStore.setState({ activeTab: 'settings' });
     render(<App />);
+
     await user.click(screen.getByRole('button', { name: /Scan Wi-Fi Devices/i }));
     expect(mdnsSpy).toHaveBeenCalledTimes(1);
     expect(await screen.findByText('192.168.1.50:41234')).toBeInTheDocument();
-
-    const enableTcpipBtn = screen.getByRole('button', { name: /Enable Wi-Fi Mode/i });
-    expect(enableTcpipBtn).toBeDisabled();
-    await user.click(screen.getByRole('checkbox', { name: /confirm enabling Wi-Fi connection/i }));
-    expect(enableTcpipBtn).toBeEnabled();
-    await user.click(enableTcpipBtn);
-    await waitFor(() => {
-      expect(tcpipSpy).toHaveBeenCalledWith({ port: 5555, confirmed: true });
-    });
   });
 
-  it('does not silently hide removed system apps beyond 40 in RecoveryPage', async () => {
+  it('shows all removed system apps beyond 40 and dismissible Undo banner in 2-tab RecoverySheet', async () => {
     const user = userEvent.setup();
     const removedRows: PackageRowDto[] = Array.from({ length: 45 }, (_, i) => ({
       ...MOCK_ROWS[1],
@@ -742,13 +600,29 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
       origin: 'system',
       state: 'uninstalledForUser',
     }));
-    useAppStore.setState({ rows: removedRows, activeTab: 'recovery' });
+    useAppStore.setState({
+      rows: removedRows,
+      activeUndoProposal: {
+        opId: 'op-1',
+        reversibleItems: [{ packageId: 'com.facebook.system', action: 'enable' }],
+        nonReversibleNotes: [],
+      },
+      activeUtilitySheet: 'recovery',
+    });
 
     render(<App />);
-    expect(screen.queryByText('Removed Sys 44')).not.toBeInTheDocument();
-    const expandBtn = screen.getByRole('button', { name: /Show all removed system apps \(\+5\)/i });
-    await user.click(expandBtn);
-    expect(screen.getByText('Removed Sys 44')).toBeInTheDocument();
+    const dialog = await screen.findByRole('dialog', { name: /Recovery & Undo/i });
+    const tabs = within(dialog).getAllByRole('tab');
+    expect(tabs).toHaveLength(2);
+
+    expect(within(dialog).queryByText('Removed Sys 44')).not.toBeInTheDocument();
+    await user.click(
+      within(dialog).getByRole('button', { name: /Show all removed system apps \(\+5\)/i }),
+    );
+    expect(within(dialog).getByText('Removed Sys 44')).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole('button', { name: /Dismiss undo summary/i }));
+    expect(useAppStore.getState().activeUndoProposal).toBeNull();
   });
 
   it('reports clipboard error honestly when navigator.clipboard.writeText rejects', async () => {
@@ -861,11 +735,9 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     expect(mapped[0].sensitive).toBe(true);
     expect(mapped[0].label).toBe('Hiển thị đè lên ứng dụng khác');
     expect(mapped.some((p) => p.label === 'Gửi thông báo')).toBe(true);
-    expect(mapped.some((p) => p.label === 'Thanh toán trong ứng dụng (Google Play)')).toBe(true);
-    expect(mapped.some((p) => p.label === 'Dùng mã định danh quảng cáo')).toBe(true);
   });
 
-  it('shows Inspector Privacy & Storage tabs and gates Clear Data behind mandatory data-loss acknowledgment', async () => {
+  it('shows streamlined 2-tab Inspector (Overview & Permissions & Data) and gates Clear Data behind mandatory acknowledgment', async () => {
     const user = userEvent.setup();
     const ctrlSpy = vi.spyOn(desktopApi, 'buildControlPlan').mockResolvedValue({
       planId: 'ctrl-clear-1',
@@ -905,8 +777,6 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
             },
           ],
           deniedPermissions: [],
-          appOps: [],
-          standbyBucket: 'active',
           storageBytes: { appBytes: 2048, dataBytes: 4096, cacheBytes: 512 },
           clearCacheSupported: false,
           risk: {
@@ -922,13 +792,17 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
 
     render(<App />);
 
-    // Privacy tab renders summary & toggleable runtime permission
-    await user.click(screen.getByRole('tab', { name: 'Privacy' }));
+    // Friendly installer shown in Overview
+    expect(screen.getByText('Google Play Store')).toBeInTheDocument();
+
+    // Inspector has exactly 2 tabs: Overview and Permissions & Data
+    const inspTabs = screen.getByRole('tablist', { name: /Inspector sections/i });
+    expect(within(inspTabs).getAllByRole('tab')).toHaveLength(2);
+
+    // Permissions & Data tab renders runtime permissions, Clear Cache unsupported, and Clear Data gate
+    await user.click(within(inspTabs).getByRole('tab', { name: 'Permissions & Data' }));
     expect(await screen.findByText(/Privacy & Risk Summary/i)).toBeInTheDocument();
     expect(screen.getByText(/Send notifications/i)).toBeInTheDocument();
-
-    // Storage tab marks Clear Cache unsupported on SDK < 33 and gates Clear Data
-    await user.click(screen.getByRole('tab', { name: 'Storage' }));
     expect(screen.getByRole('button', { name: /Cache Clear Unsupported/i })).toBeDisabled();
 
     await user.click(screen.getByRole('button', { name: /Clear Data\.\.\./i }));
@@ -951,49 +825,59 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     });
   });
 
-  it('renders Curated Cleanup Templates in ProfilesPage and routes Preview through DryRunReport', async () => {
+  it('explains App Knowledge Database clearly in SettingsPage and groups UAD-NG Disable/Remove into overflow menu', async () => {
     const user = userEvent.setup();
-    vi.spyOn(desktopApi, 'listCuratedProfiles').mockResolvedValue([
-      {
-        id: 'minimal-cleanup',
-        version: '2026.12.1',
-        nameEn: 'Minimal Cleanup',
-        nameVi: 'Dọn gọn cơ bản',
-        descriptionEn: 'Low-risk diagnostic and preload stubs.',
-        descriptionVi: 'Rủi ro thấp.',
-        riskNoteEn: 'Low risk.',
-        riskNoteVi: 'Rủi ro thấp.',
-        provenance: 'AppDock Clean-Room (Apache-2.0)',
-        targetRom: null,
-        candidateCount: 11,
-        matchedOnDevice: 1,
-        matchedPackages: ['com.facebook.system'],
-      },
-    ]);
-    const previewSpy = vi.spyOn(desktopApi, 'previewCuratedProfile').mockResolvedValue({
-      planId: 'plan-curated-1',
-      deviceModel: 'OPPO Reno6 5G',
-      userId: 0,
-      executableSteps: [],
-      blockedItems: [],
-      warnings: [],
-      requiresExpertAck: false,
-      requiresSystemUninstallAck: false,
-      requiresUserDataLossAck: false,
+    const disableSpy = vi.spyOn(desktopApi, 'setExternalCatalogEnabled').mockResolvedValue();
+    const removeSpy = vi.spyOn(desktopApi, 'removeExternalCatalog').mockResolvedValue();
+
+    useAppStore.setState({
+      activeTab: 'settings',
+      installedCatalogs: [
+        {
+          kind: 'cleanRoom',
+          displayName: 'AppDock Built-in',
+          version: '2026.12.2',
+          license: 'Apache-2.0',
+          entryCount: 412,
+          enabled: true,
+          hasRollback: false,
+          sha256Short: 'aaaa1111',
+          signatureEn: 'Built-in',
+          signatureVi: 'Tích hợp sẵn',
+        },
+        {
+          kind: 'externalUadNg',
+          displayName: 'UAD-NG Community',
+          version: '2026.12.29',
+          license: 'GPL-3.0',
+          entryCount: 5423,
+          enabled: true,
+          hasRollback: true,
+          sha256Short: 'bbbb2222',
+          signatureEn: 'Community',
+          signatureVi: 'Cộng đồng',
+        },
+      ],
     });
 
-    useAppStore.setState({ activeTab: 'profiles' });
     render(<App />);
-    expect(await screen.findByText('Minimal Cleanup')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Preview' }));
-    await waitFor(() => {
-      expect(previewSpy).toHaveBeenCalledWith({
-        profileId: 'minimal-cleanup',
-        mode: 'safe',
-        downgradeSystemUninstall: true,
-      });
-    });
-    expect(useAppStore.getState().dryRunReport?.planId).toBe('plan-curated-1');
+
+    expect(screen.getByText('App Knowledge Database')).toBeInTheDocument();
+    expect(
+      screen.getByText(/Reference only — never disables or removes apps automatically/i),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Update' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Community dictionary options/i }));
+    const menu = await screen.findByRole('menu', { name: /Community dictionary options/i });
+    expect(within(menu).getAllByRole('menuitem')).toHaveLength(2);
+    await user.click(within(menu).getByRole('menuitem', { name: /Disable Temporarily/i }));
+    expect(disableSpy).toHaveBeenCalledWith(false);
+
+    await user.click(screen.getByRole('button', { name: /Community dictionary options/i }));
+    const menu2 = await screen.findByRole('menu', { name: /Community dictionary options/i });
+    await user.click(within(menu2).getByRole('menuitem', { name: /Remove Community Dictionary/i }));
+    expect(removeSpy).toHaveBeenCalledTimes(1);
   });
 
   it('supports user-initiated Software Update check in SettingsPage without auto-execution', async () => {
@@ -1012,12 +896,12 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     render(<App />);
     await user.click(screen.getByRole('button', { name: /Check for Updates/i }));
     expect(await screen.findByText(/Update available: v2\.1\.0/i)).toBeInTheDocument();
-    expect(screen.getByText(/Added Privacy Inspector/i)).toBeInTheDocument();
   });
 
-  it('collapses and expands Sidebar via button and Ctrl+\\ while persisting layout without clearing selection', async () => {
+  it('collapses Sidebar via button and Ctrl+\\ and resizes Inspector while preserving selection', async () => {
     const user = userEvent.setup();
     window.localStorage.clear();
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1440 });
     useAppStore.getState().toggleSelectPackage('com.facebook.system');
     render(<App />);
 
@@ -1026,42 +910,14 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
 
     await user.click(screen.getByRole('button', { name: /Collapse sidebar/i }));
     expect(aside).toHaveAttribute('data-collapsed', 'true');
-    expect(window.localStorage.getItem('appdock.ui.prefs.v2')).toContain('"sidebarCollapsed":true');
-    expect(useAppStore.getState().selectedPackages['com.facebook.system']).toBe(true);
-
-    // Ctrl+\ expands sidebar back
     fireEvent.keyDown(window, { key: '\\', ctrlKey: true });
     expect(aside).toHaveAttribute('data-collapsed', 'false');
-    expect(useAppStore.getState().selectedPackages['com.facebook.system']).toBe(true);
-  });
-
-  it('resizes Inspector via drag handle, resets on double-click, and preserves selection across open/close', async () => {
-    window.localStorage.clear();
-    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1440 });
-    useAppStore.getState().toggleSelectPackage('com.facebook.system');
-    render(<App />);
 
     const sep = screen.getByRole('separator', { name: /Resize inspector panel/i });
-    expect(sep).toHaveAttribute('aria-valuenow', '360');
-
-    // Drag left by 60px -> width increases from 360 to 420
     fireEvent.mouseDown(sep, { clientX: 1080 });
     fireEvent.mouseMove(window, { clientX: 1020 });
     fireEvent.mouseUp(window);
-
     expect(useAppStore.getState().inspectorWidth).toBe(420);
-    expect(window.localStorage.getItem('appdock.ui.prefs.v2')).toContain('"inspectorWidth":420');
-    expect(useAppStore.getState().selectedPackages['com.facebook.system']).toBe(true);
-
-    // Double-click resets to default 360px
-    fireEvent.doubleClick(sep);
-    expect(useAppStore.getState().inspectorWidth).toBe(360);
-
-    // Close and reopen Inspector -> selection remains intact
-    fireEvent.keyDown(window, { key: 'i', ctrlKey: true });
-    expect(useAppStore.getState().inspectorOpen).toBe(false);
-    fireEvent.keyDown(window, { key: 'i', ctrlKey: true });
-    expect(useAppStore.getState().inspectorOpen).toBe(true);
     expect(useAppStore.getState().selectedPackages['com.facebook.system']).toBe(true);
   });
 
@@ -1070,63 +926,19 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 960 });
     render(<App />);
 
-    // In drawer mode, docked resize separator is omitted and Inspector is fixed overlay
-    expect(screen.queryByRole('separator', { name: /Resize inspector panel/i })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('separator', { name: /Resize inspector panel/i }),
+    ).not.toBeInTheDocument();
     const inspector = screen.getByRole('complementary', { name: /Application Inspector/i });
     expect(inspector.className).toContain('fixed');
 
     await user.keyboard('{Escape}');
     await waitFor(() => expect(useAppStore.getState().inspectorOpen).toBe(false));
 
-    // Restore standard desktop width for subsequent tests
     Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1440 });
   });
 
-  it('customizes table columns, density, sorting, and resets cleanly via Workspace More Actions -> Columns popover', async () => {
-    const user = userEvent.setup();
-    window.localStorage.clear();
-    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1440 });
-    render(<App />);
-
-    // Default columns include APK Size
-    expect(screen.getByRole('button', { name: 'APK Size' })).toBeInTheDocument();
-
-    // Open Columns popover via Workspace More Actions (...) menu
-    await user.click(screen.getByRole('button', { name: /Workspace actions/i }));
-    const wsMenu = await screen.findByRole('menu', { name: /Workspace actions/i });
-    await user.click(within(wsMenu).getByRole('menuitem', { name: /Customize Columns/i }));
-    const pop = await screen.findByRole('dialog', { name: /Table Columns & Density/i });
-
-    // Switch density to Compact
-    await user.click(within(pop).getByRole('tab', { name: 'Compact' }));
-    expect(useAppStore.getState().tableDensity).toBe('compact');
-
-    // Toggle Version and App Type columns on
-    await user.click(within(pop).getByRole('checkbox', { name: 'Version' }));
-    await user.click(within(pop).getByRole('checkbox', { name: 'App Type' }));
-    expect(useAppStore.getState().visibleColumns.version).toBe(true);
-    expect(useAppStore.getState().visibleColumns.type).toBe(true);
-    expect(screen.getByRole('button', { name: 'Version' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Type' })).toBeInTheDocument();
-
-    // Close popover and sort via Workspace More Actions menu
-    await user.keyboard('{Escape}');
-    await user.click(screen.getByRole('button', { name: /Workspace actions/i }));
-    const sortMenu = await screen.findByRole('menu', { name: /Workspace actions/i });
-    await user.click(within(sortMenu).getByRole('menuitem', { name: /Sort by APK Size/i }));
-    expect(useAppStore.getState().sortCol).toBe('apkSize');
-
-    // Re-open Columns popover and Reset Columns
-    await user.click(screen.getByRole('button', { name: /Workspace actions/i }));
-    const wsMenu2 = await screen.findByRole('menu', { name: /Workspace actions/i });
-    await user.click(within(wsMenu2).getByRole('menuitem', { name: /Customize Columns/i }));
-    const pop2 = await screen.findByRole('dialog', { name: /Table Columns & Density/i });
-    await user.click(within(pop2).getByRole('button', { name: /Reset Columns/i }));
-    expect(useAppStore.getState().visibleColumns.version).toBe(false);
-    expect(useAppStore.getState().visibleColumns.apkSize).toBe(true);
-  });
-
-  it('routes Inspector More Actions destructive items through Safety Engine and shows friendly Install Source', async () => {
+  it('routes Inspector More Actions destructive items through Safety Engine and disables them on protected apps', async () => {
     const user = userEvent.setup();
     const dryRunSpy = vi.spyOn(desktopApi, 'buildDryRun').mockResolvedValue({
       planId: 'plan-more-rm',
@@ -1140,50 +952,31 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
       requiresUserDataLossAck: false,
     });
 
-    act(() => {
-      useAppStore.getState().onPackageDetails({
-        viewGen: 1,
-        details: {
-          packageId: 'com.facebook.system',
-          versionName: '4.2.1',
-          versionCode: 421,
-          minSdk: 26,
-          targetSdk: 34,
-          firstInstallTime: '2025-02-14 09:30:00',
-          totalApkSizeBytes: 3_400_000,
-          installerPackage: 'com.android.vending',
-          lastUpdateTime: '2026-11-20 14:15:00',
-          grantedPermissions: [],
-        },
-      });
-    });
-
     render(<App />);
 
-    // Friendly installer name shown in Application Information group
-    expect(screen.getByText('Google Play Store')).toBeInTheDocument();
-
-    // More Actions menu houses Uninstall App... routed via buildDryRun
     await user.click(screen.getByRole('button', { name: /More Actions/i }));
     const menu = await screen.findByRole('menu', { name: /More app actions/i });
-    await user.click(within(menu).getByRole('menuitem', { name: /Uninstall \(Keep Data\)\.\.\./i }));
+    await user.click(within(menu).getByRole('menuitem', { name: /Uninstall App\.\.\./i }));
 
     await waitFor(() => {
       expect(dryRunSpy).toHaveBeenCalledWith({
         mode: 'safe',
         downgradeSystemUninstall: true,
-        items: [{ packageId: 'com.facebook.system', action: 'removeKeepData' }],
+        items: [{ packageId: 'com.facebook.system', action: 'remove' }],
       });
     });
 
-    // Protected package disables destructive items in More Actions
     act(() => {
       useAppStore.getState().setFocusedPackage('android', true);
     });
     await user.click(screen.getByRole('button', { name: /More Actions/i }));
     const lockedMenu = await screen.findByRole('menu', { name: /More app actions/i });
-    expect(within(lockedMenu).getByRole('menuitem', { name: /Uninstall App\.\.\./i })).toBeDisabled();
-    expect(within(lockedMenu).getByRole('menuitem', { name: /Clear App Data\.\.\./i })).toBeDisabled();
+    expect(
+      within(lockedMenu).getByRole('menuitem', { name: /Uninstall App\.\.\./i }),
+    ).toBeDisabled();
+    expect(
+      within(lockedMenu).getByRole('menuitem', { name: /Clear App Data\.\.\./i }),
+    ).toBeDisabled();
   });
 
   it('benchmarks virtualized table render, search, sort, and inspector toggle across 500, 2,000, and 5,000 packages', () => {
@@ -1266,7 +1059,6 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
       unmount();
     }
 
-    // Emit measured metrics so they are recorded verbatim in test output
     console.info('BENCHMARK_TABLE_METRICS=' + JSON.stringify(metrics));
     for (const m of metrics) {
       expect(m.searchMs).toBeLessThan(2000);
@@ -1274,7 +1066,7 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     }
   });
 
-  it('navigates to SystemPage, shows Device Health, catches Popup Ad Culprit into Inspector, and confirms Private DNS via TweakReviewModal', async () => {
+  it('navigates to streamlined SystemPage, shows Device Health, catches Popup Ad Culprit, and confirms Private DNS via TweakReviewModal', async () => {
     const user = userEvent.setup();
     vi.spyOn(desktopApi, 'probeDeviceHealth').mockResolvedValue({
       batteryLevel: 84,
@@ -1322,12 +1114,14 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
 
     render(<App />);
 
-    // Open System tab via Sidebar
     await user.click(screen.getByRole('button', { name: 'System' }));
     expect(await screen.findByText('84%')).toBeInTheDocument();
     expect(screen.getByText('arm64-v8a')).toBeInTheDocument();
+    // Removed bloat controls are absent
+    expect(screen.queryByText(/Display Scaling/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Bootloader/i })).not.toBeInTheDocument();
 
-    // Trigger AdGuard DNS preset -> opens TweakReviewModal -> confirm executes sealed plan
+    // Trigger AdGuard DNS preset -> confirm executes sealed plan
     await user.click(screen.getByRole('button', { name: 'AdGuard DNS' }));
     expect(buildTweakSpy).toHaveBeenCalledWith({
       kind: 'setPrivateDns',
@@ -1373,66 +1167,6 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
         mode: 'safe',
       });
     });
-  });
-
-  it('exposes all 8 allowlisted AppOps, Per-App Logcat viewer, and single-source Privacy link in Inspector', async () => {
-    const user = userEvent.setup();
-    const logcatSpy = vi
-      .spyOn(desktopApi, 'readPackageLogcat')
-      .mockResolvedValue('12-29 14:00:01.000 I/DemoApp: Started cleanly');
-
-    act(() => {
-      useAppStore.getState().setFocusedPackage('com.example.demo', true);
-      useAppStore.getState().onPackageDetails({
-        viewGen: 1,
-        details: {
-          packageId: 'com.example.demo',
-          versionName: '1.0.0',
-          versionCode: 10,
-          totalApkSizeBytes: 1_200_000,
-          installerPackage: 'com.android.vending',
-          lastUpdateTime: '2026-12-01 10:00:00',
-          grantedPermissions: ['android.permission.CAMERA'],
-          runtimePermissions: [
-            { name: 'android.permission.CAMERA', granted: true, flags: [], isFixed: false },
-          ],
-          appOps: [],
-          clearCacheSupported: true,
-        },
-      });
-    });
-
-    render(<App />);
-
-    // Overview links cleanly to Privacy tab (no duplicate inline permissions disclosure)
-    const privacyJump = screen.getByRole('button', { name: /Permissions & Privacy \(1\)/i });
-    await user.click(privacyJump);
-    expect(screen.getByText(/Runtime Permissions/i)).toBeInTheDocument();
-
-    // Switch back to Overview -> Technical Details -> Read Logcat
-    await user.click(screen.getByRole('tab', { name: 'Overview' }));
-    await user.click(screen.getByRole('button', { name: /Technical Details/i }));
-    await user.click(screen.getByRole('button', { name: /Read Logcat/i }));
-    await waitFor(() => {
-      expect(logcatSpy).toHaveBeenCalledWith('com.example.demo', 200);
-    });
-    expect(await screen.findByText(/Started cleanly/i)).toBeInTheDocument();
-
-    // Switch to Storage tab -> verify all 8 allowlisted AppOps controls are present
-    await user.click(screen.getByRole('tab', { name: 'Storage' }));
-    const expectedOps = [
-      'Draw over apps',
-      'Install other apps',
-      'Run in background',
-      'Run any in background',
-      'Start foreground service',
-      'Post notifications',
-      'Modify system settings',
-      'Usage access',
-    ];
-    for (const label of expectedOps) {
-      expect(screen.getByRole('combobox', { name: label })).toBeInTheDocument();
-    }
   });
 
   it('offers 1-click Switch to Expert Mode when Safe Mode downgrades system uninstall to Disable', async () => {
@@ -1501,53 +1235,8 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     });
   });
 
-  it('filters Ad / Risk apps via Filter Popover and runs Analyze Active Ad via Workspace More Actions', async () => {
+  it('enforces Apple HIG Minimal Toolbar: 3 primary tabs, 3-group Filter Popover, and contextual Safe Selection without protected apps', async () => {
     const user = userEvent.setup();
-    vi.spyOn(desktopApi, 'findPopupAdCulprit').mockResolvedValue({
-      focusedPackage: 'com.example.demo',
-      focusedActivity: 'com.example.demo/.PopupAd',
-      overlayWindows: [],
-    });
-
-    act(() => {
-      useAppStore.getState().setInspectorOpen(false);
-      useAppStore.getState().setRiskSignals({
-        accessibilityPackages: ['com.example.demo'],
-        notificationListenerPackages: [],
-        deviceAdminPackages: [],
-      });
-    });
-
-    render(<App />);
-
-    // Open Filter Popover and enable Risk Indicators filter
-    await user.click(screen.getByRole('button', { name: /Filters/i }));
-    const filterDialog = await screen.findByRole('dialog', { name: /Application Filters/i });
-    await user.click(within(filterDialog).getByRole('checkbox', { name: /Ad \/ Risk signals only/i }));
-
-    expect(screen.getByLabelText(/1 active filters/i)).toBeInTheDocument();
-    expect(screen.getByText('Demo User App')).toBeInTheDocument();
-    expect(screen.queryByText('Meta App Installer')).not.toBeInTheDocument();
-
-    // Reset Filters restores full list
-    await user.click(within(filterDialog).getByRole('button', { name: /Reset Filters/i }));
-    expect(screen.queryByLabelText(/active filters/i)).not.toBeInTheDocument();
-    expect(screen.getByText('Meta App Installer')).toBeInTheDocument();
-    await user.keyboard('{Escape}');
-
-    // Run Analyze Active Ad via Workspace More Actions (...) menu
-    await user.click(screen.getByRole('button', { name: /Workspace actions/i }));
-    const wsMenu = await screen.findByRole('menu', { name: /Workspace actions/i });
-    await user.click(within(wsMenu).getByRole('menuitem', { name: /Analyze Active Ad/i }));
-    await waitFor(() => {
-      expect(useAppStore.getState().focusedPackage).toBe('com.example.demo');
-      expect(useAppStore.getState().inspectorOpen).toBe(true);
-    });
-  });
-
-  it('enforces Apple HIG Minimal Toolbar: 3 primary tabs, grouped Filter Popover, compact icon buttons, and contextual Safe Selection without protected apps', async () => {
-    const user = userEvent.setup();
-    const snapSpy = vi.spyOn(desktopApi, 'captureSnapshot').mockResolvedValue();
 
     act(() => {
       useAppStore.getState().setInspectorOpen(false);
@@ -1565,22 +1254,19 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     // 2. Select All Safe is NOT rendered on the All tab
     expect(screen.queryByRole('button', { name: /Select All Safe/i })).not.toBeInTheDocument();
 
-    // 3. Compact icon buttons work with tooltips and aria-labels
-    await user.click(screen.getByRole('button', { name: 'Save State' }));
-    expect(snapSpy).toHaveBeenCalledWith('Saved state');
-    const toggleInspBtn = screen.getByRole('button', { name: 'Show Inspector' });
-    await user.click(toggleInspBtn);
+    // 3. Compact icon buttons work cleanly
+    await user.click(screen.getByRole('button', { name: 'Show Inspector' }));
     expect(useAppStore.getState().inspectorOpen).toBe(true);
     await user.click(screen.getByRole('button', { name: 'Hide Inspector' }));
     expect(useAppStore.getState().inspectorOpen).toBe(false);
 
-    // 4. Filter Popover exposes all 4 groups, counts active filters, and resets cleanly
+    // 4. Filter Popover exposes 3 clean groups, counts active filters, and resets cleanly
     await user.click(screen.getByRole('button', { name: /Filters/i }));
     const pop = await screen.findByRole('dialog', { name: /Application Filters/i });
     expect(within(pop).getByText(/Application Type/i)).toBeInTheDocument();
     expect(within(pop).getByText(/^Status$/i)).toBeInTheDocument();
     expect(within(pop).getByText(/Safety Classification/i)).toBeInTheDocument();
-    expect(within(pop).getByText(/Risk Indicators/i)).toBeInTheDocument();
+    expect(within(pop).queryByText(/Risk Indicators/i)).not.toBeInTheDocument();
 
     await user.click(within(pop).getByRole('tab', { name: 'User' }));
     await user.click(within(pop).getByRole('button', { name: 'Active' }));
@@ -1591,12 +1277,11 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     await user.click(within(pop).getByRole('button', { name: /Reset Filters/i }));
     await user.keyboard('{Escape}');
 
-    // 5. Switching to Safe to Clean tab reveals contextual bottom selection bar; protected & unknown apps are NEVER selected
+    // 5. Switching to Safe to Clean tab reveals contextual bottom bar; protected & unknown apps are NEVER selected
     await user.click(tabs[2]);
     const safeRegion = await screen.findByRole('region', { name: /Safe to clean suggestions/i });
     await user.click(within(safeRegion).getByRole('button', { name: /Select All Safe/i }));
 
-    // Also try passing locked 'android' directly to selectAllSafeRecommended -> store guard MUST block it
     act(() => {
       useAppStore.getState().selectAllSafeRecommended(['android', 'com.example.demo']);
     });

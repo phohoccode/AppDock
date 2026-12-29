@@ -126,6 +126,6 @@ export function formatFriendlyDate(iso: string, lang: Language): string {
 }
 
 export const UAD_NG_NOTICE_EN =
-  'Optional community cleanup list from Universal Android Debloater Next Generation (GPL-3.0). Downloaded locally only when you agree and kept separate from AppDock safety locks.';
+  'Optional community app dictionary from Universal Android Debloater Next Generation (GPL-3.0). Adds descriptions and safety labels locally only when you agree — never disables apps on its own.';
 export const UAD_NG_NOTICE_VI =
-  'Danh sách gợi ý dọn dẹp từ cộng đồng Universal Android Debloater Next Generation (giấy phép GPL-3.0). Chỉ tải về máy khi bạn đồng ý và luôn tách biệt với bảo vệ an toàn của AppDock.';
+  'Từ điển cộng đồng từ Universal Android Debloater Next Generation (giấy phép GPL-3.0). Chỉ tải về máy khi bạn đồng ý để bổ sung mô tả và nhãn an toàn — không tự tắt hay gỡ ứng dụng.';

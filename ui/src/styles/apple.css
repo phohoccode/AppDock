@@ -2,50 +2,48 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /* ============================================================================
- * AppDock Desktop v2 — Apple HIG + Subtle Liquid Glass Design System
- * - 4-Tier Surface Hierarchy (Canvas / Source List / Specular Card / Liquid Glass)
- * - Concentric Geometry Tokens (R_outer = R_inner + padding)
- * - Optical Typography Scale & Monospace Technical Treatment
+ * AppDock Desktop v2 — Apple HIG–Inspired Flat UI Design System
+ * - Content-First Flat Surfaces (Canvas / Source List / Grouped List / Inspector)
+ * - Crisp Hairline Separation & Concentric macOS Desktop Radii
+ * - Functional Depth ONLY on Floating Overlays (Menus, Popovers, Sheets, Toasts)
  * - Accessible Light, Dark, High-Contrast, Reduced-Motion & Reduced-Transparency
  * ========================================================================== */
 
 :root {
-  /* Concentric Geometry Tokens */
-  --radius-sheet: 20px;        /* p-5 (20px) -> inner cards 12px */
-  --radius-card: 16px;         /* p-4 (16px) -> inner panels 10px */
-  --radius-bar: 16px;          /* p-2 (8px)  -> nested buttons 8px (8+8=16) */
-  --radius-menu: 14px;         /* p-1.5 (6px) -> menu items 8px (8+6=14) */
-  --radius-panel: 12px;
-  --radius-seg: 11px;          /* p-[3px]    -> thumb 8px (8+3=11) */
-  --radius-inner: 10px;
-  --radius-control: 8px;
-  --radius-badge: 7px;
+  /* Crisp Desktop Concentric Radii */
+  --radius-sheet: 14px;
+  --radius-card: 10px;
+  --radius-bar: 12px;
+  --radius-menu: 10px;
+  --radius-panel: 8px;
+  --radius-seg: 8px;
+  --radius-inner: 7px;
+  --radius-control: 6px;
+  --radius-badge: 5px;
 
-  /* 4-Tier Light Surfaces (WCAG AA+ Verified) */
-  --bg-surface: #f7f7fa;
-  --bg-sidebar: #f0f0f5;
+  /* Light Flat Surfaces (WCAG AA+ Verified) */
+  --bg-surface: #f5f5f7;
+  --bg-canvas: #ffffff;
+  --bg-sidebar: #f0f0f3;
+  --bg-inspector: #fafafa;
   --bg-card: #ffffff;
   --bg-card-elevated: #ffffff;
-  --bg-control: #e6e6ec;
-  --bg-control-hover: #dadAE2;
-  --bg-row-alt: #f9f9fc;
-  --bg-row-hover: rgba(0, 0, 0, 0.035);
+  --bg-control: #e8e8ed;
+  --bg-control-hover: #dcdce3;
+  --bg-row-alt: #f9f9fb;
+  --bg-row-hover: rgba(0, 0, 0, 0.032);
 
-  /* Subtle Liquid Glass Surfaces (Bounded to <= 4 floating layers) */
-  --glass-bg: rgba(255, 255, 255, 0.9);
-  --glass-bg-popover: rgba(255, 255, 255, 0.95);
-  --glass-bg-strong: rgba(255, 255, 255, 0.96);
-  --glass-bg-bar: rgba(252, 252, 254, 0.88);
+  /* Functional Floating Depth (Strictly scoped to floating overlays over content) */
+  --glass-bg: rgba(255, 255, 255, 0.92);
+  --glass-bg-popover: rgba(255, 255, 255, 0.96);
+  --glass-bg-strong: rgba(255, 255, 255, 0.98);
   --glass-border: rgba(0, 0, 0, 0.11);
-  --glass-specular-top: rgba(255, 255, 255, 0.85);
-  --glass-specular-bottom: rgba(0, 0, 0, 0.04);
 
   /* Hairlines & Semantic Borders */
   --border: rgba(0, 0, 0, 0.085);
-  --border-strong: rgba(0, 0, 0, 0.145);
-  --card-specular: rgba(255, 255, 255, 0.9);
+  --border-strong: rgba(0, 0, 0, 0.15);
 
-  /* Typography Ink (WCAG AA >= 4.5:1 on surfaces & badges) */
+  /* Typography Ink (WCAG AA >= 4.5:1) */
   --text-primary: #1d1d1f;
   --text-secondary: #3a3a3c;
   --text-muted: #5e5e64;
@@ -53,73 +51,61 @@
   /* Apple Semantic Accents */
   --accent: #0071e3;
   --accent-hover: #0062c4;
-  --accent-soft: #e5f1ff;
+  --accent-soft: #e8f2ff;
   --danger: #c8102e;
   --danger-soft: #ffebee;
   --warning: #9a4400;
-  --warning-soft: #fff2dc;
+  --warning-soft: #fff3de;
   --success: #1b7a34;
-  --success-soft: #e6f7eb;
+  --success-soft: #e7f6ec;
   --expert: #a33a00;
 
-  /* Multi-layered Ambient Elevation Shadows */
-  --shadow-card:
-    0 1px 2px rgba(0, 0, 0, 0.045),
-    0 0 0 0.5px rgba(0, 0, 0, 0.03);
+  /* Flat Content Layer (Zero Card Shadow) + Functional Overlay Elevation */
+  --shadow-card: none;
   --shadow-glass:
-    0 12px 32px -4px rgba(0, 0, 0, 0.12),
-    0 2px 8px -1px rgba(0, 0, 0, 0.06),
-    inset 0 1px 0 var(--glass-specular-top),
-    inset 0 -0.5px 0 var(--glass-specular-bottom);
+    0 10px 28px -6px rgba(0, 0, 0, 0.12),
+    0 2px 6px -1px rgba(0, 0, 0, 0.06);
   --shadow-sheet:
-    0 28px 64px -8px rgba(0, 0, 0, 0.2),
-    0 6px 18px -2px rgba(0, 0, 0, 0.08),
-    inset 0 1px 0 var(--glass-specular-top);
-  --shadow-thumb:
-    0 1px 3px rgba(0, 0, 0, 0.1),
-    0 0.5px 1px rgba(0, 0, 0, 0.06),
-    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+    0 22px 54px -10px rgba(0, 0, 0, 0.2),
+    0 4px 14px -2px rgba(0, 0, 0, 0.08);
+  --shadow-thumb: 0 1px 2px rgba(0, 0, 0, 0.08);
 
-  /* Apple Form Controls (Inputs, Checkboxes, Switches, Focus Halo) */
-  --focus-halo: color-mix(in srgb, var(--accent) 28%, transparent);
-  --focus-halo-danger: color-mix(in srgb, var(--danger) 28%, transparent);
+  /* Flat Apple Form Controls */
+  --focus-halo: color-mix(in srgb, var(--accent) 24%, transparent);
+  --focus-halo-danger: color-mix(in srgb, var(--danger) 24%, transparent);
   --input-bg: #ffffff;
   --input-border: rgba(0, 0, 0, 0.14);
   --input-border-hover: rgba(0, 0, 0, 0.24);
-  --input-shadow: inset 0 1px 1.5px rgba(0, 0, 0, 0.055), 0 0.5px 0 rgba(255, 255, 255, 0.7);
   --checkbox-bg: #ffffff;
   --checkbox-border: rgba(0, 0, 0, 0.24);
-  --checkbox-border-hover: rgba(0, 0, 0, 0.38);
-  --checkbox-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.06);
+  --checkbox-border-hover: rgba(0, 0, 0, 0.4);
   --switch-track: #d1d1d6;
   --switch-track-hover: #c5c5cc;
   --switch-thumb: #ffffff;
-  --switch-thumb-shadow: 0 1px 3px rgba(0, 0, 0, 0.22), 0 0.5px 1px rgba(0, 0, 0, 0.12);
+  --switch-thumb-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
 }
 
 .dark {
-  /* 4-Tier Dark Surfaces (WCAG AA+ Verified) */
+  /* Dark Flat Surfaces (WCAG AA+ Verified) */
   --bg-surface: #141416;
-  --bg-sidebar: #1b1b1e;
-  --bg-card: #222226;
-  --bg-card-elevated: #28282d;
-  --bg-control: #2e2e33;
-  --bg-control-hover: #3a3a41;
-  --bg-row-alt: #1d1d20;
+  --bg-canvas: #1c1c1e;
+  --bg-sidebar: #18181a;
+  --bg-inspector: #1a1a1d;
+  --bg-card: #202024;
+  --bg-card-elevated: #26262b;
+  --bg-control: #2c2c31;
+  --bg-control-hover: #38383f;
+  --bg-row-alt: #1e1e21;
   --bg-row-hover: rgba(255, 255, 255, 0.045);
 
-  /* Dark Liquid Glass with Crisp Specular Rim */
-  --glass-bg: rgba(36, 36, 40, 0.88);
-  --glass-bg-popover: rgba(36, 36, 41, 0.95);
-  --glass-bg-strong: rgba(38, 38, 43, 0.96);
-  --glass-bg-bar: rgba(28, 28, 32, 0.88);
-  --glass-border: rgba(255, 255, 255, 0.15);
-  --glass-specular-top: rgba(255, 255, 255, 0.14);
-  --glass-specular-bottom: rgba(0, 0, 0, 0.35);
+  /* Dark Functional Floating Overlays */
+  --glass-bg: rgba(34, 34, 38, 0.92);
+  --glass-bg-popover: rgba(34, 34, 39, 0.96);
+  --glass-bg-strong: rgba(32, 32, 36, 0.98);
+  --glass-border: rgba(255, 255, 255, 0.13);
 
   --border: rgba(255, 255, 255, 0.09);
   --border-strong: rgba(255, 255, 255, 0.16);
-  --card-specular: rgba(255, 255, 255, 0.06);
 
   --text-primary: #f5f5f7;
   --text-secondary: #d1d1d6;
@@ -136,37 +122,28 @@
   --success-soft: #153822;
   --expert: #ff9f43;
 
-  --shadow-card:
-    0 1px 3px rgba(0, 0, 0, 0.3),
-    inset 0 1px 0 var(--card-specular);
+  --shadow-card: none;
   --shadow-glass:
-    0 16px 40px -4px rgba(0, 0, 0, 0.52),
-    0 2px 10px rgba(0, 0, 0, 0.3),
-    inset 0 1px 0 var(--glass-specular-top),
-    inset 0 -0.5px 0 var(--glass-specular-bottom);
+    0 14px 36px -6px rgba(0, 0, 0, 0.5),
+    0 2px 8px rgba(0, 0, 0, 0.28);
   --shadow-sheet:
-    0 32px 72px -8px rgba(0, 0, 0, 0.68),
-    0 8px 20px rgba(0, 0, 0, 0.4),
-    inset 0 1px 0 var(--glass-specular-top);
-  --shadow-thumb:
-    0 1px 3px rgba(0, 0, 0, 0.38),
-    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    0 28px 64px -10px rgba(0, 0, 0, 0.65),
+    0 6px 18px rgba(0, 0, 0, 0.36);
+  --shadow-thumb: 0 1px 2px rgba(0, 0, 0, 0.35);
 
-  /* Dark Mode Apple Form Controls (Zero harsh white checkboxes!) */
-  --focus-halo: color-mix(in srgb, var(--accent) 36%, transparent);
-  --focus-halo-danger: color-mix(in srgb, var(--danger) 36%, transparent);
-  --input-bg: #1c1c20;
+  /* Dark Flat Form Controls */
+  --focus-halo: color-mix(in srgb, var(--accent) 32%, transparent);
+  --focus-halo-danger: color-mix(in srgb, var(--danger) 32%, transparent);
+  --input-bg: #18181c;
   --input-border: rgba(255, 255, 255, 0.14);
   --input-border-hover: rgba(255, 255, 255, 0.24);
-  --input-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.42), 0 0.5px 0 rgba(255, 255, 255, 0.05);
-  --checkbox-bg: #2a2a30;
+  --checkbox-bg: #26262b;
   --checkbox-border: rgba(255, 255, 255, 0.24);
   --checkbox-border-hover: rgba(255, 255, 255, 0.42);
-  --checkbox-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
   --switch-track: #3a3a42;
   --switch-track-hover: #474750;
   --switch-thumb: #ffffff;
-  --switch-thumb-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+  --switch-thumb-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
 }
 
 html,
@@ -196,24 +173,40 @@ body,
  * Refined Apple HIG Optical Typography Scale
  * ========================================================================== */
 .type-large-title {
-  font-size: 22px;
+  font-size: 20px;
   font-weight: 600;
-  line-height: 1.2;
-  letter-spacing: -0.024em;
+  line-height: 1.22;
+  letter-spacing: -0.022em;
 }
 
 .type-title-2 {
-  font-size: 17px;
+  font-size: 16.5px;
   font-weight: 600;
   line-height: 1.25;
   letter-spacing: -0.018em;
 }
 
-.type-headline {
-  font-size: 15px;
+.type-title-3 {
+  font-size: 14.5px;
   font-weight: 600;
   line-height: 1.3;
-  letter-spacing: -0.014em;
+  letter-spacing: -0.012em;
+}
+
+.type-headline {
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.012em;
+}
+
+.type-section-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--text-muted);
 }
 
 .type-body {
@@ -237,7 +230,7 @@ body,
 }
 
 .type-caption {
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 600;
   line-height: 1.2;
 }
@@ -253,50 +246,46 @@ body,
 }
 
 /* ============================================================================
- * Subtle Liquid Glass & Specular Material Primitives
- * Strictly scoped to floating chrome (TitleBar, SelectionBar, Menus, Sheets, Toasts)
+ * Flat Chrome & Functional Overlay Surfaces
+ * - Static chrome & content layers are 100% flat (zero blur, zero drop shadow)
+ * - Functional depth is strictly reserved for floating menus, popovers, sheets & toasts
  * ========================================================================== */
+.apple-flat-bar {
+  background-color: var(--bg-sidebar);
+  border-bottom: 1px solid var(--border);
+}
+
+.apple-card-specular {
+  background-color: var(--bg-card);
+  border-color: var(--border);
+}
+
 .apple-glass {
   background-color: var(--glass-bg);
   border-color: var(--glass-border);
   box-shadow: var(--shadow-glass);
-  backdrop-filter: saturate(185%) blur(20px);
-  -webkit-backdrop-filter: saturate(185%) blur(20px);
+  backdrop-filter: saturate(160%) blur(14px);
+  -webkit-backdrop-filter: saturate(160%) blur(14px);
 }
 
 .apple-glass-popover {
   background-color: var(--glass-bg-popover);
   border-color: var(--glass-border);
   box-shadow: var(--shadow-glass);
-  backdrop-filter: saturate(185%) blur(24px);
-  -webkit-backdrop-filter: saturate(185%) blur(24px);
-}
-
-.apple-glass-bar {
-  background-color: var(--glass-bg-bar);
-  box-shadow: inset 0 -0.5px 0 var(--border), inset 0 1px 0 var(--glass-specular-top);
-  backdrop-filter: saturate(180%) blur(18px);
-  -webkit-backdrop-filter: saturate(180%) blur(18px);
+  backdrop-filter: saturate(160%) blur(16px);
+  -webkit-backdrop-filter: saturate(160%) blur(16px);
 }
 
 .apple-glass-sheet {
   background-color: var(--glass-bg-strong);
   border-color: var(--glass-border);
   box-shadow: var(--shadow-sheet);
-  backdrop-filter: saturate(185%) blur(22px);
-  -webkit-backdrop-filter: saturate(185%) blur(22px);
-}
-
-.apple-card-specular {
-  background-color: var(--bg-card);
-  border-color: var(--border);
-  box-shadow: var(--shadow-card);
+  backdrop-filter: saturate(150%) blur(14px);
+  -webkit-backdrop-filter: saturate(150%) blur(14px);
 }
 
 .apple-scrim {
-  background-color: rgba(0, 0, 0, 0.26);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+  background-color: rgba(0, 0, 0, 0.24);
 }
 
 /* Fallback when backdrop-filter is unsupported, Reduced Effects enabled,
@@ -304,7 +293,6 @@ body,
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .apple-glass,
   .apple-glass-popover,
-  .apple-glass-bar,
   .apple-glass-sheet {
     background-color: var(--bg-card-elevated);
   }
@@ -312,7 +300,6 @@ body,
 
 .reduced-effects .apple-glass,
 .reduced-effects .apple-glass-popover,
-.reduced-effects .apple-glass-bar,
 .reduced-effects .apple-glass-sheet {
   background-color: var(--bg-card-elevated);
   backdrop-filter: none;
@@ -320,24 +307,19 @@ body,
 }
 
 .reduced-effects .apple-scrim {
-  background-color: rgba(0, 0, 0, 0.42);
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
+  background-color: rgba(0, 0, 0, 0.38);
 }
 
 @media (prefers-reduced-transparency: reduce) {
   .apple-glass,
   .apple-glass-popover,
-  .apple-glass-bar,
   .apple-glass-sheet {
     background-color: var(--bg-card-elevated);
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
   .apple-scrim {
-    background-color: rgba(0, 0, 0, 0.42);
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
+    background-color: rgba(0, 0, 0, 0.38);
   }
 }
 
@@ -356,7 +338,6 @@ body,
   }
   .apple-glass,
   .apple-glass-popover,
-  .apple-glass-bar,
   .apple-glass-sheet {
     background-color: var(--bg-card-elevated);
     backdrop-filter: none;
@@ -434,7 +415,7 @@ body,
   justify-content: space-between;
   gap: 12px;
   padding: 6px 0;
-  border-bottom: 0.5px solid var(--border);
+  border-bottom: 1px solid var(--border);
   font-size: 12.5px;
   line-height: 1.35;
 }
@@ -456,7 +437,7 @@ body,
 
 /* Native macOS-like inactive window titlebar dimming */
 .window-inactive .titlebar-chrome {
-  opacity: 0.74;
+  opacity: 0.72;
 }
 
 /* Performance containment for virtualized scroll viewport */
@@ -498,11 +479,10 @@ body,
   outline-offset: 2px;
 }
 
-/* Unified Apple Text Field / Search Field recessed styling + soft 3px halo */
+/* Flat Apple Text Field / Search Field with crisp 1px border + soft focus ring */
 .apple-input-shell {
   background-color: var(--input-bg);
   border: 1px solid var(--input-border);
-  box-shadow: var(--input-shadow);
   transition: border-color 140ms ease, box-shadow 140ms ease, background-color 140ms ease;
 }
 
@@ -512,7 +492,7 @@ body,
 
 .apple-input-shell:focus-within {
   border-color: var(--accent);
-  box-shadow: var(--input-shadow), 0 0 0 3px var(--focus-halo);
+  box-shadow: 0 0 0 3px var(--focus-halo);
 }
 
 .apple-input-shell input:focus-visible {

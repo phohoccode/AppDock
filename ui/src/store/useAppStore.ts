@@ -11,7 +11,6 @@ import type {
   ControlPlanPreviewDto,
   CountsDto,
   CoverageDto,
-  CuratedProfileSummaryDto,
   DeviceDto,
   DeviceHealthSnapshotDto,
   DeviceSelectedDto,
@@ -25,32 +24,23 @@ import type {
   Language,
   NavTab,
   NoticeDto,
-  OptionalColumnId,
   OriginFilter,
   PackageDeltaDto,
   PackageDetailsDto,
   PackageDetailsErrorDto,
   PackageRowDto,
   PackagesLoadedDto,
-  ProfileEvalDto,
-  ResizableColumnId,
-  RiskSignalsDto,
   RunningProcessRamDto,
   SafetyMode,
   ServerInfoDto,
-  SnapshotDiffDto,
-  SnapshotDto,
   SortColumn,
   StatusFilter,
-  StorageOverviewDto,
-  TableColumnVisibility,
-  TableColumnWidths,
-  TableDensity,
   ThemeMode,
   TweakPlanPreviewDto,
   UndoProposalDto,
   UpdateCheckResultDto,
   UserDto,
+  UtilitySheet,
 } from '../types/ipc';
 
 export interface ToastItem {
@@ -132,40 +122,9 @@ export const DEFAULT_INSPECTOR_WIDTH = 360;
 export const MIN_INSPECTOR_WIDTH = 300;
 export const MAX_INSPECTOR_WIDTH = 480;
 
-export const DEFAULT_TABLE_COLUMNS: TableColumnVisibility = {
-  apkSize: true,
-  type: false,
-  version: false,
-  installer: false,
-  firstInstall: false,
-  lastUpdate: false,
-  storage: false,
-  userData: false,
-  cache: false,
-};
-
-export const DEFAULT_COLUMN_WIDTHS: TableColumnWidths = {
-  apkSize: 88,
-  type: 96,
-  version: 88,
-  installer: 128,
-  firstInstall: 102,
-  lastUpdate: 102,
-  storage: 92,
-  userData: 88,
-  cache: 80,
-  status: 88,
-  safety: 126,
-};
-
 export function clampInspectorWidth(w: number): number {
   if (!Number.isFinite(w)) return DEFAULT_INSPECTOR_WIDTH;
   return Math.max(MIN_INSPECTOR_WIDTH, Math.min(MAX_INSPECTOR_WIDTH, Math.round(w)));
-}
-
-export function clampColumnWidth(w: number): number {
-  if (!Number.isFinite(w)) return 96;
-  return Math.max(64, Math.min(240, Math.round(w)));
 }
 
 interface PersistedPrefs {
@@ -175,9 +134,6 @@ interface PersistedPrefs {
   sidebarCollapsed: boolean;
   inspectorOpen: boolean;
   inspectorWidth: number;
-  tableDensity: TableDensity;
-  visibleColumns: TableColumnVisibility;
-  columnWidths: TableColumnWidths;
 }
 
 function loadPersistedPrefs(): PersistedPrefs {
@@ -188,32 +144,12 @@ function loadPersistedPrefs(): PersistedPrefs {
     sidebarCollapsed: false,
     inspectorOpen: true,
     inspectorWidth: DEFAULT_INSPECTOR_WIDTH,
-    tableDensity: 'comfortable',
-    visibleColumns: { ...DEFAULT_TABLE_COLUMNS },
-    columnWidths: { ...DEFAULT_COLUMN_WIDTHS },
   };
   if (typeof window === 'undefined') return defaults;
   try {
     const raw = window.localStorage.getItem(PREFS_STORAGE_KEY);
     if (!raw) return defaults;
     const parsed = JSON.parse(raw) as Partial<PersistedPrefs>;
-    const mergedCols: TableColumnVisibility = { ...defaults.visibleColumns };
-    if (parsed.visibleColumns && typeof parsed.visibleColumns === 'object') {
-      for (const k of Object.keys(DEFAULT_TABLE_COLUMNS) as OptionalColumnId[]) {
-        if (typeof parsed.visibleColumns[k] === 'boolean') {
-          mergedCols[k] = parsed.visibleColumns[k];
-        }
-      }
-    }
-    const mergedWidths: TableColumnWidths = { ...defaults.columnWidths };
-    if (parsed.columnWidths && typeof parsed.columnWidths === 'object') {
-      for (const k of Object.keys(DEFAULT_COLUMN_WIDTHS) as ResizableColumnId[]) {
-        const val = parsed.columnWidths[k];
-        if (typeof val === 'number' && Number.isFinite(val)) {
-          mergedWidths[k] = clampColumnWidth(val);
-        }
-      }
-    }
     return {
       lang: parsed.lang === 'vi' || parsed.lang === 'en' ? parsed.lang : defaults.lang,
       theme:
@@ -236,12 +172,6 @@ function loadPersistedPrefs(): PersistedPrefs {
         typeof parsed.inspectorWidth === 'number' && Number.isFinite(parsed.inspectorWidth)
           ? clampInspectorWidth(parsed.inspectorWidth)
           : defaults.inspectorWidth,
-      tableDensity:
-        parsed.tableDensity === 'compact' || parsed.tableDensity === 'comfortable'
-          ? parsed.tableDensity
-          : defaults.tableDensity,
-      visibleColumns: mergedCols,
-      columnWidths: mergedWidths,
     };
   } catch {
     return defaults;
@@ -265,9 +195,6 @@ function extractPrefs(s: AppStoreState, patch?: Partial<PersistedPrefs>): Persis
     sidebarCollapsed: patch?.sidebarCollapsed ?? s.sidebarCollapsed,
     inspectorOpen: patch?.inspectorOpen ?? s.inspectorOpen,
     inspectorWidth: patch?.inspectorWidth ?? s.inspectorWidth,
-    tableDensity: patch?.tableDensity ?? s.tableDensity,
-    visibleColumns: patch?.visibleColumns ?? s.visibleColumns,
-    columnWidths: patch?.columnWidths ?? s.columnWidths,
   };
 }
 
@@ -297,8 +224,8 @@ export interface AppStoreState {
   windowFocused: boolean;
   windowMaximized: boolean;
   activeTab: NavTab;
+  activeUtilitySheet: UtilitySheet;
   safetyMode: SafetyMode;
-  downgradeSystemUninstallInSafe: boolean;
 
   // Device & ADB
   serverInfo: ServerInfoDto | null;
@@ -316,8 +243,6 @@ export interface AppStoreState {
   counts: CountsDto;
   dynamicProtections: DynamicProtectionDto | null;
   coverage: CoverageDto;
-  lastScanMs: number | null;
-  lastScanRoundTrips: number | null;
   loadingPackages: boolean;
 
   // Filters & Sort
@@ -326,7 +251,6 @@ export interface AppStoreState {
   originFilter: OriginFilter;
   statusFilter: StatusFilter;
   tierFilters: Record<ClassificationTier, boolean>;
-  riskOnly: boolean;
   sortCol: SortColumn;
   sortAsc: boolean;
 
@@ -336,9 +260,6 @@ export interface AppStoreState {
   sidebarCollapsed: boolean;
   inspectorOpen: boolean;
   inspectorWidth: number;
-  tableDensity: TableDensity;
-  visibleColumns: TableColumnVisibility;
-  columnWidths: TableColumnWidths;
   detailsCache: Record<string, PackageDetailsDto>;
   detailsErrors: Record<string, string>;
   inspectingPackages: Record<string, true>;
@@ -349,36 +270,24 @@ export interface AppStoreState {
   pendingDryRunItems: ActionItemInput[] | null;
   dryRunReport: DryRunReportDto | null;
   batchProgress: BatchProgressUi;
-  pendingApkInstallPaths: string[] | null;
   apkInstall: ApkInstallStatusDto;
   apkInstallCancelRequested: boolean;
   activeTask: ActiveTaskDto | null;
 
-  // Recovery, Profiles, Catalogs
-  snapshots: SnapshotDto[];
+  // Recovery & Catalogs
   historyOperations: HistoryOperationDto[];
-  activeSnapshotDiff: SnapshotDiffDto | null;
   activeUndoProposal: UndoProposalDto | null;
-  activeProfileEval: ProfileEvalDto | null;
   installedCatalogs: CatalogInfoDto[];
   catalogUpdating: boolean;
   uadBannerDismissed: boolean;
 
-  // Phase 1-6 Metadata, Privacy, Curated Profiles & Controls
-  storageOverview: StorageOverviewDto | null;
-  loadingStorage: boolean;
-  riskSignals: RiskSignalsDto | null;
-  curatedProfiles: CuratedProfileSummaryDto[];
+  // System & Controls
   controlPlanPreview: ControlPlanPreviewDto | null;
   tweakPlanPreview: TweakPlanPreviewDto | null;
   deviceHealth: DeviceHealthSnapshotDto | null;
   foregroundReport: ForegroundOverlayReportDto | null;
   runningProcesses: RunningProcessRamDto[];
   updateCheckResult: UpdateCheckResultDto | null;
-  showStorageColumn: boolean;
-  showCacheColumn: boolean;
-  showVersionColumn: boolean;
-  showInstallerColumn: boolean;
 
   // Toasts
   toasts: ToastItem[];
@@ -386,19 +295,17 @@ export interface AppStoreState {
   // UI Actions
   setLang: (lang: Language) => void;
   setTheme: (theme: ThemeMode) => void;
-  setReducedEffects: (v: boolean) => void;
   setWindowFocused: (v: boolean) => void;
   setWindowMaximized: (v: boolean) => void;
   setActiveTab: (tab: NavTab) => void;
+  setActiveUtilitySheet: (sheet: UtilitySheet) => void;
   setSafetyMode: (mode: SafetyMode) => void;
-  setDowngradeInSafe: (v: boolean) => void;
   setLoadingPackages: (v: boolean) => void;
   setSearchQuery: (q: string) => void;
   setCategoryFilter: (f: CategoryFilter) => void;
   setOriginFilter: (f: OriginFilter) => void;
   setStatusFilter: (f: StatusFilter) => void;
   toggleTierFilter: (tier: ClassificationTier) => void;
-  setRiskOnly: (v: boolean) => void;
   resetFilters: () => void;
   toggleSort: (col: SortColumn) => void;
   toggleSelectPackage: (pid: string) => void;
@@ -408,11 +315,6 @@ export interface AppStoreState {
   setSidebarCollapsed: (v: boolean) => void;
   setInspectorOpen: (v: boolean) => void;
   setInspectorWidth: (w: number) => void;
-  setTableDensity: (d: TableDensity) => void;
-  toggleTableColumn: (col: OptionalColumnId) => void;
-  setColumnWidth: (col: ResizableColumnId, w: number) => void;
-  resetColumns: () => void;
-  resetLayout: () => void;
   markInspecting: (pid: string) => void;
   clearDetailsError: (pid: string) => void;
   clearIconStateFor: (pid: string) => void;
@@ -420,23 +322,15 @@ export interface AppStoreState {
   setPendingDryRunItems: (items: ActionItemInput[] | null) => void;
   setDryRunReport: (r: DryRunReportDto | null) => void;
   setCancelRequested: (v: boolean) => void;
-  setPendingApkInstallPaths: (paths: string[] | null) => void;
   setApkInstallCancelRequested: (v: boolean) => void;
   setUadBannerDismissed: (v: boolean) => void;
-  setActiveSnapshotDiff: (d: SnapshotDiffDto | null) => void;
   setActiveUndoProposal: (u: UndoProposalDto | null) => void;
-  setActiveProfileEval: (p: ProfileEvalDto | null) => void;
-  setStorageOverview: (ov: StorageOverviewDto | null) => void;
-  setLoadingStorage: (v: boolean) => void;
-  setRiskSignals: (sig: RiskSignalsDto | null) => void;
-  setCuratedProfiles: (list: CuratedProfileSummaryDto[]) => void;
   setControlPlanPreview: (plan: ControlPlanPreviewDto | null) => void;
   setTweakPlanPreview: (plan: TweakPlanPreviewDto | null) => void;
   setDeviceHealth: (h: DeviceHealthSnapshotDto | null) => void;
   setForegroundReport: (r: ForegroundOverlayReportDto | null) => void;
   setRunningProcesses: (list: RunningProcessRamDto[]) => void;
   setUpdateCheckResult: (res: UpdateCheckResultDto | null) => void;
-  toggleColumnVisibility: (col: 'storage' | 'cache' | 'version' | 'installer') => void;
   pushToast: (notice: NoticeDto) => void;
   dismissToast: (id: number) => void;
 
@@ -475,8 +369,8 @@ export function createInitialStoreState(overrides?: Partial<PersistedPrefs>) {
     windowFocused: true,
     windowMaximized: false,
     activeTab: 'apps' as NavTab,
+    activeUtilitySheet: null as UtilitySheet,
     safetyMode: 'safe' as SafetyMode,
-    downgradeSystemUninstallInSafe: true,
 
     serverInfo: null as ServerInfoDto | null,
     devices: [] as DeviceDto[],
@@ -492,8 +386,6 @@ export function createInitialStoreState(overrides?: Partial<PersistedPrefs>) {
     counts: { ...EMPTY_COUNTS },
     dynamicProtections: null as DynamicProtectionDto | null,
     coverage: { ...EMPTY_COVERAGE },
-    lastScanMs: null as number | null,
-    lastScanRoundTrips: null as number | null,
     loadingPackages: false,
 
     searchQuery: '',
@@ -501,7 +393,6 @@ export function createInitialStoreState(overrides?: Partial<PersistedPrefs>) {
     originFilter: 'all' as OriginFilter,
     statusFilter: 'all' as StatusFilter,
     tierFilters: { ...DEFAULT_TIER_FILTERS },
-    riskOnly: false,
     sortCol: 'packageId' as SortColumn,
     sortAsc: true,
 
@@ -510,13 +401,6 @@ export function createInitialStoreState(overrides?: Partial<PersistedPrefs>) {
     sidebarCollapsed: overrides?.sidebarCollapsed ?? INITIAL_PREFS.sidebarCollapsed,
     inspectorOpen: overrides?.inspectorOpen ?? INITIAL_PREFS.inspectorOpen,
     inspectorWidth: overrides?.inspectorWidth ?? INITIAL_PREFS.inspectorWidth,
-    tableDensity: overrides?.tableDensity ?? INITIAL_PREFS.tableDensity,
-    visibleColumns: overrides?.visibleColumns
-      ? { ...DEFAULT_TABLE_COLUMNS, ...overrides.visibleColumns }
-      : { ...INITIAL_PREFS.visibleColumns },
-    columnWidths: overrides?.columnWidths
-      ? { ...DEFAULT_COLUMN_WIDTHS, ...overrides.columnWidths }
-      : { ...INITIAL_PREFS.columnWidths },
     detailsCache: {} as Record<string, PackageDetailsDto>,
     detailsErrors: {} as Record<string, string>,
     inspectingPackages: {} as Record<string, true>,
@@ -526,7 +410,6 @@ export function createInitialStoreState(overrides?: Partial<PersistedPrefs>) {
     pendingDryRunItems: null as ActionItemInput[] | null,
     dryRunReport: null as DryRunReportDto | null,
     batchProgress: { ...EMPTY_BATCH },
-    pendingApkInstallPaths: null as string[] | null,
     apkInstall: {
       running: false,
       label: null,
@@ -537,28 +420,18 @@ export function createInitialStoreState(overrides?: Partial<PersistedPrefs>) {
     apkInstallCancelRequested: false,
     activeTask: null as ActiveTaskDto | null,
 
-    snapshots: [] as SnapshotDto[],
     historyOperations: [] as HistoryOperationDto[],
-    activeSnapshotDiff: null as SnapshotDiffDto | null,
     activeUndoProposal: null as UndoProposalDto | null,
-    activeProfileEval: null as ProfileEvalDto | null,
     installedCatalogs: [] as CatalogInfoDto[],
     catalogUpdating: false,
     uadBannerDismissed: false,
-    storageOverview: null as StorageOverviewDto | null,
-    loadingStorage: false,
-    riskSignals: null as RiskSignalsDto | null,
-    curatedProfiles: [] as CuratedProfileSummaryDto[],
+
     controlPlanPreview: null as ControlPlanPreviewDto | null,
     tweakPlanPreview: null as TweakPlanPreviewDto | null,
     deviceHealth: null as DeviceHealthSnapshotDto | null,
     foregroundReport: null as ForegroundOverlayReportDto | null,
     runningProcesses: [] as RunningProcessRamDto[],
     updateCheckResult: null as UpdateCheckResultDto | null,
-    showStorageColumn: overrides?.visibleColumns?.storage ?? INITIAL_PREFS.visibleColumns.storage,
-    showCacheColumn: overrides?.visibleColumns?.cache ?? INITIAL_PREFS.visibleColumns.cache,
-    showVersionColumn: overrides?.visibleColumns?.version ?? INITIAL_PREFS.visibleColumns.version,
-    showInstallerColumn: overrides?.visibleColumns?.installer ?? INITIAL_PREFS.visibleColumns.installer,
 
     toasts: [] as ToastItem[],
   };
@@ -577,16 +450,11 @@ export const useAppStore = create<AppStoreState>((set) => ({
       savePersistedPrefs(extractPrefs(s, { theme }));
       return { theme };
     }),
-  setReducedEffects: (reducedEffects) =>
-    set((s) => {
-      savePersistedPrefs(extractPrefs(s, { reducedEffects }));
-      return { reducedEffects };
-    }),
   setWindowFocused: (windowFocused) => set({ windowFocused }),
   setWindowMaximized: (windowMaximized) => set({ windowMaximized }),
   setActiveTab: (activeTab) => set({ activeTab }),
+  setActiveUtilitySheet: (activeUtilitySheet) => set({ activeUtilitySheet }),
   setSafetyMode: (safetyMode) => set({ safetyMode }),
-  setDowngradeInSafe: (downgradeSystemUninstallInSafe) => set({ downgradeSystemUninstallInSafe }),
   setLoadingPackages: (loadingPackages) => set({ loadingPackages }),
   setSearchQuery: (searchQuery) => set({ searchQuery }),
   setCategoryFilter: (categoryFilter) => set({ categoryFilter }),
@@ -597,13 +465,11 @@ export const useAppStore = create<AppStoreState>((set) => ({
       tierFilters: { ...s.tierFilters, [tier]: !s.tierFilters[tier] },
       categoryFilter: s.categoryFilter === 'safeToClean' ? 'all' : s.categoryFilter,
     })),
-  setRiskOnly: (riskOnly) => set({ riskOnly }),
   resetFilters: () =>
     set({
       originFilter: 'all',
       statusFilter: 'all',
       tierFilters: { ...DEFAULT_TIER_FILTERS },
-      riskOnly: false,
     }),
   toggleSort: (col) =>
     set((s) =>
@@ -656,70 +522,6 @@ export const useAppStore = create<AppStoreState>((set) => ({
       savePersistedPrefs(extractPrefs(s, { inspectorWidth }));
       return { inspectorWidth };
     }),
-  setTableDensity: (tableDensity) =>
-    set((s) => {
-      savePersistedPrefs(extractPrefs(s, { tableDensity }));
-      return { tableDensity };
-    }),
-  toggleTableColumn: (col) =>
-    set((s) => {
-      const visibleColumns: TableColumnVisibility = {
-        ...s.visibleColumns,
-        [col]: !s.visibleColumns[col],
-      };
-      savePersistedPrefs(extractPrefs(s, { visibleColumns }));
-      return {
-        visibleColumns,
-        showStorageColumn: visibleColumns.storage,
-        showCacheColumn: visibleColumns.cache,
-        showVersionColumn: visibleColumns.version,
-        showInstallerColumn: visibleColumns.installer,
-      };
-    }),
-  setColumnWidth: (col, w) =>
-    set((s) => {
-      const columnWidths: TableColumnWidths = {
-        ...s.columnWidths,
-        [col]: clampColumnWidth(w),
-      };
-      savePersistedPrefs(extractPrefs(s, { columnWidths }));
-      return { columnWidths };
-    }),
-  resetColumns: () =>
-    set((s) => {
-      const visibleColumns = { ...DEFAULT_TABLE_COLUMNS };
-      const columnWidths = { ...DEFAULT_COLUMN_WIDTHS };
-      savePersistedPrefs(extractPrefs(s, { visibleColumns, columnWidths }));
-      return {
-        visibleColumns,
-        columnWidths,
-        showStorageColumn: visibleColumns.storage,
-        showCacheColumn: visibleColumns.cache,
-        showVersionColumn: visibleColumns.version,
-        showInstallerColumn: visibleColumns.installer,
-      };
-    }),
-  resetLayout: () =>
-    set((s) => {
-      const visibleColumns = { ...DEFAULT_TABLE_COLUMNS };
-      const columnWidths = { ...DEFAULT_COLUMN_WIDTHS };
-      const patch: Partial<PersistedPrefs> = {
-        sidebarCollapsed: false,
-        inspectorOpen: true,
-        inspectorWidth: DEFAULT_INSPECTOR_WIDTH,
-        tableDensity: 'comfortable',
-        visibleColumns,
-        columnWidths,
-      };
-      savePersistedPrefs(extractPrefs(s, patch));
-      return {
-        ...patch,
-        showStorageColumn: visibleColumns.storage,
-        showCacheColumn: visibleColumns.cache,
-        showVersionColumn: visibleColumns.version,
-        showInstallerColumn: visibleColumns.installer,
-      };
-    }),
   markInspecting: (pid) =>
     set((s) => {
       const nextErr = { ...s.detailsErrors };
@@ -746,41 +548,20 @@ export const useAppStore = create<AppStoreState>((set) => ({
   setDryRunReport: (dryRunReport) =>
     set((s) => ({
       dryRunReport,
+      activeUtilitySheet: dryRunReport ? null : s.activeUtilitySheet,
       pendingDryRunItems: dryRunReport ? s.pendingDryRunItems : null,
     })),
   setCancelRequested: (cancelRequested) =>
     set((s) => ({ batchProgress: { ...s.batchProgress, cancelRequested } })),
-  setPendingApkInstallPaths: (pendingApkInstallPaths) => set({ pendingApkInstallPaths }),
   setApkInstallCancelRequested: (apkInstallCancelRequested) => set({ apkInstallCancelRequested }),
   setUadBannerDismissed: (uadBannerDismissed) => set({ uadBannerDismissed }),
-  setActiveSnapshotDiff: (activeSnapshotDiff) => set({ activeSnapshotDiff }),
   setActiveUndoProposal: (activeUndoProposal) => set({ activeUndoProposal }),
-  setActiveProfileEval: (activeProfileEval) => set({ activeProfileEval }),
-  setStorageOverview: (storageOverview) => set({ storageOverview }),
-  setLoadingStorage: (loadingStorage) => set({ loadingStorage }),
-  setRiskSignals: (riskSignals) => set({ riskSignals }),
-  setCuratedProfiles: (curatedProfiles) => set({ curatedProfiles }),
   setControlPlanPreview: (controlPlanPreview) => set({ controlPlanPreview }),
   setTweakPlanPreview: (tweakPlanPreview) => set({ tweakPlanPreview }),
   setDeviceHealth: (deviceHealth) => set({ deviceHealth }),
   setForegroundReport: (foregroundReport) => set({ foregroundReport }),
   setRunningProcesses: (runningProcesses) => set({ runningProcesses }),
   setUpdateCheckResult: (updateCheckResult) => set({ updateCheckResult }),
-  toggleColumnVisibility: (col) =>
-    set((s) => {
-      const visibleColumns: TableColumnVisibility = {
-        ...s.visibleColumns,
-        [col]: !s.visibleColumns[col],
-      };
-      savePersistedPrefs(extractPrefs(s, { visibleColumns }));
-      return {
-        visibleColumns,
-        showStorageColumn: visibleColumns.storage,
-        showCacheColumn: visibleColumns.cache,
-        showVersionColumn: visibleColumns.version,
-        showInstallerColumn: visibleColumns.installer,
-      };
-    }),
   pushToast: (notice) =>
     set((s) => {
       const id = toastCounter++;
@@ -821,7 +602,6 @@ export const useAppStore = create<AppStoreState>((set) => ({
       dryRunLoading: false,
       pendingDryRunItems: null,
       dryRunReport: null,
-      pendingApkInstallPaths: null,
       loadingPackages: false,
       tweakPlanPreview: null,
       deviceHealth: null,
@@ -846,8 +626,6 @@ export const useAppStore = create<AppStoreState>((set) => ({
         detailsErrors: {},
         inspectingPackages: {},
         iconStates: {},
-        storageOverview: null,
-        riskSignals: null,
         controlPlanPreview: null,
         tweakPlanPreview: null,
         deviceHealth: null,
@@ -855,9 +633,7 @@ export const useAppStore = create<AppStoreState>((set) => ({
         runningProcesses: [],
         pendingDryRunItems: null,
         dryRunReport: null,
-        activeSnapshotDiff: null,
         activeUndoProposal: null,
-        activeProfileEval: null,
         loadingPackages: d.preferredUserId !== null,
         dryRunLoading: false,
       };
@@ -883,8 +659,6 @@ export const useAppStore = create<AppStoreState>((set) => ({
         counts: p.counts,
         dynamicProtections: p.dynamic,
         coverage: p.coverage,
-        lastScanMs: p.elapsedMs,
-        lastScanRoundTrips: p.roundTrips,
         loadingPackages: false,
         selectedPackages: keptSel,
         focusedPackage: nextFocus,
@@ -1010,7 +784,7 @@ export const useAppStore = create<AppStoreState>((set) => ({
       } else {
         notice = {
           level: 'error',
-          en: `Interrupted after ${f.succeeded}/${f.total} app(s). Check Recovery to sync device.`,
+          en: `Interrupted after ${f.succeeded}/${f.total} app(s). Open Recovery to sync device.`,
           vi: `Gián đoạn sau ${f.succeeded}/${f.total} ứng dụng. Mở Khôi phục để kiểm tra máy.`,
         };
       }
@@ -1062,8 +836,7 @@ export const useAppStore = create<AppStoreState>((set) => ({
     set((s) => ({
       activeTask: task.busy ? task : s.activeTask?.kind === task.kind ? null : s.activeTask,
     })),
-  onHistoryLoaded: (h) =>
-    set({ historyOperations: h.operations, snapshots: h.snapshots }),
+  onHistoryLoaded: (h) => set({ historyOperations: h.operations }),
   onJournalReconciled: (payload) =>
     set({ unresolvedJournalCount: payload?.unresolvedCount ?? 0 }),
   onCatalogStatus: (c) =>

@@ -42,29 +42,15 @@ export function ReviewChangesModal({
   const reduced = useAppStore((s) => s.reducedEffects);
   const pushToast = useAppStore((s) => s.pushToast);
 
-  const [captureSnapshotFirst, setCaptureSnapshotFirst] = useState(true);
   const [expertAck, setExpertAck] = useState(false);
   const [sysUninstallAck, setSysUninstallAck] = useState(false);
   const [userDataLossAck, setUserDataLossAck] = useState(false);
   const [adbOpen, setAdbOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  const hasUninstallSteps = Boolean(
-    report?.executableSteps.some(
-      (s) => s.effectiveAction === 'remove' || s.effectiveAction === 'removeKeepData',
-    ),
-  );
-  const keepDataActive = Boolean(
-    report?.executableSteps.some((s) => s.effectiveAction === 'removeKeepData'),
-  );
   const safeModeDowngraded = Boolean(
     safetyMode === 'safe' &&
-      pendingDryRunItems?.some(
-        (it) =>
-          it.action === 'remove' ||
-          it.action === 'removeKeepData' ||
-          it.action === 'uninstallKeepData',
-      ) &&
+      pendingDryRunItems?.some((it) => it.action === 'remove') &&
       report?.executableSteps.some((s) => s.effectiveAction === 'disable'),
   );
 
@@ -74,23 +60,11 @@ export function ReviewChangesModal({
     onRequestDryRun(pendingDryRunItems);
   };
 
-  const handleToggleKeepData = (nextKeepData: boolean) => {
-    if (!pendingDryRunItems || submitting || dryRunLoading) return;
-    const nextAction = nextKeepData ? 'removeKeepData' : 'remove';
-    const rebuilt = pendingDryRunItems.map((it) =>
-      it.action === 'remove' || it.action === 'removeKeepData' || it.action === 'uninstallKeepData'
-        ? { ...it, action: nextAction }
-        : it,
-    );
-    onRequestDryRun(rebuilt);
-  };
-
   const sheetRef = useRef<HTMLDivElement>(null);
   useFocusTrap(sheetRef, Boolean(report));
 
   useEffect(() => {
     if (!report) return;
-    setCaptureSnapshotFirst(true);
     setExpertAck(false);
     setSysUninstallAck(false);
     setUserDataLossAck(false);
@@ -126,7 +100,7 @@ export function ReviewChangesModal({
         expertModeAcknowledged: expertAck,
         systemUninstallAcknowledged: sysUninstallAck,
         userDataLossAcknowledged: userDataLossAck,
-        captureSnapshotFirst,
+        captureSnapshotFirst: true,
       });
       setDryRunReport(null);
     } catch (e) {
@@ -190,33 +164,34 @@ export function ReviewChangesModal({
                 {t(lang, 'Changes to Apply', 'Thay đổi sẽ thực hiện')} ({report.executableSteps.length})
               </div>
 
-              {report.executableSteps.map((step) => {
-                const rev = reversibilityPill(step.reversibility, lang);
-                const iconInfo = iconStates[step.packageId];
-                return (
-                  <div
-                    key={step.packageId}
-                    className="rounded-[var(--radius-inner)] bg-[var(--bg-surface)] border border-[var(--border)] px-3 py-2"
-                  >
-                    <div className="flex flex-wrap items-center gap-2">
-                      <AppIcon
-                        packageId={step.packageId}
-                        friendlyName={step.friendlyName}
-                        cacheKey={iconInfo?.status === 'ready' ? iconInfo.cacheKey : undefined}
-                        size={24}
-                      />
-                      <span className="text-[13.5px] font-semibold text-[var(--text-primary)]">
-                        {step.friendlyName}
-                      </span>
-                      <PillBadge label={actionLabel(step.effectiveAction, lang)} tone="accent" />
-                      <PillBadge label={rev.label} tone={rev.tone} />
-                    </div>
-                    <div className="font-mono-code text-[11px] text-[var(--text-muted)] mt-0.5">
-                      {step.packageId}
-                    </div>
-                  </div>
-                );
-              })}
+              {report.executableSteps.length > 0 && (
+                <div className="divide-y divide-[var(--border)] border-t border-b border-[var(--border)]">
+                  {report.executableSteps.map((step) => {
+                    const rev = reversibilityPill(step.reversibility, lang);
+                    const iconInfo = iconStates[step.packageId];
+                    return (
+                      <div key={step.packageId} className="py-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <AppIcon
+                            packageId={step.packageId}
+                            friendlyName={step.friendlyName}
+                            cacheKey={iconInfo?.status === 'ready' ? iconInfo.cacheKey : undefined}
+                            size={22}
+                          />
+                          <span className="text-[13px] font-semibold text-[var(--text-primary)]">
+                            {step.friendlyName}
+                          </span>
+                          <PillBadge label={actionLabel(step.effectiveAction, lang)} tone="accent" />
+                          <PillBadge label={rev.label} tone={rev.tone} />
+                        </div>
+                        <div className="font-mono-code text-[11px] text-[var(--text-muted)] mt-0.5 pl-[30px]">
+                          {step.packageId}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
 
               {report.blockedItems.length > 0 && (
                 <div className="mt-2">
@@ -284,80 +259,57 @@ export function ReviewChangesModal({
               )}
             </div>
 
-            {/* Safety Acknowledgments */}
-            <div className="mt-3 pt-3 border-t border-[var(--border)] flex flex-col gap-2.5 text-[13px]">
-              {hasUninstallSteps && pendingDryRunItems && (
-                <AppleCheckbox
-                  align="start"
-                  checked={keepDataActive}
-                  disabled={submitting || dryRunLoading}
-                  onChange={handleToggleKeepData}
-                  className="text-[var(--text-primary)]"
-                  label={t(
-                    lang,
-                    'Keep app data & cache on device (-k) — re-validates plan before applying',
-                    'Giữ lại dữ liệu & bộ nhớ đệm trên máy (-k) — tự động kiểm tra lại kế hoạch',
-                  )}
-                />
-              )}
-
-              <AppleCheckbox
-                align="start"
-                checked={captureSnapshotFirst}
-                onChange={setCaptureSnapshotFirst}
-                className="text-[var(--text-primary)]"
-                label={t(
-                  lang,
-                  'Save app state before applying (records enabled/removed states only, not app data)',
-                  'Lưu trạng thái ứng dụng trước khi chạy (chỉ lưu trạng thái bật/gỡ, không sao lưu dữ liệu trong app)',
+            {/* Safety Acknowledgments (shown only when required) */}
+            {(report.requiresExpertAck ||
+              report.requiresSystemUninstallAck ||
+              report.requiresUserDataLossAck) && (
+              <div className="mt-3 pt-3 border-t border-[var(--border)] flex flex-col gap-2.5 text-[13px]">
+                {report.requiresExpertAck && (
+                  <AppleCheckbox
+                    align="start"
+                    tone="warning"
+                    checked={expertAck}
+                    onChange={setExpertAck}
+                    className="text-[var(--warning)]"
+                    label={t(
+                      lang,
+                      'I understand I am applying changes in Expert Mode.',
+                      'Tôi hiểu mình đang áp dụng thay đổi ở Chế độ Chuyên gia.',
+                    )}
+                  />
                 )}
-              />
 
-              {report.requiresExpertAck && (
-                <AppleCheckbox
-                  align="start"
-                  tone="warning"
-                  checked={expertAck}
-                  onChange={setExpertAck}
-                  className="text-[var(--warning)]"
-                  label={t(
-                    lang,
-                    'I understand I am applying changes in Expert Mode.',
-                    'Tôi hiểu mình đang áp dụng thay đổi ở Chế độ Chuyên gia.',
-                  )}
-                />
-              )}
+                {report.requiresSystemUninstallAck && (
+                  <AppleCheckbox
+                    align="start"
+                    tone="warning"
+                    checked={sysUninstallAck}
+                    onChange={setSysUninstallAck}
+                    className="text-[var(--warning)]"
+                    label={t(
+                      lang,
+                      'I confirm removing system app(s) for this profile instead of disabling.',
+                      'Tôi xác nhận gỡ ứng dụng hệ thống cho hồ sơ này thay vì tạm tắt.',
+                    )}
+                  />
+                )}
 
-              {report.requiresSystemUninstallAck && (
-                <AppleCheckbox
-                  align="start"
-                  tone="warning"
-                  checked={sysUninstallAck}
-                  onChange={setSysUninstallAck}
-                  className="text-[var(--warning)]"
-                  label={t(
-                    lang,
-                    'I confirm removing system app(s) for this profile instead of disabling.',
-                    'Tôi xác nhận gỡ ứng dụng hệ thống cho hồ sơ này thay vì tạm tắt.',
-                  )}
-                />
-              )}
-
-              {report.requiresUserDataLossAck && (
-                <AppleCheckbox
-                  align="start"
-                  tone="danger"
-                  checked={userDataLossAck}
-                  onChange={setUserDataLossAck}
-                  className="text-[var(--danger)]"
-                  label={t(
-                    lang,
-                    'I understand removing User App(s) permanently deletes their data and cannot be undone.',
-                    'Tôi hiểu gỡ ứng dụng người dùng sẽ xóa vĩnh viễn dữ liệu và không thể khôi phục từ trạng thái đã lưu.',
-                  )}
-                />
-              )}
-            </div>
+                {report.requiresUserDataLossAck && (
+                  <AppleCheckbox
+                    align="start"
+                    tone="danger"
+                    checked={userDataLossAck}
+                    onChange={setUserDataLossAck}
+                    className="text-[var(--danger)]"
+                    label={t(
+                      lang,
+                      'I understand removing User App(s) permanently deletes their data and cannot be undone.',
+                      'Tôi hiểu gỡ ứng dụng người dùng sẽ xóa vĩnh viễn dữ liệu và không thể hoàn tác.',
+                    )}
+                  />
+                )}
+              </div>
+            )}
 
             {/* Footer Actions */}
             <div className="mt-4 flex items-center justify-between gap-2">

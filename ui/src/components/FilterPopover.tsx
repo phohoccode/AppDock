@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { RotateCcw, ShieldAlert, SlidersHorizontal } from 'lucide-react';
+import { RotateCcw, SlidersHorizontal } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { t, tierLabel } from '../lib/i18n';
 import { INSTANT_TRANSITION, SPRING_SNAPPY } from '../lib/motion';
@@ -21,22 +21,18 @@ export function countActiveFilters(state: {
   originFilter: OriginFilter;
   statusFilter: StatusFilter;
   tierFilters: Record<ClassificationTier, boolean>;
-  riskOnly: boolean;
 }): number {
   let count = 0;
   if (state.originFilter !== 'all') count += 1;
   if (state.statusFilter !== 'all') count += 1;
   if (TIERS.some((tier) => !state.tierFilters[tier])) count += 1;
-  if (state.riskOnly) count += 1;
   return count;
 }
 
 export function FilterPopover({
-  riskCount,
   disabledCount,
   removedCount,
 }: {
-  riskCount: number;
   disabledCount: number;
   removedCount: number;
 }) {
@@ -47,8 +43,6 @@ export function FilterPopover({
   const setStatusFilter = useAppStore((s) => s.setStatusFilter);
   const tierFilters = useAppStore((s) => s.tierFilters);
   const toggleTierFilter = useAppStore((s) => s.toggleTierFilter);
-  const riskOnly = useAppStore((s) => s.riskOnly);
-  const setRiskOnly = useAppStore((s) => s.setRiskOnly);
   const resetFilters = useAppStore((s) => s.resetFilters);
   const reduced = useAppStore((s) => s.reducedEffects);
 
@@ -61,14 +55,13 @@ export function FilterPopover({
     originFilter,
     statusFilter,
     tierFilters,
-    riskOnly,
   });
 
   useLayoutEffect(() => {
     if (!open || !btnRef.current) return;
     const r = btnRef.current.getBoundingClientRect();
-    const pw = 312;
-    const ph = 420;
+    const pw = 304;
+    const ph = 350;
     setPos({
       left: Math.max(8, Math.min(r.right - pw, window.innerWidth - pw - 8)),
       top: Math.max(8, Math.min(r.bottom + 6, window.innerHeight - ph - 8)),
@@ -116,8 +109,8 @@ export function FilterPopover({
         icon={<SlidersHorizontal size={14} />}
         title={t(
           lang,
-          'Filter by app type, status, safety level, or risk signals',
-          'Lọc theo loại ứng dụng, trạng thái, mức an toàn hoặc rủi ro',
+          'Filter by app type, status, or safety level',
+          'Lọc theo loại ứng dụng, trạng thái hoặc mức an toàn',
         )}
         onClick={() => setOpen((v) => !v)}
       >
@@ -145,7 +138,7 @@ export function FilterPopover({
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={reduced ? undefined : { opacity: 0, y: -4, scale: 0.98 }}
               transition={reduced ? INSTANT_TRANSITION : SPRING_SNAPPY}
-              className="apple-glass-popover fixed z-50 w-[312px] max-w-[calc(100vw-16px)] rounded-[var(--radius-menu)] border p-3.5 select-none flex flex-col gap-3"
+              className="apple-glass-popover fixed z-50 w-[304px] max-w-[calc(100vw-16px)] rounded-[var(--radius-menu)] border p-3.5 select-none flex flex-col gap-3"
             >
               {/* Header */}
               <div className="flex items-center justify-between gap-2">
@@ -249,30 +242,6 @@ export function FilterPopover({
                     />
                   ))}
                 </div>
-              </div>
-
-              <div className="border-t border-[var(--border)]" />
-
-              {/* Group 4: Risk Indicators */}
-              <div className="flex flex-col gap-1.5">
-                <div className="type-caption text-[var(--text-muted)] uppercase tracking-wide">
-                  {t(lang, 'Risk Indicators', 'Tín hiệu rủi ro')}
-                </div>
-                <AppleCheckbox
-                  size="sm"
-                  tone="warning"
-                  checked={riskOnly}
-                  onChange={setRiskOnly}
-                  label={
-                    <span className="inline-flex items-center gap-1.5 text-[12.5px] text-[var(--text-primary)]">
-                      <ShieldAlert size={13} className="text-[var(--warning)] shrink-0" />
-                      <span>
-                        {t(lang, 'Ad / Risk signals only', 'Nghi quảng cáo / rủi ro')}
-                        {riskCount > 0 ? ` (${riskCount})` : ''}
-                      </span>
-                    </span>
-                  }
-                />
               </div>
             </motion.div>
           )}

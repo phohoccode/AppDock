@@ -49,26 +49,26 @@ export const AppleButton = forwardRef<HTMLButtonElement, ButtonProps>(function A
   }
 
   const heightCls =
-    size === 'compact' ? 'h-[30px] px-2.5 text-[12.5px]' : 'h-[34px] px-3 text-[13.5px]';
-  const base = `inline-flex items-center justify-center gap-1.5 ${heightCls} rounded-[var(--radius-control)] font-semibold leading-none whitespace-nowrap transition-[background-color,border-color,color,transform,filter] duration-150 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.975]`;
+    size === 'compact' ? 'h-[28px] px-2.5 text-[12.5px]' : 'h-[32px] px-3 text-[13px]';
+  const base = `inline-flex items-center justify-center gap-1.5 ${heightCls} rounded-[var(--radius-control)] font-semibold leading-none whitespace-nowrap transition-[background-color,border-color,color,transform,filter] duration-150 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.98]`;
 
   let style = '';
   if (variant === 'primary') {
     style =
-      'bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] border border-transparent shadow-[0_1px_2px_rgba(0,0,0,0.12),inset_0_1px_0_rgba(255,255,255,0.22)]';
+      'bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] border border-transparent';
   } else if (variant === 'danger') {
     style =
-      'bg-[var(--danger-soft)] text-[var(--danger)] border border-[color-mix(in_srgb,var(--danger)_34%,transparent)] hover:brightness-95 dark:hover:brightness-110';
+      'bg-[var(--danger-soft)] text-[var(--danger)] border border-[color-mix(in_srgb,var(--danger)_30%,transparent)] hover:brightness-95 dark:hover:brightness-110';
   } else if (variant === 'toggle') {
     style = active
-      ? 'bg-[var(--accent-soft)] text-[var(--accent)] border border-[color-mix(in_srgb,var(--accent)_42%,transparent)]'
-      : 'bg-[var(--bg-card)] text-[var(--text-primary)] border border-[var(--border)] hover:bg-[var(--bg-control)] shadow-[var(--shadow-card)]';
+      ? 'bg-[var(--accent-soft)] text-[var(--accent)] border border-[color-mix(in_srgb,var(--accent)_38%,transparent)]'
+      : 'bg-[var(--bg-card)] text-[var(--text-primary)] border border-[var(--border)] hover:bg-[var(--bg-control)]';
   } else if (variant === 'ghost') {
     style =
       'bg-transparent text-[var(--text-muted)] hover:bg-[var(--bg-control)] hover:text-[var(--text-primary)]';
   } else {
     style =
-      'bg-[var(--bg-card)] text-[var(--text-primary)] border border-[var(--border)] hover:bg-[var(--bg-control)] shadow-[var(--shadow-card)]';
+      'bg-[var(--bg-card)] text-[var(--text-primary)] border border-[var(--border)] hover:bg-[var(--bg-control)]';
   }
 
   return (
@@ -147,10 +147,10 @@ export function AppleCheckbox({
 
   const checkedBg =
     tone === 'danger'
-      ? 'bg-[var(--danger)] border-transparent shadow-[0_1px_2px_rgba(0,0,0,0.16),inset_0_1px_0_rgba(255,255,255,0.22)]'
+      ? 'bg-[var(--danger)] border-transparent'
       : tone === 'warning'
-        ? 'bg-[var(--warning)] border-transparent shadow-[0_1px_2px_rgba(0,0,0,0.16),inset_0_1px_0_rgba(255,255,255,0.22)]'
-        : 'bg-[var(--accent)] border-transparent shadow-[0_1px_2px_rgba(0,0,0,0.14),inset_0_1px_0_rgba(255,255,255,0.25)]';
+        ? 'bg-[var(--warning)] border-transparent'
+        : 'bg-[var(--accent)] border-transparent';
 
   const focusRing =
     tone === 'danger'
@@ -169,10 +169,10 @@ export function AppleCheckbox({
       />
       <span
         aria-hidden="true"
-        className={`${boxDim} rounded-[5px] border inline-flex items-center justify-center transition-[background-color,border-color,box-shadow,transform] duration-100 ${focusRing} peer-active:scale-[0.93] ${
+        className={`${boxDim} rounded-[4px] border inline-flex items-center justify-center transition-[background-color,border-color,box-shadow,transform] duration-100 ${focusRing} peer-active:scale-[0.93] ${
           checked
             ? checkedBg
-            : 'bg-[var(--checkbox-bg)] border-[var(--checkbox-border)] hover:border-[var(--checkbox-border-hover)] shadow-[var(--checkbox-shadow)]'
+            : 'bg-[var(--checkbox-bg)] border-[var(--checkbox-border)] hover:border-[var(--checkbox-border-hover)]'
         } ${disabled ? 'opacity-45' : ''}`}
       >
         <Check
@@ -259,8 +259,8 @@ export function AppleSwitch({
         onClick={() => !disabled && onChange(!checked)}
         className={`relative inline-flex items-center w-[36px] h-[20px] p-[2px] rounded-full shrink-0 transition-colors duration-150 cursor-pointer disabled:cursor-not-allowed focus-visible:outline-none focus-visible:shadow-[0_0_0_3px_var(--focus-halo)] ${
           checked
-            ? 'bg-[var(--accent)] shadow-[inset_0_1px_1px_rgba(0,0,0,0.12)]'
-            : 'bg-[var(--switch-track)] hover:bg-[var(--switch-track-hover)] shadow-[inset_0_1px_2px_rgba(0,0,0,0.12)]'
+            ? 'bg-[var(--accent)]'
+            : 'bg-[var(--switch-track)] hover:bg-[var(--switch-track-hover)]'
         }`}
       >
         <motion.span
@@ -304,7 +304,7 @@ export const AppleInput = forwardRef<
   const hasValue = typeof value === 'string' && value.length > 0;
   return (
     <div
-      className={`apple-input-shell h-[34px] flex items-center gap-2 px-2.5 rounded-[var(--radius-control)] ${containerClassName}`}
+      className={`apple-input-shell h-[32px] flex items-center gap-2 px-2.5 rounded-[var(--radius-control)] ${containerClassName}`}
     >
       {leadingIcon && <span className="text-[var(--text-muted)] shrink-0 inline-flex">{leadingIcon}</span>}
       <input
@@ -407,7 +407,7 @@ export function SegmentedControl<T extends string>({
       onKeyDown={handleKeyDown}
       className={`${
         fullWidth ? 'flex w-full' : 'inline-flex shrink-0'
-      } items-center h-[34px] p-[3px] rounded-[var(--radius-seg)] bg-[var(--bg-control)] gap-0.5`}
+      } items-center h-[32px] p-[2.5px] rounded-[var(--radius-seg)] bg-[var(--bg-control)] gap-0.5`}
     >
       {options.map((opt) => {
         const active = opt.value === value;
@@ -419,7 +419,7 @@ export function SegmentedControl<T extends string>({
             aria-selected={active}
             tabIndex={active ? 0 : -1}
             onClick={() => !active && onChange(opt.value)}
-            className={`relative h-[28px] px-2.5 rounded-[var(--radius-control)] text-[13px] font-semibold leading-none whitespace-nowrap cursor-pointer transition-colors ${
+            className={`relative h-[27px] px-2.5 rounded-[var(--radius-control)] text-[12.5px] font-semibold leading-none whitespace-nowrap cursor-pointer transition-colors ${
               fullWidth ? 'flex-1 inline-flex items-center justify-center' : ''
             } ${
               active
@@ -466,7 +466,7 @@ export function PillBadge({
   return (
     <span
       title={title}
-      className={`inline-flex items-center justify-center gap-1 h-[22px] px-2 rounded-[var(--radius-badge)] type-caption whitespace-nowrap shrink-0 ${palette[tone]} ${className}`}
+      className={`inline-flex items-center justify-center gap-1 h-[20px] px-1.5 rounded-[var(--radius-badge)] type-caption whitespace-nowrap shrink-0 ${palette[tone]} ${className}`}
     >
       {icon && <span className="inline-flex items-center shrink-0">{icon}</span>}
       <span>{label}</span>
@@ -476,14 +476,18 @@ export function PillBadge({
 
 export function AppleCard({
   children,
+  padded = true,
   className = '',
 }: {
   children: ReactNode;
+  padded?: boolean;
   className?: string;
 }) {
   return (
     <section
-      className={`apple-card-specular rounded-[var(--radius-card)] border p-4 ${className}`}
+      className={`rounded-[var(--radius-card)] bg-[var(--bg-card)] border border-[var(--border)] ${
+        padded ? 'p-4' : ''
+      } ${className}`}
     >
       {children}
     </section>
@@ -583,7 +587,7 @@ export function AppleProgressBar({
   return (
     <div
       style={{ height }}
-      className={`w-full rounded-full bg-[var(--bg-control)] shadow-[inset_0_1px_1.5px_rgba(0,0,0,0.08)] overflow-hidden ${className}`}
+      className={`w-full rounded-full bg-[var(--bg-control)] overflow-hidden ${className}`}
     >
       <motion.div
         initial={false}

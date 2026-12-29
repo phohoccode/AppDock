@@ -1,35 +1,12 @@
 export type Language = 'en' | 'vi';
 export type ThemeMode = 'system' | 'light' | 'dark';
-export type NavTab = 'apps' | 'system' | 'recovery' | 'profiles' | 'settings';
+export type NavTab = 'apps' | 'system' | 'settings';
+export type UtilitySheet = 'recovery' | null;
 export type SafetyMode = 'safe' | 'expert';
 export type CategoryFilter = 'all' | 'launcher' | 'safeToClean';
 export type OriginFilter = 'all' | 'user' | 'system';
 export type StatusFilter = 'all' | 'enabled' | 'disabled' | 'uninstalledForUser';
-export type SortColumn =
-  | 'packageId'
-  | 'apkSize'
-  | 'type'
-  | 'version'
-  | 'lastUpdate'
-  | 'storage'
-  | 'userData'
-  | 'cache'
-  | 'state'
-  | 'tier';
-export type TableDensity = 'comfortable' | 'compact';
-export type OptionalColumnId =
-  | 'apkSize'
-  | 'type'
-  | 'version'
-  | 'installer'
-  | 'firstInstall'
-  | 'lastUpdate'
-  | 'storage'
-  | 'userData'
-  | 'cache';
-export type ResizableColumnId = OptionalColumnId | 'status' | 'safety';
-export type TableColumnVisibility = Record<OptionalColumnId, boolean>;
-export type TableColumnWidths = Record<ResizableColumnId, number>;
+export type SortColumn = 'packageId' | 'apkSize' | 'state' | 'tier';
 export type ClassificationTier =
   | 'recommended'
   | 'optional'
@@ -113,13 +90,6 @@ export interface PackageStorageBytesDto {
   cacheBytes: number | null;
 }
 
-export interface StorageOverviewDto {
-  supported: boolean;
-  packages: Record<string, PackageStorageBytesDto>;
-  dataFreeKb: number | null;
-  dataTotalKb: number | null;
-}
-
 export interface RuntimePermissionStateDto {
   name: string;
   granted: boolean;
@@ -127,16 +97,6 @@ export interface RuntimePermissionStateDto {
   isFixed: boolean;
 }
 
-export interface AppOpEntryDto {
-  op: string;
-  uidMode: string | null;
-  pkgMode: string | null;
-  effectiveMode: string;
-  lastAccess: string | null;
-  lastReject: string | null;
-}
-
-export type StandbyBucket = 'active' | 'workingSet' | 'frequent' | 'rare' | 'restricted';
 export type RiskLevel = 'low' | 'moderate' | 'elevated' | 'high';
 
 export interface RiskFindingDto {
@@ -156,29 +116,9 @@ export interface AppRiskReportDto {
   findings: RiskFindingDto[];
 }
 
-export interface RiskSignalsDto {
-  accessibilityPackages: string[];
-  notificationListenerPackages: string[];
-  deviceAdminPackages: string[];
-}
-
-export type ManagedAppOp =
-  | 'systemAlertWindow'
-  | 'requestInstallPackages'
-  | 'runInBackground'
-  | 'runAnyInBackground'
-  | 'postNotification'
-  | 'writeSettings'
-  | 'getUsageStats'
-  | 'startForeground';
-
-export type AppOpMode = 'allow' | 'ignore' | 'deny' | 'default' | 'foreground';
-
 export type ControlAction =
   | { kind: 'grantRuntimePermission'; permission: string }
   | { kind: 'revokeRuntimePermission'; permission: string }
-  | { kind: 'setAppOp'; op: ManagedAppOp; mode: AppOpMode }
-  | { kind: 'setStandbyBucket'; bucket: StandbyBucket }
   | { kind: 'clearCache' }
   | { kind: 'clearData' };
 
@@ -195,22 +135,6 @@ export interface ControlPlanPreviewDto {
   warningEn: string | null;
   warningVi: string | null;
   adbCommands: string[];
-}
-
-export interface CuratedProfileSummaryDto {
-  id: string;
-  version: string;
-  nameEn: string;
-  nameVi: string;
-  descriptionEn: string;
-  descriptionVi: string;
-  riskNoteEn: string;
-  riskNoteVi: string;
-  provenance: string;
-  targetRom: string | null;
-  candidateCount: number;
-  matchedOnDevice: number;
-  matchedPackages: string[];
 }
 
 export interface UpdateCheckResultDto {
@@ -267,13 +191,11 @@ export interface RunningProcessRamDto {
 }
 
 export type PrivateDnsMode = 'off' | 'opportunistic' | 'hostname';
-export type RebootTarget = 'normal' | 'recovery' | 'bootloader';
+export type RebootTarget = 'normal';
 
 export type SystemTweakAction =
   | { kind: 'setPrivateDns'; mode: PrivateDnsMode; hostname: string | null }
   | { kind: 'setAnimationScales'; window: number; transition: number; animator: number }
-  | { kind: 'setDisplayDensity'; dpi: number }
-  | { kind: 'resetDisplayOverrides' }
   | { kind: 'safeReboot'; target: RebootTarget };
 
 export interface TweakPlanPreviewDto {
@@ -307,8 +229,6 @@ export interface PackageDetailsDto {
   installPermissions?: string[];
   runtimePermissions?: RuntimePermissionStateDto[];
   deniedPermissions?: string[];
-  appOps?: AppOpEntryDto[];
-  standbyBucket?: StandbyBucket | null;
   storageBytes?: PackageStorageBytesDto | null;
   clearCacheSupported?: boolean;
   risk?: AppRiskReportDto | null;
@@ -413,34 +333,9 @@ export interface InstallApksInput {
   grantRuntimePermissions: boolean;
 }
 
-export interface SnapshotDto {
-  snapshotId: string;
-  labelEn: string;
-  labelVi: string;
-  createdAt: string;
-  userId: number;
-  packageCount: number;
-}
-
 export interface ActionItemInput {
   packageId: string;
   action: string;
-}
-
-export interface SnapshotDiffDto {
-  snapshotId: string;
-  stateChanges: Array<{
-    packageId: string;
-    friendlyName: string;
-    liveState: string;
-    snapshotState: string;
-  }>;
-  unrestorableUserApps: Array<{
-    packageId: string;
-    friendlyName: string;
-    reason: string;
-  }>;
-  restoreItems: ActionItemInput[];
 }
 
 export interface HistoryOperationDto {
@@ -461,15 +356,6 @@ export interface UndoProposalDto {
   opId: string;
   reversibleItems: ActionItemInput[];
   nonReversibleNotes: string[];
-}
-
-export interface ProfileEvalDto {
-  profileName: string;
-  readyCount: number;
-  alreadySatisfiedCount: number;
-  notInstalledCount: number;
-  portabilityWarnings: WarningDto[];
-  planItems: ActionItemInput[];
 }
 
 export interface NoticeDto {
@@ -528,7 +414,6 @@ export interface PackageDeltaDto {
 
 export interface HistoryLoadedDto {
   operations: HistoryOperationDto[];
-  snapshots: SnapshotDto[];
 }
 
 export interface CatalogStatusDto {

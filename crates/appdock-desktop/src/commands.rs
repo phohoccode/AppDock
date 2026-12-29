@@ -8,9 +8,8 @@
 
 use crate::bridge::{BackendCmd, DesktopController};
 use crate::dto::{
-    CatalogStatusDto, DryRunReportDto, DryRunRequestInput, EnableTcpipInput, ExecutePlanInput,
-    ExportApkInput, ExportProfileInput, InstallApksInput, ProfileEvalDto, SnapshotDiffDto,
-    UndoProposalDto, WirelessServiceDto,
+    CatalogStatusDto, DryRunReportDto, DryRunRequestInput, ExecutePlanInput, ExportApkInput,
+    InstallApksInput, UndoProposalDto, WirelessServiceDto,
 };
 use appdock_android::PackageId;
 use std::path::PathBuf;
@@ -59,11 +58,6 @@ pub fn request_package_icon(
 }
 
 #[tauri::command]
-pub fn clear_icon_cache(ctrl: State<'_, DesktopController>) -> Result<(), String> {
-    ctrl.send(BackendCmd::ClearIconCache)
-}
-
-#[tauri::command]
 pub async fn build_dry_run(
     ctrl: State<'_, DesktopController>,
     input: DryRunRequestInput,
@@ -82,29 +76,6 @@ pub async fn execute_plan(
 #[tauri::command]
 pub fn cancel_active_batch(ctrl: State<'_, DesktopController>) -> bool {
     ctrl.cancel_active_batch()
-}
-
-#[tauri::command]
-pub fn capture_snapshot(ctrl: State<'_, DesktopController>, label: String) -> Result<(), String> {
-    ctrl.send(BackendCmd::CaptureSnapshot { label })
-}
-
-#[tauri::command]
-pub async fn diff_snapshot(
-    ctrl: State<'_, DesktopController>,
-    snapshot_id: String,
-) -> Result<SnapshotDiffDto, String> {
-    ctrl.diff_snapshot(snapshot_id).await
-}
-
-#[tauri::command]
-pub fn export_recovery_scripts(
-    ctrl: State<'_, DesktopController>,
-    dest_dir: String,
-) -> Result<(), String> {
-    ctrl.send(BackendCmd::ExportRecoveryScripts {
-        dest_dir: PathBuf::from(dest_dir),
-    })
 }
 
 #[tauri::command]
@@ -168,22 +139,6 @@ pub fn force_stop_package(
 }
 
 #[tauri::command]
-pub fn export_profile(
-    ctrl: State<'_, DesktopController>,
-    input: ExportProfileInput,
-) -> Result<(), String> {
-    ctrl.send(BackendCmd::ExportProfile { input })
-}
-
-#[tauri::command]
-pub async fn load_profile(
-    ctrl: State<'_, DesktopController>,
-    path: String,
-) -> Result<ProfileEvalDto, String> {
-    ctrl.load_profile(PathBuf::from(path)).await
-}
-
-#[tauri::command]
 pub async fn get_catalog_status(
     ctrl: State<'_, DesktopController>,
 ) -> Result<CatalogStatusDto, String> {
@@ -204,31 +159,11 @@ pub fn download_uad_catalog(
 }
 
 #[tauri::command]
-pub fn import_uad_catalog(
-    ctrl: State<'_, DesktopController>,
-    path: String,
-    license_acknowledged: bool,
-) -> Result<(), String> {
-    if !license_acknowledged {
-        return Err("Explicit GPL-3.0 consent is required before importing UAD-NG.".into());
-    }
-    ctrl.send(BackendCmd::ImportExternalUad {
-        path: PathBuf::from(path),
-        license_acknowledged,
-    })
-}
-
-#[tauri::command]
 pub fn set_external_catalog_enabled(
     ctrl: State<'_, DesktopController>,
     enabled: bool,
 ) -> Result<(), String> {
     ctrl.send(BackendCmd::SetExternalCatalogEnabled { enabled })
-}
-
-#[tauri::command]
-pub fn rollback_external_catalog(ctrl: State<'_, DesktopController>) -> Result<(), String> {
-    ctrl.send(BackendCmd::RollbackExternalCatalog)
 }
 
 #[tauri::command]
@@ -267,54 +202,6 @@ pub async fn discover_wireless_devices(
     ctrl: State<'_, DesktopController>,
 ) -> Result<Vec<WirelessServiceDto>, String> {
     ctrl.discover_wireless_devices().await
-}
-
-#[tauri::command]
-pub async fn enable_usb_tcpip(
-    ctrl: State<'_, DesktopController>,
-    input: EnableTcpipInput,
-) -> Result<String, String> {
-    if !input.confirmed {
-        return Err(
-            "Explicit user confirmation is required before enabling ADB over TCP/IP.".into(),
-        );
-    }
-    if input.port == 0 {
-        return Err("TCP/IP port must be between 1 and 65535.".into());
-    }
-    ctrl.enable_usb_tcpip(input.port, input.confirmed).await
-}
-
-#[tauri::command]
-pub async fn load_storage_overview(
-    ctrl: State<'_, DesktopController>,
-) -> Result<crate::dto::StorageOverviewDto, String> {
-    ctrl.load_storage_overview().await
-}
-
-#[tauri::command]
-pub async fn load_risk_signals(
-    ctrl: State<'_, DesktopController>,
-) -> Result<crate::dto::RiskSignalsDto, String> {
-    ctrl.load_risk_signals().await
-}
-
-#[tauri::command]
-pub async fn list_curated_profiles(
-    ctrl: State<'_, DesktopController>,
-) -> Result<Vec<appdock_core::CuratedProfileSummary>, String> {
-    ctrl.list_curated_profiles().await
-}
-
-#[tauri::command]
-pub async fn preview_curated_profile(
-    ctrl: State<'_, DesktopController>,
-    profile_id: String,
-    mode: String,
-    downgrade_system_uninstall: bool,
-) -> Result<DryRunReportDto, String> {
-    ctrl.preview_curated_profile(profile_id, mode, downgrade_system_uninstall)
-        .await
 }
 
 #[tauri::command]
@@ -389,23 +276,4 @@ pub async fn batch_restrict_background(
     input: crate::dto::BatchRestrictInput,
 ) -> Result<crate::dto::BatchRestrictReportDto, String> {
     ctrl.batch_restrict_background(input).await
-}
-
-#[tauri::command]
-pub async fn capture_device_screenshot(
-    ctrl: State<'_, DesktopController>,
-    dest_path: String,
-) -> Result<u64, String> {
-    ctrl.capture_device_screenshot(PathBuf::from(dest_path))
-        .await
-}
-
-#[tauri::command]
-pub async fn read_package_logcat(
-    ctrl: State<'_, DesktopController>,
-    package_id: String,
-    max_lines: u32,
-) -> Result<String, String> {
-    let pid = PackageId::parse(&package_id).map_err(|e| format!("Invalid package ID: {e}"))?;
-    ctrl.read_package_logcat(pid, max_lines).await
 }

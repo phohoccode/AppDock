@@ -1,90 +1,113 @@
 <div align="center">
 
+<img src="docs/assets/logo.png" alt="Logo AppDock" width="104" height="104" />
+
 # AppDock
 
-**Trình quản lý ứng dụng & dọn bloatware Android chạy cục bộ, an toàn bắt buộc cho Desktop và CLI.**
+**Trình quản lý & dọn dẹp ứng dụng Android an toàn, ưu tiên ngoại tuyến cho máy tính và CLI.**
 
-Quản lý ứng dụng người dùng và hệ thống trên điện thoại Android không cần root qua USB và Wi-Fi ADB — viết hoàn toàn bằng Rust thuần với lớp Safety Engine bắt buộc, nhật ký giao dịch bền vững và không thu thập dữ liệu.
+Tắt/gỡ bloatware cài sẵn, bắt ứng dụng gây quảng cáo nổi, theo dõi tiến trình ngốn RAM và cài/xuất tệp APK trên điện thoại Android không cần root qua USB & Wi-Fi ADB — viết bằng Rust thuần, không thu thập dữ liệu.
 
 [![CI](https://github.com/phohoccode/AppDock/actions/workflows/ci.yml/badge.svg)](https://github.com/phohoccode/AppDock/actions/workflows/ci.yml)
-[![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE-MIT)
+[![Phiên bản](https://img.shields.io/badge/Version-v2.1.0-0071e3.svg)](CHANGELOG.md)
+[![Giấy phép: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE-MIT)
 [![Rust 1.89+](https://img.shields.io/badge/Rust-1.89%2B-orange.svg)](rust-toolchain.toml)
-[![Platforms](https://img.shields.io/badge/Platforms-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey.svg)](#tương-thích-nền-tảng--thiết-bị)
+[![Stack: Tauri v2 + React 19](https://img.shields.io/badge/Desktop-Tauri%20v2%20%2B%20React%2019-24c8db.svg)](ui/package.json)
 
-[English](README.md) | **Tiếng Việt**
+[English](README.md) · **Tiếng Việt**
 
-[Tính năng](#tính-năng-chính) • [Bắt đầu nhanh](#bắt-đầu-nhanh) • [Kiến trúc](#tổng-quan-kiến-trúc) • [Hướng dẫn CLI](docs/CLI_REFERENCE.md) • [Hướng dẫn sử dụng](docs/USER_GUIDE.md) • [Bảo mật](SECURITY.md)
+[Ảnh chụp màn hình](#ảnh-chụp-màn-hình) · [Tính năng](#tính-năng-chính) · [Cài đặt nhanh](#cài-đặt--chạy-nhanh) · [Kiến trúc an toàn](#kiến-trúc--an-toàn) · [Tài liệu CLI](docs/CLI_REFERENCE.md) · [Bảo mật](SECURITY.md)
 
 </div>
 
 ---
 
-## Tổng quan
+## Ảnh chụp màn hình
 
-**AppDock** là ứng dụng desktop mã nguồn mở hoạt động **local-first & offline-first** (`appdock-desktop`, xây dựng trên **Rust + Tauri v2 + React + TypeScript + Tailwind CSS**) kèm công cụ dòng lệnh (`appdock-cli`), giúp kiểm tra, cài đặt, trích xuất, tắt, gỡ và khôi phục ứng dụng Android **không cần root**.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshot-apps-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/screenshot-apps-light.png" />
+    <img src="docs/assets/screenshot-apps-light.png" alt="Giao diện Ứng dụng AppDock — Apple HIG Flat UI" width="100%" />
+  </picture>
+</p>
 
-AppDock giao tiếp trực tiếp với ADB smart socket bằng Rust thuần, **không bao giờ tắt hay khởi động lại ADB server** đang được công cụ khác sử dụng, và bắt buộc mọi thao tác thay đổi gói đều phải đi qua **Safety Engine** trong Rust. Lớp giao diện React được coi là không đáng tin cậy; kế hoạch thực thi đã niêm phong (`ValidatedExecutionPlan`) không bao giờ rời khỏi tiến trình Rust.
-
-> **Lưu ý quan trọng về Phạm vi & An toàn**
-> - **Không cần Root:** AppDock chỉ dùng Android Debug Bridge (`adb`) tiêu chuẩn; không root máy, không mở khóa bootloader, không sửa phân vùng hệ thống.
-> - **Snapshot & Xuất APK KHÔNG phải sao lưu dữ liệu ứng dụng:** Ảnh chụp trạng thái gói (`Package State Snapshot`) chỉ lưu trạng thái bật/tắt/gỡ. Xuất APK chỉ trích xuất tệp cài đặt `.apk`/`.apks`. Cả hai **không** sao lưu dữ liệu cá nhân trong `/data/data`.
-> - **Lưu ý an toàn:** AppDock áp đặt Hard Blocklist và Dynamic Protection nghiêm ngặt, tuy nhiên hành vi ROM OEM thay đổi theo từng hãng và phiên bản Android. Luôn kiểm tra kỹ hộp thoại Xem lại thay đổi trước khi áp dụng.
-> - **Trạng thái phát hành:** Workspace đang mang phiên bản `1.0.0` trong `Cargo.toml` và chưa tạo GitHub Release tag chính thức. Crate `appdock-gui` (`eframe`/`egui`) cũ vẫn giữ tạm cho tới khi được xác nhận gỡ bỏ. Xem chi tiết tại [Tương thích Nền tảng & Thiết bị](#tương-thích-nền-tảng--thiết-bị) và [Giới hạn đã biết](#giới-hạn-đã-biết).
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/assets/screenshot-apps-dark.png" alt="Chế độ Tối & Chọn nhanh mục an toàn" width="100%" /><br />
+      <sub><strong>Chế độ Tối & Dọn hàng loạt an toàn</strong> — Lọc mục <em>Nên dọn</em>, chặn chạy ngầm hoặc tắt hàng loạt trong khi app lõi luôn được khóa cứng.</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/assets/screenshot-system.png" alt="Sức khỏe máy, Bắt quảng cáo nổi & Theo dõi RAM" width="100%" /><br />
+      <sub><strong>Công cụ Hệ thống</strong> — Theo dõi Pin/RAM/Bộ nhớ, Bắt ứng dụng gây quảng cáo nổi, Quét RAM đang chạy, Private DNS chặn quảng cáo và tốc độ hiệu ứng.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/assets/screenshot-apps-light.png" alt="Chế độ Sáng & Bảng chi tiết 2 tab" width="100%" /><br />
+      <sub><strong>Chế độ Sáng & Chi tiết ứng dụng</strong> — Bảng ảo hóa 4 cột gọn phẳng đi kèm mô tả tiếng Việt/Anh, nguồn cài đặt, dung lượng và bật/tắt quyền Runtime.</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/assets/screenshot-settings.png" alt="Cài đặt, Kết nối Wi-Fi & Từ điển nhận diện" width="100%" /><br />
+      <sub><strong>Cài đặt & Từ điển nhận diện</strong> — Chủ đề Hệ thống/Sáng/Tối, song ngữ Anh/Việt, quét thiết bị Wi-Fi mDNS, ghép đôi Android 11+ và Từ điển cộng đồng UAD-NG.</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
-## Điểm nổi bật
+## Tại sao chọn AppDock?
 
-- **An toàn ép buộc ở tầng mã Rust:** Mọi thao tác thay đổi (`Disable`, `Enable`, `UninstallForUser`, `RestoreExisting`, `UninstallSystemUpdate`) đều phải tạo `ValidatedExecutionPlan` niêm phong, dùng một lần qua `SafetyEngine`. Cả GUI lẫn CLI đều không thể vượt qua Danh sách chặn cứng (`Hard Blocklist`) hay Bảo vệ động trực tiếp (`Dynamic Protection` fail-closed cho Launcher, bàn phím IME, WebView, Device/Profile Owner MDM).
-- **Không can thiệp ADB Server sẵn có:** Kết nối trực tiếp tới `127.0.0.1:5037` (hoặc `ANDROID_ADB_SERVER_PORT`). Không bao giờ gọi `adb kill-server` làm gián đoạn Android Studio hay `scrcpy`.
-- **Nhật ký chống sập nguồn & mất cáp:** Ghi trạng thái trước vào SQLite WAL (`synchronous = FULL`), không tự thử lại mù khi mất kết nối giữa chừng và luôn đối chiếu lại trạng thái thực tế trên điện thoại.
-- **Riêng tư 100% offline & dữ liệu sạch:** Không telemetry, không gọi cloud/AI, bộ luật clean-room `Apache-2.0` tích hợp sẵn và cách ly hoàn toàn nguồn cộng đồng UAD-NG (`GPL-3.0`) sau bước đồng ý tường minh.
+- **An toàn cưỡng chế ngay trong lõi Rust:** Mọi thao tác thay đổi ứng dụng (`Tắt`, `Bật lại`, `Gỡ bỏ`, `Khôi phục`) và tinh chỉnh hệ thống đều phải đi qua `SafetyEngine` để cấp kế hoạch niêm phong dùng một lần (`ValidatedExecutionPlan`). Không giao diện hay lệnh nào có thể vượt qua Danh sách chặn cứng (Hard Blocklist) và Bảo vệ động (Màn hình chính, Bàn phím đang dùng, WebView, MDM).
+- **Giao diện Apple HIG Flat UI tối giản:** Chỉ gồm **3 không gian cốt lõi** (`Ứng dụng`, `Hệ thống`, `Cài đặt`) cộng thêm hộp thoại **Khôi phục & Hoàn tác** (`Ctrl+H`). Không card lồng card, không nút kỹ thuật thừa thãi.
+- **Pure-Rust ADB không can thiệp:** Kết nối trực tiếp tới ADB smart socket cục bộ (`127.0.0.1:5037`). Không bao giờ gọi `adb kill-server` hay làm gián đoạn Android Studio, `scrcpy`.
+- **Chống lỗi mất kết nối & Khôi phục 1 chạm:** Ghi nhật ký SQLite WAL (`synchronous = FULL`) trước khi chạy lệnh ADB, không tự thử lại mù khi tuột cáp, cho phép khôi phục app hệ thống đã gỡ hoặc hoàn tác nhanh.
+- **Riêng tư ngoại tuyến & Sạch bản quyền:** Không telemetry, không tài khoản đám mây, tích hợp sẵn từ điển clean-room `Apache-2.0` (`412` mẫu) và hỗ trợ tùy chọn tải thêm từ điển cộng đồng **UAD-NG** (`GPL-3.0`) cách ly hoàn toàn.
 
 ---
 
 ## Tính năng chính
 
-| Nhóm tính năng | Trạng thái | Chi tiết |
-| :--- | :---: | :--- |
-| **Pure-Rust ADB Client (`USB` & `Wi-Fi`)** | **Sẵn sàng** | `host:devices-l`, tự phát hiện cắm/rút máy `host:track-devices-l`, `shell,v2` + fallback, streaming `sync:SEND`/`RECV`/`STA2`, quét mDNS LAN, ghép đôi/kết nối TLS Android 11+, và bật USB TCP/IP có xác nhận rõ ràng. |
-| **Quét đa thiết bị & đa Android User** | **Sẵn sàng** | Khử trùng USB + Wi-Fi theo `ro.serialno`; hỗ trợ nhiều hồ sơ (`User 0`, Work Profile, Clone/Dual App) và phân loại đủ 5 trạng thái (`User`, `System`, `UpdatedSystem`, `Disabled`, `UninstalledForUser`). |
-| **Safety Engine & Hộp thoại Xem lại thay đổi** | **Sẵn sàng** | Hard Blocklist bất biến + Dynamic Protection fail-closed; Dry Run không sửa máy; kiểm tra TOCTOU; Chế độ An toàn & Chuyên gia (không bao giờ bỏ qua chặn cứng); tùy chọn rõ ràng giữ dữ liệu (`-k`) và `Gỡ cập nhật` (`UninstallSystemUpdate`). |
-| **Giao diện Desktop v2 (Tauri v2 + React)** | **Sẵn sàng** | Chủ đề Hệ thống/Sáng/Tối, English & Tiếng Việt, bảng ảo hóa, menu chuột phải, phím tắt (`Ctrl+1..4`, `Ctrl+K`, `Ctrl+I`, `Ctrl+R`), Focus Trap, icon APK thật qua giao thức `appdock-icon://` kèm SQLite LRU cache (`50 MiB / 1.000 icon`). |
-| **Cài đặt & Xuất APK / Split APK** | **Sẵn sàng** | Cài `.apk`, nhiều split `.apk`, `.apks`/`.xapk`/`.apkm` kèm kiểm tra Zip-Slip, ZIP-bomb, trùng split & `AndroidManifest.xml`, tùy chọn `-d`/`-g` mặc định tắt và nút Hủy khi đang cài. Xuất `.apk`, `.apks` hoặc thư mục split kèm SHA-256. |
-| **Trung tâm Khôi phục & Cấu hình Debloat** | **Sẵn sàng** | Snapshot & so sánh khôi phục chọn lọc, Hoàn tác 1 chạm, duyệt toàn bộ app hệ thống đã gỡ, xuất script khôi phục `.bat`/`.sh` có kiểm tra `ro.serialno`, user & đường dẫn Android SDK, và cấu hình di động `.appdock-profile.json`. |
-| **Phân loại 6 cấp độ Offline & Nguồn cộng đồng** | **Sẵn sàng** | Dữ liệu clean-room `Apache-2.0` (52 luật nền) + gợi ý onboarding & nhập/tải riêng nguồn cộng đồng **UAD-NG** (`GPL-3.0`) cách ly hoàn toàn, hỗ trợ tắt/bật, rollback và hiển thị xung đột. `Chưa rõ` không bao giờ bị coi là an toàn. |
-| **CLI độc lập (`appdock-cli`)** | **Sẵn sàng** | Dùng chung 100% lõi `appdock-core` và `SafetyEngine`. |
-| **DEX Agent chỉ đọc trên thiết bị** | **Dự kiến (`v1.1+`)** | Hỗ trợ tùy chọn lấy icon VectorDrawable/Adaptive và tên bản địa hóa cho mọi app hệ thống (Pure-Shell vẫn là mặc định). |
+### Quản lý Ứng dụng (`Ứng dụng`)
+- **Bảng ảo hóa 4 cột** (`@tanstack/react-virtual`) hiển thị biểu tượng APK thật (`.png`/`.webp`) qua giao thức nội bộ `appdock-icon://` kèm bộ nhớ đệm SQLite LRU (`50 MiB / 1.000 icon`).
+- **Tìm kiếm tiếng Việt không dấu** (`Ctrl+K`), 3 chế độ xem chính (`Tất cả`, `Màn hình chính`, `Nên dọn`) và Bộ lọc 3 nhóm (`Loại ứng dụng`, `Trạng thái`, `Phân loại an toàn`).
+- **Bảng chi tiết 2 tab (`Tổng quan` & `Quyền & Dữ liệu`):** giải thích chức năng dễ hiểu, nguồn cài đặt, dung lượng APK/dữ liệu, **Xóa bộ nhớ tạm** (Android 13+), **Xóa dữ liệu** (có xác nhận bắt buộc), **Chặn chạy ngầm**, bật/tắt **Quyền Runtime**, **Mở**, **Buộc dừng**, **Xuất APK** và mở **Cài đặt máy**.
+- **Cài đặt APK & Split APK trực tiếp:** Hỗ trợ `.apk`, nhiều tệp `.apk`, `.apks`, `.xapk`, `.apkm` với kiểm tra chống Zip-Slip, ZIP-bomb, kiểm tra `AndroidManifest.xml` và nút Dừng khi đang cài.
+
+### Khôi phục & Hoàn tác (`Ctrl+H`)
+- **App hệ thống đã gỡ:** Khôi phục từng ứng dụng hoặc toàn bộ ứng dụng hệ thống đã gỡ cho hồ sơ hiện tại.
+- **Hoàn tác gần đây:** Xem lại và hoàn tác các thao tác hàng loạt trước đó dựa trên nhật ký SQLite WAL.
+
+### Công cụ Hệ thống (`Hệ thống`)
+- **Sức khỏe thiết bị:** Xem trực tiếp Pin (%, nhiệt độ, điện áp), RAM, Bộ nhớ trong `/data`, CPU ABI, phần cứng và độ phân giải màn hình.
+- **Bắt ứng dụng gây quảng cáo nổi:** Bấm ngay lúc quảng cáo tự bật lên màn hình để tóm đúng ứng dụng đang chiếm tiêu điểm hoặc cửa sổ lớp phủ (`APPLICATION_OVERLAY`), sau đó mở thẳng sang bảng chi tiết để xử lý.
+- **Tiến trình đang chạy & RAM:** Quét danh sách ứng dụng chiếm nhiều RAM nhất từ `dumpsys meminfo`, hỗ trợ **Buộc dừng** hoặc **Chặn chạy ngầm** an toàn.
+- **Tinh chỉnh nhanh có kiểm duyệt:** **Private DNS** chặn quảng cáo toàn máy (`AdGuard DNS`, `Cloudflare`, `Quad9`, tên miền tùy chỉnh), **Tốc độ hiệu ứng** (`0.5× Nhanh mượt`, `1× Mặc định`, `0× Tắt`), và nút **Khởi động lại** an toàn.
+
+### Cài đặt & Kết nối (`Cài đặt`)
+- **Chung & An toàn:** Chủ đề `Hệ thống` / `Sáng` / `Tối`, ngôn ngữ **English / Tiếng Việt**, chuyển đổi **Chế độ An toàn** (ưu tiên Tắt app hệ thống để dễ bật lại) và **Chế độ Chuyên gia** (vẫn giữ khóa cứng các thành phần lõi).
+- **USB & Wi-Fi ADB:** Tự động gộp trùng thiết bị USB + Wi-Fi theo `ro.serialno`, tự nhận cắm/rút nóng (`track-devices-l`), hỗ trợ đa hồ sơ Android, quét thiết bị Gỡ lỗi không dây trong mạng LAN (mDNS) và ghép đôi Android 11+.
+- **Từ điển nhận diện ứng dụng:** Giải thích chức năng và gắn nhãn an toàn cho từng app (`412` mẫu mặc định `Apache-2.0` + tùy chọn tải thêm **UAD-NG** `GPL-3.0` hơn `5.400` mẫu). Chỉ dùng để tra cứu — không bao giờ tự tắt hay gỡ app.
+- **Kiểm tra cập nhật theo yêu cầu:** Chỉ kiểm tra GitHub Releases khi người dùng nhấn nút, không tự tải hay tự chạy tệp cài đặt.
+
+> **Lưu ý phạm vi & an toàn**
+> - **Không cần root:** Hoạt động hoàn toàn qua Android Debug Bridge (`adb`), không mở khóa bootloader hay can thiệp phân vùng hệ thống.
+> - **Không sao lưu dữ liệu trong app:** Gỡ ứng dụng người dùng sẽ xóa vĩnh viễn dữ liệu `/data/data`. Xuất APK chỉ lưu tệp cài đặt.
+> - **Khác biệt giữa các hãng ROM:** Luôn kiểm tra kỹ bảng **Xem lại thay đổi** trước khi áp dụng.
 
 ---
 
-## Tương thích Nền tảng & Thiết bị
+## Cài đặt & Chạy nhanh
 
-### Hệ điều hành máy tính
+### Cách 1 — Bản Portable cho Windows
+1. Tải `AppDock-v2.1.0-windows-x86_64.zip` tại [GitHub Releases](https://github.com/phohoccode/AppDock/releases) và đối chiếu mã băm `SHA256SUMS.txt`.
+2. Đảm bảo máy đã có [Android SDK Platform Tools (`adb`)](https://developer.android.com/tools/releases/platform-tools).
+3. Giải nén và chạy `appdock-desktop.exe` (yêu cầu Microsoft Edge WebView2 Runtime, có sẵn trên Windows 11 và Windows 10 mới).
 
-| Hệ điều hành | Desktop v2 (`appdock-desktop`) | CLI (`appdock-cli`) | Mức kiểm chứng |
-| :--- | :--- | :--- | :--- |
-| **Windows 10 / 11 (`x86_64`)** | Hỗ trợ (Microsoft Edge WebView2) | Hỗ trợ | **Đã xác minh** — build release, 85 Rust tests + 18 UI Vitest tests, chạy gói ZIP portable và kiểm tra chỉ đọc trên OPPO Reno6 5G |
-| **Linux (`x86_64`)** | Mục tiêu mã nguồn (cần WebKitGTK) | Hỗ trợ (biên dịch từ mã nguồn) | **Chỉ kiểm chứng CI lõi Rust** (`clippy` & `test` trên `ubuntu-latest`); chưa kiểm thử trực tiếp desktop Tauri v2 trên Linux |
-| **macOS (`aarch64` / `x86_64`)** | Mục tiêu mã nguồn (WKWebView) | Hỗ trợ (biên dịch từ mã nguồn) | **Chỉ kiểm chứng CI lõi Rust** (`clippy` & `test` trên `macos-latest`); chưa kiểm thử trực tiếp desktop Tauri v2 trên macOS |
+### Cách 2 — Biên dịch từ mã nguồn
 
-### Mức kiểm chứng Android / OEM (Minh bạch)
-
-- **Đã kiểm chứng trên thiết bị thật:** OPPO Reno6 5G (`CPH2251`, ColorOS, Android 13 / SDK 33) qua USB và Wi-Fi ADB — quét chỉ đọc `373` ứng dụng trong `178 ms / 1 RT` qua Wi-Fi, Dynamic Protection trực tiếp (`20 HardBlock + 3 Dynamic`), Dry-Run `disable` & `reset-updates`.
-- **Đã kiểm chứng qua Mock ADB TCP Integration Tests:** Đầy đủ vòng đời mutation (`Disable`, `Enable`, `UninstallForUser` có/không `-k`, `RestoreExisting`, `UninstallSystemUpdate`), đồng bộ trạng thái `last_packages` cho Snapshot Diff / Recovery Script / Profile / Reclassify, hotplug `track-devices-l`, USB TCP/IP confirmation gate, cài/xuất Split APK, mất kết nối giữa chừng, TOCTOU, đổi thiết bị và rule chặn cứng MIUI/One UI/ColorOS.
-- **Đang chờ kiểm thử đa OEM trên máy thật:** Pixel (AOSP), Samsung One UI, Xiaomi MIUI/HyperOS và thiết bị quản lý Work Profile (MDM) được theo dõi tại [docs/REAL_DEVICE_MUTATION_TEST_PLAN.md](docs/REAL_DEVICE_MUTATION_TEST_PLAN.md).
-
----
-
-## Bắt đầu nhanh
-
-### Yêu cầu
-- [Android SDK Platform Tools (`adb`)](https://developer.android.com/tools/releases/platform-tools) (trên `PATH`, cài qua Android Studio, hoặc đặt trong `<app_data>/tools/platform-tools/`).
-- Windows: Microsoft Edge WebView2 Runtime (có sẵn trên Windows 11 và Windows 10 mới).
-- Điện thoại Android đã bật **Gỡ lỗi USB** (hoặc **Gỡ lỗi không dây** trên Android 11+).
-- Để build từ mã nguồn: Rust `1.89+` (Edition 2024) và Node.js `20+`.
-
-### Biên dịch & Chạy
+**Yêu cầu:** Rust `1.89+` (Edition 2024) và Node.js `20+`.
 
 ```bash
 git clone https://github.com/phohoccode/AppDock.git
@@ -94,41 +117,53 @@ npm --prefix ui run build
 cargo build --release --locked -p appdock-desktop -p appdock-cli
 ```
 
-Chạy giao diện Desktop:
+Chạy ứng dụng:
+
 ```bash
-# Windows
+# Bản release (Windows)
 .\target\release\appdock-desktop.exe
 
-# Chạy phát triển nhanh với Vite HMR
+# Chế độ phát triển nhanh (Vite HMR)
 npm --prefix ui run dev
 cargo dev-desktop-hmr
 ```
 
-Một số lệnh CLI nhanh:
+### Cách 3 — Dùng dòng lệnh (`appdock-cli`)
+
 ```bash
+# Liệt kê thiết bị USB & Wi-Fi đang kết nối
 appdock-cli devices
+
+# Quét danh sách ứng dụng & thống kê độ phủ an toàn
 appdock-cli scan --user 0
 appdock-cli classify --user 0
+
+# Xem trước kế hoạch (Dry-Run, không thay đổi máy)
 appdock-cli plan --user 0 --action disable com.facebook.system
+
+# Thực thi thao tác đã qua kiểm duyệt an toàn (bắt buộc --confirm)
+appdock-cli apply --user 0 --action disable --confirm com.facebook.system
 ```
 
-Xem đầy đủ hướng dẫn cài đặt, chuẩn bị điện thoại, xử lý lỗi OPPO/Xiaomi tại [docs/USER_GUIDE.md](docs/USER_GUIDE.md) và tra cứu toàn bộ lệnh CLI tại [docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md).
+Xem chi tiết lệnh tại [docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md) và hướng dẫn người dùng tại [docs/USER_GUIDE.md](docs/USER_GUIDE.md).
 
 ---
 
-## Tổng quan Kiến trúc
+## Kiến trúc & An toàn
+
+AppDock gồm **8 crate Rust độc lập** kết hợp giao diện React 19 + TypeScript + Tailwind CSS v4 (`ui/`). Giao diện frontend được xem là không tin cậy: mọi kế hoạch thực thi được niêm phong trong Rust và `appdock-desktop` chỉ mở đúng **32 lệnh IPC có kiểm tra kiểu dữ liệu** (không cấp quyền đọc/ghi file, shell hay HTTP tùy ý cho JS).
 
 ```mermaid
 flowchart TB
     UI["ui/<br/>(React 19 + TS + Tailwind v4 + Zustand)"]
-    DESK["appdock-desktop<br/>(Tauri v2 Host · 31 IPC · 19 Events · appdock-icon://)"]
-    CLI["appdock-cli<br/>(CLI độc lập)"]
-    CORE["appdock-core<br/>(DryRunPlanner, BatchExecutor, Snapshot,<br/>Recovery, APK Install/Export, Profiles)"]
-    SAFETY["appdock-safety<br/>(Hard Blocklist, Dynamic Probes,<br/>ValidatedExecutionPlan)"]
-    CLASSIFY["appdock-classify<br/>(Phân loại 6 cấp, Clean-Room Catalog,<br/>External UAD-NG Updater)"]
-    STORE["appdock-store<br/>(SQLite WAL synchronous=FULL,<br/>Journal, Snapshots, LRU Icon Cache)"]
-    ANDROID["appdock-android<br/>(Device Probe, Multi-User,<br/>Package Scanner, dumpsys Parser)"]
-    ADB["appdock-adb<br/>(Pure-Rust Smart Socket Client,<br/>track-devices-l, shell_v2, sync, mDNS)"]
+    DESK["appdock-desktop<br/>(Tauri v2 Host · 32 Lệnh IPC · appdock-icon://)"]
+    CLI["appdock-cli<br/>(CLI đi kèm)"]
+    CORE["appdock-core<br/>(DryRunPlanner, BatchExecutor, Khôi phục, Cài/Xuất APK)"]
+    SAFETY["appdock-safety<br/>(Hard Blocklist, Bảo vệ động, ValidatedExecutionPlan)"]
+    CLASSIFY["appdock-classify<br/>(Phân loại 6 mức, Từ điển sạch, UAD-NG cách ly)"]
+    STORE["appdock-store<br/>(SQLite WAL synchronous=FULL, Nhật ký, Cache Icon LRU)"]
+    ANDROID["appdock-android<br/>(Nhận diện máy, Đa hồ sơ, Quét 5 trạng thái, Pin/RAM)"]
+    ADB["appdock-adb<br/>(Pure-Rust Smart Socket Client, track-devices-l, shell_v2, sync, mDNS)"]
 
     UI <--> DESK
     DESK --> CORE
@@ -145,40 +180,29 @@ flowchart TB
 
 ---
 
-## Hiệu năng đo thực tế
+## Tương thích & Kiểm thử
 
-Đo trên **Windows 11 `x86_64`** (12 nhân logic, bản release `--locked`) kết nối **OPPO Reno6 5G** (`373` ứng dụng) qua Wi-Fi ADB:
-
-| Chỉ số | Desktop v2 (`appdock-desktop`) | Legacy `appdock-gui` (`eframe+glow`) | Phương pháp |
+| Hệ điều hành | Desktop (`appdock-desktop`) | CLI (`appdock-cli`) | Trạng thái |
 | :--- | :--- | :--- | :--- |
-| **Kích thước file thực thi** | `14.25 MB` (+ `0.15 MB` `WebView2Loader.dll`); CLI `7.66 MB` | `14.54 MB` (CLI `7.29 MB`) | Bản release (`lto = "thin"`, `strip = "symbols"`) |
-| **Gói Portable ZIP** | `9.96 MB` (Desktop + DLL + CLI + Notices) | — | Chạy kiểm thử từ thư mục tạm cô lập |
-| **Khởi động tới cửa sổ sẵn sàng** | `2.481 ms` | — | Đo từ thư mục portable tới `MainWindowHandle != 0` |
-| **RAM toàn cây tiến trình (Idle Soak)** | `454.05 MB` WS / `249.16 MB` Private (7 tiến trình; riêng host `appdock-desktop.exe`: `47.9 MB` WS / `13.0 MB` Private; biến thiên `-18.33 MB` sau 10s) | `115.9 MB` WS / `59.8 MB` Private (1 tiến trình, `0.00 MB` sau 30s) | Quét đầy đủ cây `Win32_Process` gồm mọi tiến trình `msedgewebview2.exe` |
-| **CPU khi nghỉ (Idle)** | `0.013%` (soak 10s, 12 nhân) | `~0.03%` (soak 30s) | Chênh lệch `TotalProcessorTime` toàn cây tiến trình |
-| **Quét danh sách qua Wi-Fi** | `178 ms` (`373` gói, `1` lượt ADB) | — | `appdock-cli scan --user 0` |
-| **Benchmark quy mô lớn** | `~8 ms` đọc 10.000 luật; `~1 ms` phân loại 2.000 gói; `839 ms` JSDOM lọc/tìm 2.000 dòng | `8.33 ms` đọc, `1.15 ms` phân loại | `updater_and_scale_tests.rs` & Vitest (`app.test.tsx`) |
+| **Windows 10 / 11 (`x86_64`)** | Hỗ trợ (Edge WebView2) | Hỗ trợ | **Đã xác minh** — bản release, ZIP portable, kiểm thử Rust + UI, kiểm thử thực tế trên OPPO Reno6 5G & OPPO A3x |
+| **Linux (`x86_64`)** | Mã nguồn (WebKitGTK) | Biên dịch từ nguồn | **CI build & test** trên `ubuntu-latest` (chưa QA giao diện trực tiếp) |
+| **macOS (`aarch64` / `x86_64`)** | Mã nguồn (WKWebView) | Biên dịch từ nguồn | **CI build & test** trên `macos-latest` (chưa QA giao diện trực tiếp) |
 
-*Lưu ý: Tiến trình GPU/renderer của Edge WebView2 tiêu thụ tổng RAM lớn hơn bản `egui` đơn tiến trình cũ; thời gian khung hình (P95/P99 FPS) bên trong WebView2 chưa được đo bằng DevTools trace trực tiếp.*
+Chạy bộ kiểm tra đầy đủ:
 
----
-
-## Giới hạn đã biết
-
-- **Không sao lưu `/data/data`:** ADB không root không thể sao lưu tin cậy dữ liệu nội bộ của ứng dụng trên Android hiện đại.
-- **Icon chỉ có XML vector:** Ứng dụng chỉ có vector XML mà không kèm ảnh `.png`/`.webp` trong `base.apk` sẽ dùng icon squircle thông minh của AppDock cho tới khi bổ sung DEX Agent tùy chọn ở `v1.1+`.
-- **Kiểm tra chữ ký APK trước cài đặt:** Host kiểm tra tính nhất quán ZIP, Zip-Slip, ZIP-bomb, trùng split và `AndroidManifest.xml`; xác thực chứng chỉ APK Signature Scheme v2/v3 do Android `PackageManager` đảm nhiệm khi commit.
-- **Nguồn ngoài UAD-NG:** Upstream `uad_lists.json` không phát hành chữ ký Ed25519; AppDock kiểm tra HTTPS TLS, giới hạn 8 MiB, kiểm tra schema và dùng SHA-256 cục bộ chỉ để chống sửa đổi file cache.
-- **Binary Windows chưa ký Authenticode:** Bản đóng gói cục bộ hiện chưa ký chứng chỉ số Windows.
+```bash
+cargo fmt --all -- --check
+cargo verify-lint
+cargo verify-test
+cargo deny check
+npm --prefix ui run typecheck && npm --prefix ui run test && npm --prefix ui run build
+```
 
 ---
 
-## Đóng góp, Bảo mật & Giấy phép
+## Giấy phép & Đóng góp
 
-- **Đóng góp:** Xem [CONTRIBUTING.md](CONTRIBUTING.md) và [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). Mọi đóng góp bắt buộc tuân thủ chính sách clean-room (không sao chép mã hay dữ liệu GPL/LGPL) và vượt qua `cargo deny check`.
-- **Bảo mật:** Báo cáo lỗ hổng riêng tư qua GitHub Security Advisories — xem [SECURITY.md](SECURITY.md).
-- **Giấy phép:**
-  - **Mã nguồn AppDock:** Giấy phép kép **`MIT OR Apache-2.0`** ([LICENSE-MIT](LICENSE-MIT), [LICENSE-APACHE](LICENSE-APACHE)).
-  - **Clean-Room Catalog (`catalog/`):** **`Apache-2.0`** ([catalog/LICENSE](catalog/LICENSE)).
-  - **Nguồn cộng đồng tùy chọn (không nhúng sẵn):** `uad_lists.json` từ [Universal-Debloater-Alliance/universal-android-debloater-next-generation](https://github.com/Universal-Debloater-Alliance/universal-android-debloater-next-generation) (**`GPL-3.0`**), lưu cách ly tại thư mục cache người dùng.
-  - **Ghi nhận bên thứ ba:** Xem [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+- **Mã nguồn AppDock:** Giấy phép kép **`MIT OR Apache-2.0`** ([LICENSE-MIT](LICENSE-MIT), [LICENSE-APACHE](LICENSE-APACHE)).
+- **Từ điển mặc định (`catalog/`):** **`Apache-2.0`** ([catalog/LICENSE](catalog/LICENSE)).
+- **Từ điển cộng đồng tùy chọn (không đóng gói sẵn):** Tải theo đồng ý người dùng từ [UAD-NG](https://github.com/Universal-Debloater-Alliance/universal-android-debloater-next-generation) (**`GPL-3.0`**), lưu cách ly cục bộ.
+- Xem thêm [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) và [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

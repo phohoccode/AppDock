@@ -1,95 +1,113 @@
 <div align="center">
 
+<img src="docs/assets/logo.png" alt="AppDock Logo" width="104" height="104" />
+
 # AppDock
 
 **Local-first, safety-enforced Android app manager & debloater for desktop and CLI.**
 
-Manage user and system packages on non-rooted Android devices over USB and Wireless ADB — built in pure Rust with mandatory dry-run validation, crash-safe journaling, and zero telemetry.
+Clean preinstalled bloatware, catch pop-up ad culprits, monitor RAM hogs, and install or export APKs on non-rooted Android devices over USB & Wi-Fi ADB — powered by pure Rust with zero telemetry.
 
 [![CI](https://github.com/phohoccode/AppDock/actions/workflows/ci.yml/badge.svg)](https://github.com/phohoccode/AppDock/actions/workflows/ci.yml)
+[![Version](https://img.shields.io/badge/Version-v2.1.0-0071e3.svg)](CHANGELOG.md)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE-MIT)
 [![Rust 1.89+](https://img.shields.io/badge/Rust-1.89%2B-orange.svg)](rust-toolchain.toml)
-[![Platforms](https://img.shields.io/badge/Platforms-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey.svg)](#platform--device-compatibility)
+[![Stack: Tauri v2 + React 19](https://img.shields.io/badge/Desktop-Tauri%20v2%20%2B%20React%2019-24c8db.svg)](ui/package.json)
 
-**English** | [Tiếng Việt](README.vi.md)
+**English** · [Tiếng Việt](README.vi.md)
 
-[Features](#key-features) • [Quick Start](#quick-start) • [Architecture](#architecture-overview) • [CLI Reference](docs/CLI_REFERENCE.md) • [User Guide](docs/USER_GUIDE.md) • [Security](SECURITY.md)
+[Screenshots](#screenshots) · [Features](#key-features) · [Quick Start](#quick-start) · [Safety Architecture](#safety--architecture) · [CLI](docs/CLI_REFERENCE.md) · [Security](SECURITY.md)
 
 </div>
 
 ---
 
-## Overview
+## Screenshots
 
-**AppDock** is an open-source, local-first desktop application (`appdock-desktop`, built with Rust + Tauri v2 + React + TypeScript + Tailwind CSS) and companion CLI (`appdock-cli`) for inspecting, installing, exporting, disabling, removing, and restoring Android applications without root access.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshot-apps-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/screenshot-apps-light.png" />
+    <img src="docs/assets/screenshot-apps-light.png" alt="AppDock Apps Workspace — Apple HIG Flat UI" width="100%" />
+  </picture>
+</p>
 
-AppDock speaks directly to the local ADB smart socket in pure Rust, never kills or restarts an ADB server owned by another tool, and enforces a mandatory **Safety Engine** in Rust before any package state mutation can run. The frontend is treated strictly as untrusted presentation UI; sealed execution plans (`ValidatedExecutionPlan`) never leave the Rust backend.
-
-> **Important Scope & Safety Boundaries**
-> - **No root required:** Operates strictly over standard Android Debug Bridge (`adb`). Does not root devices, unlock bootloaders, or modify system partitions.
-> - **Snapshots and APK exports are not full app data backups:** Package State Snapshots record enabled/disabled/removed states only. APK Export extracts installation `.apk`/`.apks` binaries only. Neither backs up private `/data/data` user databases.
-> - **Safety disclaimers:** AppDock enforces strict Hard Blocklist and live Dynamic Protection checks, but OEM ROM behavior varies across vendors and Android versions. Always review Dry Run previews carefully; no tool can guarantee risk-free mutations on untested OEM ROMs.
-> - **Pre-release status:** Workspace crates are versioned `1.0.0` in `Cargo.toml`, with no published GitHub Release tag yet. A legacy `appdock-gui` (`eframe`/`egui`) crate remains in the workspace temporarily pending formal retirement sign-off. See [Platform & Device Compatibility](#platform--device-compatibility) and [Known Limitations](#known-limitations) for verified coverage.
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/assets/screenshot-apps-dark.png" alt="AppDock Dark Mode & Safe Batch Selection" width="100%" /><br />
+      <sub><strong>Dark Mode & Safe Batch Selection</strong> — Filter <em>Safe to Clean</em> apps, restrict background execution, or disable in batch with locked core protection.</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/assets/screenshot-system.png" alt="AppDock System Health, Popup Ad Finder & RAM Monitor" width="100%" /><br />
+      <sub><strong>System Tools</strong> — Real-time Battery/RAM/Storage health, Popup Ad Culprit Finder, live RAM monitor, Private DNS ad blocking, and animation speed.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/assets/screenshot-apps-light.png" alt="AppDock Light Mode & 2-Tab App Inspector" width="100%" /><br />
+      <sub><strong>Light Mode & App Inspector</strong> — Crisp 4-column virtualized table paired with plain-language safety notes, install source, storage, and runtime permissions.</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/assets/screenshot-settings.png" alt="AppDock Settings, Wireless Debugging & App Knowledge Database" width="100%" /><br />
+      <sub><strong>Settings & App Knowledge Database</strong> — System/Light/Dark themes, bilingual EN/VI, mDNS Wi-Fi discovery, Android 11+ pairing, and opt-in UAD-NG dictionary.</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
 ## Why AppDock?
 
-- **Safety enforced in Rust code, not just UI warnings:** Every mutation (`Disable`, `Enable`, `UninstallForUser`, `RestoreExisting`, `UninstallSystemUpdate`) must produce a sealed, single-use `ValidatedExecutionPlan` via `SafetyEngine`. Neither the GUI nor CLI can bypass the immutable Hard Blocklist or live fail-closed Dynamic Protections (active Launcher, active/last IME keyboard, WebView provider, and Device/Profile Owner MDM).
-- **Zero-interference ADB client:** Connects directly to `127.0.0.1:5037` (or `ANDROID_ADB_SERVER_PORT`). Never runs `adb kill-server` or disrupts Android Studio, `scrcpy`, or existing sessions.
-- **Crash-consistent recovery:** Records intent to an on-disk SQLite WAL (`synchronous = FULL`) journal before sending ADB commands, never blindly retries uncertain outcomes after a cable disconnect, and reconciles against live device state.
-- **Offline-first privacy & clean-room defaults:** Zero telemetry, zero cloud/AI dependencies, clean-room `Apache-2.0` baseline rules (`catalog/rules/baseline_v1.json`), and isolated opt-in external community lists (UAD-NG `GPL-3.0`).
+- **Safety enforced in Rust, not just UI warnings:** Every package mutation (`Disable`, `Enable`, `Uninstall`, `Restore`) and system tweak must pass through Rust's `SafetyEngine` to mint a sealed, single-use `ValidatedExecutionPlan`. Neither the UI nor CLI can bypass the immutable Hard Blocklist or live fail-closed Dynamic Protections (active Launcher, active/last IME keyboard, WebView provider, and Device/Profile Owner MDM).
+- **Focused, clutter-free Apple HIG Flat UI:** Organized into **3 core spaces** (`Apps`, `System`, `Settings`) plus a contextual **Recovery & Undo** sheet (`Ctrl+H`). No nested cards, no confusing developer knobs, and zero visual bloat.
+- **Zero-interference Pure-Rust ADB client:** Talks directly to the local ADB smart socket (`127.0.0.1:5037` or `ANDROID_ADB_SERVER_PORT`). Never runs `adb kill-server` or disrupts Android Studio, `scrcpy`, or active sessions.
+- **Crash-safe journaling & 1-click recovery:** Logs mutation intent to SQLite WAL (`synchronous = FULL`) before sending ADB commands, never blindly retries uncertain outcomes after a disconnect, and supports restoring removed system apps or undoing recent batches.
+- **Local-first privacy & clean-room defaults:** Zero telemetry, zero cloud accounts, clean-room `Apache-2.0` baseline dictionary (`412` rules), and an optional isolated user-consented **UAD-NG** (`GPL-3.0`) community dictionary.
 
 ---
 
 ## Key Features
 
-| Capability | Status | Details |
-| :--- | :---: | :--- |
-| **Pure-Rust ADB Client (`USB` & `Wi-Fi`)** | **Available** | `host:devices-l`, live `host:track-devices-l` hotplug, `shell,v2` + legacy fallback, streaming `sync:SEND`/`RECV`/`STA2`, passive mDNS LAN discovery, explicit user-initiated Android 11+ Wireless Debugging pairing/TLS connect, and confirmation-gated USB TCP/IP mode. |
-| **Multi-Device & Multi-User Scanner** | **Available** | Deduplicates USB + Wi-Fi transports by hardware `ro.serialno`; discovers accessible Android profiles (`User 0`, Work Profile, Clone/Dual App users) and classifies `User`, `System`, `UpdatedSystem`, `Disabled`, and `UninstalledForUser`. |
-| **Mandatory Safety Engine & Review Sheet** | **Available** | Immutable Hard Blocklist + fail-closed Dynamic Protection probes; zero-mutation Dry Run preview; TOCTOU pre-flight revalidation; Safe Mode (prefers `Disable` over system uninstall), Expert Mode (never bypasses core protections), explicit opt-in `keep_data` (`-k`) and `Reset Updates` (`UninstallSystemUpdate`). |
-| **Desktop v2 UI (Tauri v2 + React)** | **Available** | System/Light/Dark themes, English & Tiếng Việt, virtualized package table (`@tanstack/react-virtual`), right-click context menu, keyboard shortcuts (`Ctrl+1..4`, `Ctrl+K`, `Ctrl+I`, `Ctrl+R`), modal focus traps, and Hybrid `.png`/`.webp` APK icons served via strict `appdock-icon://` protocol cached in SQLite LRU (`50 MiB / 1,000 icons`). |
-| **APK & Split APK Install / Export** | **Available** | Installs single `.apk`, multi-split `.apk`, and `.apks`/`.xapk`/`.apkm` bundles with Zip-Slip, ZIP-bomb, header consistency, duplicate-split, and `AndroidManifest.xml` checks; explicit opt-in `-d`/`-g` flags and cooperative cancel. Exports `.apk`, `.apks`, or split folders with SHA-256 manifests. |
-| **Recovery Center & Debloat Profiles** | **Available** | Package State Snapshots + diff/selective restore, 1-click Undo proposals, Uninstalled System Apps browser, hardened `.bat`/`.sh` emergency scripts (verifies `ro.serialno`, target user & standard SDK `adb` paths), and portable `.appdock-profile.json` with cross-device warnings. |
-| **6-Tier Offline Classification & External Feed** | **Available** | Bundled clean-room `Apache-2.0` rules (**412** rules across Google/AOSP, ColorOS, One UI, MIUI/HyperOS, Vivo, Carrier & Partner Preloads) + 9 built-in curated cleanup profiles + optional isolated user-consented **UAD-NG** (`GPL-3.0`). `Unknown` is never assumed safe. |
-| **Privacy Inspector & Risk Analyzer** | **Available** | Groups 13 permission categories (Declared / Granted / Denied), highlights sensitive combinations & pop-up ad patterns locally (NOT antivirus, zero auto-mutation), and maps 65+ Android permissions into plain EN/VI labels. |
-| **Runtime Permissions, AppOps & Storage** | **Available** | Safety-gated `pm grant`/`revoke` (blocks fixed/install-time perms), allowlisted AppOps (`Allow`/`Ignore`/`Deny`/`Default`/`Foreground`), Standby Buckets, `dumpsys diskstats` storage breakdown, **Clear Cache** (SDK 33+ `--cache-only`, never falls back to `pm clear`), and **Clear Data** (mandatory permanent data-loss ack). |
-| **Software Update Checker** | **Available** | User-initiated GitHub Releases semver check (zero telemetry, no auto-download or binary execution). |
-| **On-Device Read-Only DEX Helper** | **Source + Protocol Ready (`Pending JDK build`)** | Clean-room `dex-helper/` (`protocol_version = 1`, SHA-256 verified) with transparent fallback to the built-in Pure-Rust AXML/ARSC + `.png`/`.webp` extractor. |
+### Apps Workspace
+- **Virtualized 4-column package table** (`@tanstack/react-virtual`) with real `.png`/`.webp` APK icons served through a strict `appdock-icon://` protocol and cached in SQLite LRU (`50 MiB / 1,000 icons`).
+- **Diacritics-aware search** (`Ctrl+K`), 3 primary views (`All`, `Home Screen`, `Safe to Clean`), and a 3-group Filter Popover (`Application Type`, `Status`, `Safety Classification`).
+- **2-tab App Inspector (`Overview` & `Permissions & Data`):** plain-language safety explanations, install source, APK/storage size, **Clear Cache** (Android 13+ `--cache-only`), safety-gated **Clear Data**, **Restrict Background**, toggleable **Runtime Permissions**, **Open**, **Force Stop**, **Export APK**, and **App Info**.
+- **Direct APK & Split APK Installation:** Supports `.apk`, multi-`.apk`, `.apks`, `.xapk`, and `.apkm` bundles with Zip-Slip, ZIP-bomb, header consistency, duplicate-split, and `AndroidManifest.xml` checks plus cooperative cancel.
 
----
+### Recovery & Undo (`Ctrl+H`)
+- **Removed System Apps:** Restore any system app uninstalled for the current user profile individually or all at once.
+- **Recent Undo:** Review and undo recent batch operations backed by the crash-safe SQLite WAL journal.
 
-## Platform & Device Compatibility
+### System Tools
+- **Device Health:** Live Battery level/temperature/voltage, RAM usage, `/data` storage, CPU ABI, hardware, and display resolution.
+- **Popup Ad Culprit Finder:** Detect the exact foreground activity and active `APPLICATION_OVERLAY` windows the moment a full-screen pop-up ad appears, then jump directly to its Inspector.
+- **Running Processes & RAM Monitor:** Inspect top memory consumers from `dumpsys meminfo`, **Force Stop**, or **Restrict Background** safely.
+- **Safety-Gated Quick Tweaks:** System-wide **Private DNS** ad blocking (`AdGuard DNS`, `Cloudflare`, `Quad9`, custom DoT), **UI Animation Speed** (`0.5× Snappy`, `1× Default`, `0× Off`), and **Safe Reboot**.
 
-### Host Operating Systems
+### Settings & Connectivity
+- **Appearance & Safety:** `System` / `Light` / `Dark` themes, **English & Tiếng Việt**, and `Safe Mode` (prefers reversible `Disable` for system apps) vs. `Expert Mode` (never bypasses core locks).
+- **USB & Wireless ADB:** Multi-device deduplication by `ro.serialno`, live `track-devices-l` hotplug, multi-user profile switching, passive mDNS LAN discovery, and Android 11+ Wireless Debugging pairing/TLS connect.
+- **App Knowledge Database:** Transparent coverage indicator combining the built-in clean-room `Apache-2.0` dictionary (`412` reference entries) with optional opt-in **UAD-NG** (`GPL-3.0`, `5,400+` reference entries) — reference only, never disables apps automatically.
+- **User-Initiated Update Checker:** Checks GitHub Releases only when clicked (never downloads or runs installers automatically).
 
-| OS | Desktop v2 (`appdock-desktop`) | CLI (`appdock-cli`) | Verification Status |
-| :--- | :--- | :--- | :--- |
-| **Windows 10 / 11 (`x86_64`)** | Supported (Microsoft Edge WebView2) | Supported | **Verified** — local release build, 85 Rust tests + 18 UI Vitest tests, portable ZIP launch & live read-only OPPO Reno6 5G checks |
-| **Linux (`x86_64`)** | Source target (WebKitGTK required) | Supported (build from source) | **Partial CI only** — Rust workspace `clippy` & `test` run on `ubuntu-latest`; native Tauri v2 desktop QA on Linux has NOT been performed yet |
-| **macOS (`aarch64` / `x86_64`)** | Source target (WKWebView) | Supported (build from source) | **Partial CI only** — Rust workspace `clippy` & `test` run on `macos-latest`; native Tauri v2 desktop QA on macOS has NOT been performed yet |
-
-### Android & OEM Coverage (Transparent Disclosure)
-
-- **Real-Device Verified:** OPPO Reno6 5G (`CPH2251`, ColorOS, Android 13 / SDK 33) over USB and Wireless ADB — read-only multi-user/package scan (`373` packages in `178 ms / 1 RT` over Wi-Fi), live Dynamic Protections (`20 HardBlock + 3 Dynamic`), Dry-Run `disable` & `reset-updates`, and prior controlled export/icon/removal checks.
-- **Mock ADB Integration Verified:** Full mutation lifecycle (`Disable`, `Enable`, `UninstallForUser` with/without `-k`, `RestoreExisting`, `UninstallSystemUpdate`), authoritative post-batch state sync across all consumers, hotplug disconnect/reconnect (`track-devices-l`), USB TCP/IP confirmation gate, Split APK install/export, disconnect/timeout recovery, TOCTOU, device-swap abort, and MIUI/One UI/ColorOS blocklist rules.
-- **Pending Multi-OEM Lab QA:** Physical mutation verification on Google Pixel (AOSP), Samsung One UI, Xiaomi MIUI/HyperOS, and managed Work Profile (MDM) devices is tracked in [docs/REAL_DEVICE_MUTATION_TEST_PLAN.md](docs/REAL_DEVICE_MUTATION_TEST_PLAN.md). AppDock does **not** claim universal compatibility across untested OEM ROMs.
-
----
-
-## System Requirements
-
-- **Runtime:** [Android SDK Platform Tools (`adb`)](https://developer.android.com/tools/releases/platform-tools) on `PATH`, installed via Android Studio (`%LOCALAPPDATA%\Android\Sdk\platform-tools\`), or placed in `<app_data>/tools/platform-tools/`.
-- **Desktop Runtime (Windows):** Microsoft Edge WebView2 Runtime (preinstalled on Windows 11 and modern Windows 10).
-- **Android Device:** Android 7.0+ (SDK 24+) recommended with **USB Debugging** (or Android 11+ **Wireless Debugging**) enabled. No root required.
-- **Build from Source:** Rust `1.89+` (Edition 2024) and Node.js `20+` (`npm`) for `ui/`.
+> **Important Scope & Safety Boundaries**
+> - **No root required:** Operates strictly over standard Android Debug Bridge (`adb`). Does not root devices, unlock bootloaders, or modify system partitions.
+> - **Not a full app data backup:** Uninstalling a user app permanently deletes its private `/data/data` storage. APK Export saves installation binaries only.
+> - **OEM variance:** AppDock enforces strict Hard Blocklist and live Dynamic Protection checks, but OEM ROM behavior varies across vendors. Always review the **Review Changes** preview before applying mutations.
 
 ---
 
 ## Quick Start
 
-### 1. Build from Source
+### Option 1 — Portable Windows Release
+1. Download `AppDock-v2.1.0-windows-x86_64.zip` from [GitHub Releases](https://github.com/phohoccode/AppDock/releases) and verify `SHA256SUMS.txt`.
+2. Ensure [Android SDK Platform Tools (`adb`)](https://developer.android.com/tools/releases/platform-tools) are installed (`PATH` or Android Studio default SDK path).
+3. Extract and launch `appdock-desktop.exe` (requires Microsoft Edge WebView2 Runtime, preinstalled on Windows 11 and modern Windows 10).
+
+### Option 2 — Build from Source
+
+**Prerequisites:** Rust `1.89+` (Edition 2024) and Node.js `20+`.
 
 ```bash
 git clone https://github.com/phohoccode/AppDock.git
@@ -99,55 +117,58 @@ npm --prefix ui run build
 cargo build --release --locked -p appdock-desktop -p appdock-cli
 ```
 
-### 2. Launch the Desktop App
+Launch the desktop app or run fast Vite HMR development:
 
 ```bash
-# Windows (WebView2Loader.dll is copied beside the binary automatically by build.rs)
+# Release binary (Windows)
 .\target\release\appdock-desktop.exe
 
-# Fast local development (Vite HMR + Tauri dev host)
+# Fast dev iteration (HMR)
 npm --prefix ui run dev
 cargo dev-desktop-hmr
 ```
 
-### 3. Common CLI Commands
+### Option 3 — Companion CLI (`appdock-cli`)
+
+`appdock-cli` shares 100% of `appdock-core` and `appdock-safety`:
 
 ```bash
 # List connected USB & Wi-Fi devices (deduplicated by hardware serial)
 appdock-cli devices
 
-# Read-only package scan for Android user 0
+# Read-only package scan & 6-tier safety summary
 appdock-cli scan --user 0
-
-# 6-tier offline classification & coverage summary
 appdock-cli classify --user 0
 
 # Zero-mutation Dry Run preview (always validated by Safety Engine)
 appdock-cli plan --user 0 --action disable com.facebook.system
 
-# Export an installed app's APK / Split .apks (install files only, excludes app data)
+# Apply a safety-validated action (requires explicit --confirm)
+appdock-cli apply --user 0 --action disable --confirm com.facebook.system
+
+# Export an installed app's APK / Split .apks
 appdock-cli export --user 0 --out ./exports --format auto com.example.app
 ```
 
-See [docs/USER_GUIDE.md](docs/USER_GUIDE.md) for device preparation & workflows, and [docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md) for every subcommand and flag.
+See [docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md) and [docs/USER_GUIDE.md](docs/USER_GUIDE.md) for complete usage guides.
 
 ---
 
-## Architecture Overview
+## Safety & Architecture
 
-AppDock is organized as a 9-crate Rust workspace paired with a React/TypeScript frontend (`ui/`), enforcing strict separation between untrusted UI, read-only discovery, safety validation, and persistence (`appdock-gui` is retained temporarily as a legacy crate pending retirement approval):
+AppDock is an **8-crate Rust workspace** paired with a React 19 + TypeScript + Tailwind CSS v4 frontend (`ui/`). The frontend is strictly untrusted: sealed plans stay inside Rust, and `appdock-desktop` exposes only **32 typed IPC commands** with zero generic filesystem, shell, or HTTP permissions granted to JavaScript.
 
 ```mermaid
 flowchart TB
     UI["ui/<br/>(React 19 + TS + Tailwind v4 + Zustand)"]
-    DESK["appdock-desktop<br/>(Tauri v2 Host · 31 IPC Cmds · 19 Events · appdock-icon://)"]
-    CLI["appdock-cli<br/>(Standalone CLI)"]
-    CORE["appdock-core<br/>(DryRunPlanner, BatchExecutor, Snapshot,<br/>Recovery, APK Install/Export, Profiles)"]
-    SAFETY["appdock-safety<br/>(Hard Blocklist, Dynamic Probes,<br/>Sealed ValidatedExecutionPlan)"]
-    CLASSIFY["appdock-classify<br/>(6-Tier Engine, Clean-Room Catalog,<br/>Isolated UAD-NG Updater)"]
-    STORE["appdock-store<br/>(SQLite WAL synchronous=FULL,<br/>Journal, Snapshots, LRU Icon Cache)"]
-    ANDROID["appdock-android<br/>(Device Fingerprint, Multi-User,<br/>Package Scanner, dumpsys Parser)"]
-    ADB["appdock-adb<br/>(Pure-Rust Smart Socket Client,<br/>track-devices-l, shell_v2, sync, mDNS)"]
+    DESK["appdock-desktop<br/>(Tauri v2 Host · 32 Typed IPC Cmds · appdock-icon://)"]
+    CLI["appdock-cli<br/>(Standalone Companion CLI)"]
+    CORE["appdock-core<br/>(DryRunPlanner, BatchExecutor, Recovery, APK Install/Export)"]
+    SAFETY["appdock-safety<br/>(Hard Blocklist, Dynamic Probes, Sealed ValidatedExecutionPlan)"]
+    CLASSIFY["appdock-classify<br/>(6-Tier Classifier, Clean-Room Catalog, Isolated UAD-NG)"]
+    STORE["appdock-store<br/>(SQLite WAL synchronous=FULL, Journal, LRU Icon Cache)"]
+    ANDROID["appdock-android<br/>(Fingerprinting, Multi-User, 5-State Scanner, Health & RAM)"]
+    ADB["appdock-adb<br/>(Pure-Rust Smart Socket Client, track-devices-l, shell_v2, sync, mDNS)"]
 
     UI <--> DESK
     DESK --> CORE
@@ -166,47 +187,33 @@ flowchart TB
 
 ```text
 AppDock/
-├── catalog/              # Clean-room Apache-2.0 baseline catalog (52 rules, zero GPL data)
+├── catalog/              # Clean-room Apache-2.0 baseline dictionary (412 rules, zero GPL data)
 ├── ui/                   # Official React 19 + TypeScript + Tailwind CSS v4 frontend (Vitest)
 ├── crates/
 │   ├── appdock-adb/      # Pure-Rust ADB smart-socket client, track-devices-l, shell_v2, sync, mDNS
-│   ├── appdock-android/  # Device fingerprinting, multi-user discovery, 5-state scanner, dumpsys
+│   ├── appdock-android/  # Device fingerprinting, multi-user scanner, health, overlays & RAM parser
 │   ├── appdock-store/    # SQLite WAL store, migrations, journal, snapshots, LRU icon cache
 │   ├── appdock-safety/   # Immutable Hard Blocklist, Dynamic Probes, ValidatedExecutionPlan
-│   ├── appdock-classify/ # 6-tier offline classifier, isolated external UAD-NG adapter & updater
-│   ├── appdock-core/     # DryRunPlanner, BatchExecutor, Recovery, APK Install/Export, Profiles
-│   ├── appdock-desktop/  # Official Tauri v2 thin Rust host over shared Rust Core
-│   ├── appdock-cli/      # Standalone CLI sharing 100% of appdock-core & SafetyEngine
-│   └── appdock-gui/      # Legacy eframe/egui GUI (frozen, pending removal approval)
-├── docs/                 # User Guide, CLI Reference, Architecture, Safety & Test Matrix docs
-├── .github/              # CI workflow (Windows/Linux/macOS), Issue & PR templates
-├── deny.toml             # Automated cargo-deny license & RustSec advisory enforcement
-└── THIRD-PARTY-NOTICES.md
+│   ├── appdock-classify/ # 6-tier offline classifier & isolated external UAD-NG adapter
+│   ├── appdock-core/     # DryRunPlanner, BatchExecutor, Undo/Recovery, APK Install/Export
+│   ├── appdock-desktop/  # Official Tauri v2 thin Rust host (32 IPC commands)
+│   └── appdock-cli/      # Standalone CLI sharing 100% of appdock-core & SafetyEngine
+├── docs/                 # Screenshots, User Guide, CLI Reference, Architecture & Safety specs
+├── scripts/release/      # Portable Windows packaging & SHA-256 checksum scripts
+└── deny.toml             # Automated cargo-deny license & RustSec advisory enforcement
 ```
 
 ---
 
-## Measured Performance
+## Platform Compatibility & Verification
 
-Measured on **Windows 11 `x86_64`** (12 logical cores, release `--locked` build) connected over Wi-Fi ADB to a real **OPPO Reno6 5G** (`373` packages):
-
-| Metric | Desktop v2 (`appdock-desktop`) | Legacy `appdock-gui` (`eframe+glow`) | Methodology |
+| OS | Desktop (`appdock-desktop`) | CLI (`appdock-cli`) | Status |
 | :--- | :--- | :--- | :--- |
-| **Executable Size** | `14.25 MB` (+ `0.15 MB` `WebView2Loader.dll`); CLI `7.66 MB` | `14.54 MB` (CLI `7.29 MB`) | Release build (`lto = "thin"`, `strip = "symbols"`) |
-| **Portable ZIP Size** | `9.96 MB` (Desktop + DLL + CLI + Notices) | — | Standard ZIP archive tested from isolated temp folder |
-| **Cold Launch to Window Ready** | `2,481 ms` | — | Stopwatch from portable folder to `MainWindowHandle != 0` |
-| **Process Tree RAM (Idle Soak)** | `454.05 MB` WS / `249.16 MB` Private across 7 processes (`appdock-desktop.exe` host alone: `47.9 MB` WS / `13.0 MB` Private; `-18.33 MB` delta over 10s soak) | `115.9 MB` WS / `59.8 MB` Private (single process, `0.00 MB` 30s delta) | Full parent-child `Win32_Process` tree including all `msedgewebview2.exe` processes |
-| **Idle CPU Usage** | `0.013%` (10s soak, 12 cores) | `~0.03%` (30s soak) | Total process-tree `TotalProcessorTime` delta |
-| **Live Wi-Fi Package Scan** | `178 ms` (`373` packages, `1` ADB round-trip) | — | `appdock-cli scan --user 0` over Wi-Fi ADB |
-| **Synthetic Scale Benchmark** | `~8 ms` parse (`10,000` rules), `~1 ms` classify (`2,000` pkgs); `839 ms` JSDOM 2,000-row filter/search test | `8.33 ms` parse, `1.15 ms` classify | `updater_and_scale_tests.rs` & Vitest (`app.test.tsx`) |
+| **Windows 10 / 11 (`x86_64`)** | Supported (Edge WebView2) | Supported | **Verified** — release build, portable ZIP, Rust + UI test suites, live OPPO Reno6 5G & OPPO A3x checks |
+| **Linux (`x86_64`)** | Source target (WebKitGTK) | Build from source | **CI build & tests** on `ubuntu-latest` (manual native desktop QA pending) |
+| **macOS (`aarch64` / `x86_64`)** | Source target (WKWebView) | Build from source | **CI build & tests** on `macos-latest` (manual native desktop QA pending) |
 
-*Note: WebView2 GPU/renderer child processes use significantly more RAM than legacy single-process `egui`; interactive compositor frame-time (P95/P99 FPS) profiling in WebView2 has not been benchmarked yet. Results vary by hardware, WebView2 runtime version, and device package count.*
-
----
-
-## Testing & Verification
-
-Run the full verification suite locally:
+### Run Full Verification Locally
 
 ```bash
 cargo fmt --all -- --check
@@ -216,46 +223,21 @@ cargo deny check
 npm --prefix ui run typecheck && npm --prefix ui run test && npm --prefix ui run build
 ```
 
-Automated coverage includes **85 Rust unit and Mock ADB TCP integration tests** across all 9 crates plus **18 React/TypeScript Vitest tests** covering ADB wire framing/`shell,v2`/`sync`/`track-devices-l`, multi-user scanning, Hard Blocklist & fail-closed Dynamic Protections, Expert Mode non-bypass, IPC anti-replay/injection/device-swap aborts, authoritative post-batch state sync across Snapshot Diff / Recovery Scripts / Profiles / Reclassification, crash-consistent WAL journal reconciliation, Zip-Slip/ZIP-bomb defenses, catalog rollback/conflict precedence, APK icon extraction, and UI accessibility/modals/shortcuts.
-
 ---
 
 ## Documentation
 
-### User & Operator Guides
-- [User Guide (Installation, Workflows & Troubleshooting)](docs/USER_GUIDE.md)
-- [CLI Reference (`appdock-cli`)](docs/CLI_REFERENCE.md)
-- [Real-Device Controlled Mutation Test Plan](docs/REAL_DEVICE_MUTATION_TEST_PLAN.md)
-- [Support & Help](SUPPORT.md)
-
-### Architecture & Engineering Design
-- [DEX Helper & Metadata Architecture](docs/DEX_HELPER.md)
-- [Tech Stack & System Architecture](docs/TECH_STACK_AND_ARCHITECTURE.md)
-- [Safety & Recovery Design](docs/SAFETY_AND_RECOVERY.md)
-- [Android Package Management](docs/ANDROID_PACKAGE_MANAGEMENT.md)
-- [Debloat Classification Engine](docs/DEBLOAT_CLASSIFICATION_ENGINE.md)
-- [UI/UX & Performance Plan](docs/UI_UX_AND_PERFORMANCE_PLAN.md)
-- [Competitor & License Analysis](docs/COMPETITOR_AND_LICENSE_ANALYSIS.md)
-- [Test Matrix](docs/TEST_MATRIX.md)
-
----
-
-## Known Limitations
-
-- **No `/data/data` backup:** Non-root ADB cannot reliably back up internal application data on modern Android.
-- **Vector-only / adaptive APK icons:** APKs that ship only XML vector drawables without raster `.png`/`.webp` assets display AppDock's instant category squircle or monogram until an optional on-device DEX agent is introduced in `v1.1+`.
-- **APK signing pre-check:** Host-side validation checks ZIP header consistency, Zip-Slip, ZIP-bomb ratios, duplicate splits, and `AndroidManifest.xml`; full APK Signature Scheme v2/v3 verification is performed by Android's `PackageManager` on commit.
-- **Upstream UAD-NG signatures:** Upstream `uad_lists.json` does not publish detached Ed25519 signatures; AppDock validates downloads over HTTPS TLS with an 8 MiB size cap and strict schema checks, using local SHA-256 strictly as a cache integrity guard rather than upstream source authentication.
-- **Unsigned Windows binaries:** Local release builds are not yet Authenticode-signed.
+- [User Guide](docs/USER_GUIDE.md) · [CLI Reference](docs/CLI_REFERENCE.md) · [Changelog](CHANGELOG.md) · [Support](SUPPORT.md)
+- [Architecture](docs/TECH_STACK_AND_ARCHITECTURE.md) · [Safety & Recovery](docs/SAFETY_AND_RECOVERY.md) · [Classification Engine](docs/DEBLOAT_CLASSIFICATION_ENGINE.md) · [Test Matrix](docs/TEST_MATRIX.md)
 
 ---
 
 ## Contributing, Security & License
 
-- **Contributing:** See [CONTRIBUTING.md](CONTRIBUTING.md) and our [Code of Conduct](CODE_OF_CONDUCT.md). All contributions must respect our clean-room policy (no GPL/LGPL source or dataset copying) and pass `cargo deny check`.
-- **Security:** Please report vulnerabilities privately via GitHub Security Advisories — see [SECURITY.md](SECURITY.md).
+- **Contributing:** See [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). All contributions must respect our clean-room policy (no GPL/LGPL source or dataset copying) and pass `cargo deny check`.
+- **Security:** Report vulnerabilities privately — see [SECURITY.md](SECURITY.md).
 - **Licensing:**
   - **AppDock Source Code:** Dual-licensed under **`MIT OR Apache-2.0`** ([LICENSE-MIT](LICENSE-MIT), [LICENSE-APACHE](LICENSE-APACHE)).
   - **Clean-Room Catalog (`catalog/`):** **`Apache-2.0`** ([catalog/LICENSE](catalog/LICENSE)).
-  - **Optional External Catalog (Not Bundled):** Runtime opt-in import/download of `uad_lists.json` from [Universal-Debloater-Alliance/universal-android-debloater-next-generation](https://github.com/Universal-Debloater-Alliance/universal-android-debloater-next-generation) (**`GPL-3.0`**), stored in isolated user cache with full upstream attribution.
-  - **Third-Party Attributions:** See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) (including selective MIT/Apache-2.0 adaptations from iDock and Lucide Icons `ISC`/`MIT`).
+  - **Optional External Dictionary (Not Bundled):** Runtime opt-in download of `uad_lists.json` from [Universal-Debloater-Alliance/universal-android-debloater-next-generation](https://github.com/Universal-Debloater-Alliance/universal-android-debloater-next-generation) (**`GPL-3.0`**), stored in an isolated local cache.
+  - **Third-Party Notices:** See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

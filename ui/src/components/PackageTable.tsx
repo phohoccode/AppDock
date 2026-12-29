@@ -5,7 +5,6 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
-  type MouseEvent as ReactMouseEvent,
 } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import {
@@ -27,18 +26,11 @@ import {
 } from 'lucide-react';
 import { desktopApi } from '../api/tauri';
 import { formatBytes, shortOriginLabel, stateLabel, t, tierLabel } from '../lib/i18n';
-import { formatInstallerName, formatShortTimestamp } from '../lib/installers';
-import {
-  clampColumnWidth,
-  DEFAULT_COLUMN_WIDTHS,
-  useAppStore,
-} from '../store/useAppStore';
+import { useAppStore } from '../store/useAppStore';
 import type {
   ActionItemInput,
   ClassificationTier,
-  OptionalColumnId,
   PackageRowDto,
-  ResizableColumnId,
   SortColumn,
 } from '../types/ipc';
 import { AppIcon } from './AppIcon';
@@ -86,31 +78,6 @@ export function TierGlyph({
   }
 }
 
-/** Priority order for hiding optional columns when the table container narrows. */
-const OPTIONAL_COLUMN_ORDER: OptionalColumnId[] = [
-  'apkSize',
-  'type',
-  'version',
-  'installer',
-  'firstInstall',
-  'lastUpdate',
-  'storage',
-  'userData',
-  'cache',
-];
-
-const OPTIONAL_HIDE_PRIORITY: OptionalColumnId[] = [
-  'firstInstall',
-  'installer',
-  'lastUpdate',
-  'version',
-  'userData',
-  'cache',
-  'type',
-  'storage',
-  'apkSize',
-];
-
 export function PackageTable({
   rows,
   onRequestDryRun,
@@ -133,18 +100,12 @@ export function PackageTable({
   const batchRunning = useAppStore((s) => s.batchProgress.running);
   const loadingPackages = useAppStore((s) => s.loadingPackages);
   const dryRunLoading = useAppStore((s) => s.dryRunLoading);
-  const storageOverview = useAppStore((s) => s.storageOverview);
-  const visibleColumns = useAppStore((s) => s.visibleColumns);
-  const columnWidths = useAppStore((s) => s.columnWidths);
-  const setColumnWidth = useAppStore((s) => s.setColumnWidth);
-  const tableDensity = useAppStore((s) => s.tableDensity);
   const pushToast = useAppStore((s) => s.pushToast);
 
   const tableRootRef = useRef<HTMLDivElement>(null);
   const parentRef = useRef<HTMLDivElement>(null);
   const requestedSetRef = useRef<Set<string>>(new Set());
-  const [containerWidth, setContainerWidth] = useState<number>(960);
-  const [draggingCol, setDraggingCol] = useState<ResizableColumnId | null>(null);
+  const [showApkSize, setShowApkSize] = useState(true);
 
   const [ctxMenu, setCtxMenu] = useState<{
     x: number;
@@ -153,92 +114,21 @@ export function PackageTable({
     viewGen: number;
   } | null>(null);
 
-  // Track available table width for contextual responsive column hiding (zero overflow!)
+  // Auto-hide APK Size column only on very narrow table containers (< 520px)
   useEffect(() => {
     const el = tableRootRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver((entries) => {
       const w = entries[0]?.contentRect.width;
-      if (w && w > 0) {
-        setContainerWidth((prev) => (Math.abs(prev - w) >= 12 ? Math.round(w) : prev));
-      }
+      if (w && w > 0) setShowApkSize(w >= 520);
     });
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
 
-  // Determine which optional columns fit comfortably without horizontal overflow
-  const activeOptionalCols = useMemo(() => {
-    const enabled = OPTIONAL_COLUMN_ORDER.filter((id) => visibleColumns[id]);
-    const minAppWidth = 230;
-    const fixedWidth = 40 + columnWidths.status + columnWidths.safety + 12;
-    const result = [...enabled];
-    const totalUsed = () =>
-      fixedWidth +
-      minAppWidth +
-      result.reduce((acc, id) => acc + columnWidths[id], 0);
-
-    for (const candidate of OPTIONAL_HIDE_PRIORITY) {
-      if (totalUsed() <= containerWidth) break;
-      const idx = result.indexOf(candidate);
-      if (idx >= 0) result.splice(idx, 1);
-    }
-    return result;
-  }, [visibleColumns, columnWidths, containerWidth]);
-
-  // Grid template driven by CSS custom properties so column dragging mutates 0 React rows!
-  const gridTemplate = useMemo(() => {
-    const parts = ['40px', 'minmax(200px,1fr)'];
-    for (const id of activeOptionalCols) {
-      parts.push(`var(--col-${id}, ${columnWidths[id]}px)`);
-    }
-    parts.push(
-      `var(--col-status, ${columnWidths.status}px)`,
-      `var(--col-safety, ${columnWidths.safety}px)`,
-    );
-    return parts.join(' ');
-  }, [activeOptionalCols, columnWidths]);
-
-  const colCssVars = useMemo(() => {
-    const style: Record<string, string> = {
-      '--col-status': `${columnWidths.status}px`,
-      '--col-safety': `${columnWidths.safety}px`,
-    };
-    for (const id of OPTIONAL_COLUMN_ORDER) {
-      style[`--col-${id}`] = `${columnWidths[id]}px`;
-    }
-    return style as React.CSSProperties;
-  }, [columnWidths]);
-
-  const startColResize = useCallback(
-    (col: ResizableColumnId, e: ReactMouseEvent<HTMLDivElement>) => {
-      e.preventDefault();
-      e.stopPropagation();
-      const startX = e.clientX;
-      const startWidth = columnWidths[col];
-      let latestWidth = startWidth;
-      setDraggingCol(col);
-      document.body.classList.add('is-resizing-panels');
-
-      const onMove = (ev: MouseEvent) => {
-        if (!Number.isFinite(ev.clientX)) return;
-        latestWidth = clampColumnWidth(startWidth + (ev.clientX - startX));
-        tableRootRef.current?.style.setProperty(`--col-${col}`, `${latestWidth}px`);
-      };
-
-      const onUp = () => {
-        window.removeEventListener('mousemove', onMove);
-        window.removeEventListener('mouseup', onUp);
-        document.body.classList.remove('is-resizing-panels');
-        setDraggingCol(null);
-        setColumnWidth(col, latestWidth);
-      };
-
-      window.addEventListener('mousemove', onMove);
-      window.addEventListener('mouseup', onUp);
-    },
-    [columnWidths, setColumnWidth],
-  );
+  const gridTemplate = showApkSize
+    ? '40px minmax(200px,1fr) 88px 92px 128px'
+    : '40px minmax(200px,1fr) 92px 128px';
 
   // Reset icon queue & close context menu whenever device/user view generation changes
   useEffect(() => {
@@ -246,25 +136,16 @@ export function PackageTable({
     setCtxMenu(null);
   }, [activeViewGen]);
 
-  const rowHeight = tableDensity === 'compact' ? 40 : 48;
-  const iconDim = tableDensity === 'compact' ? 26 : 32;
-
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => parentRef.current,
-    estimateSize: () => rowHeight,
+    estimateSize: () => 48,
     overscan: 8,
   });
 
-  // Re-measure when density changes without losing scroll position
-  useEffect(() => {
-    virtualizer.measure();
-  }, [rowHeight, virtualizer]);
-
   const virtualItems = virtualizer.getVirtualItems();
 
-  // Lazily queue real APK icon & stat size extraction for all visible rows
-  // (Rust backend enforces bounded concurrency via Semaphore & cancels on device/user switch).
+  // Lazily queue real APK icon & stat size extraction for visible rows
   useEffect(() => {
     for (const v of virtualItems) {
       const row = rows[v.index];
@@ -277,7 +158,11 @@ export function PackageTable({
 
   const sortIcon = (col: SortColumn) => {
     if (sortCol !== col) return null;
-    return sortAsc ? <ArrowUp size={12} strokeWidth={2.2} /> : <ArrowDown size={12} strokeWidth={2.2} />;
+    return sortAsc ? (
+      <ArrowUp size={12} strokeWidth={2.2} />
+    ) : (
+      <ArrowDown size={12} strokeWidth={2.2} />
+    );
   };
 
   const totalHeight = virtualizer.getTotalSize();
@@ -317,10 +202,18 @@ export function PackageTable({
         clearSelection();
       }
     },
-    [rows, focusedPackage, setFocusedPackage, virtualizer, toggleSelectPackage, selectedPackages, clearSelection],
+    [
+      rows,
+      focusedPackage,
+      setFocusedPackage,
+      virtualizer,
+      toggleSelectPackage,
+      selectedPackages,
+      clearSelection,
+    ],
   );
 
-  // Resolve active context menu target against live rows + activeViewGen (never act on stale package!)
+  // Resolve active context menu target against live rows + activeViewGen
   const ctxRow =
     ctxMenu && ctxMenu.viewGen === activeViewGen
       ? rows.find((r) => r.packageId === ctxMenu.packageId) ?? null
@@ -414,17 +307,6 @@ export function PackageTable({
       });
     }
 
-    if (ctxRow.origin === 'updatedSystem' && ctxRow.state !== 'uninstalledForUser') {
-      list.push({
-        id: 'reset-updates',
-        label: t(lang, 'Reset Updates...', 'Gỡ bản cập nhật...'),
-        icon: <RotateCcw size={14} className="text-[var(--text-muted)]" />,
-        disabled: lockedOrBusy,
-        title: lockTitle,
-        onSelect: () => onRequestDryRun([{ packageId: ctxRow.packageId, action: 'resetUpdates' }]),
-      });
-    }
-
     if (ctxRow.state !== 'uninstalledForUser') {
       let hasRunSection = false;
       if (ctxRow.state === 'enabled') {
@@ -476,221 +358,16 @@ export function PackageTable({
     return list;
   }, [ctxRow, anyHasLauncher, busy, lang, onRequestDryRun, pushToast]);
 
-  const renderOptionalHeader = (col: OptionalColumnId) => {
-    const meta: Record<
-      OptionalColumnId,
-      { en: string; vi: string; align: 'left' | 'right'; sort?: SortColumn; tipEn?: string; tipVi?: string }
-    > = {
-      apkSize: {
-        en: 'APK Size',
-        vi: 'Tệp APK',
-        align: 'right',
-        sort: 'apkSize',
-        tipEn: 'Install APK file size (distinct from total app + user data storage)',
-        tipVi: 'Dung lượng tệp cài đặt APK (khác với tổng dữ liệu ứng dụng)',
-      },
-      type: { en: 'Type', vi: 'Loại', align: 'left', sort: 'type' },
-      version: { en: 'Version', vi: 'Phiên bản', align: 'left', sort: 'version' },
-      installer: { en: 'Source', vi: 'Nguồn cài', align: 'left' },
-      firstInstall: { en: 'Installed', vi: 'Cài đặt', align: 'right' },
-      lastUpdate: { en: 'Updated', vi: 'Cập nhật', align: 'right', sort: 'lastUpdate' },
-      storage: {
-        en: 'Storage',
-        vi: 'Dung lượng',
-        align: 'right',
-        sort: 'storage',
-        tipEn: 'Total app + user data + cache from device diskstats',
-        tipVi: 'Tổng dung lượng app + dữ liệu + bộ nhớ tạm',
-      },
-      userData: { en: 'Data', vi: 'Dữ liệu', align: 'right', sort: 'userData' },
-      cache: { en: 'Cache', vi: 'Bộ nhớ tạm', align: 'right', sort: 'cache' },
-    };
-    const cfg = meta[col];
-    const label = lang === 'vi' ? cfg.vi : cfg.en;
-    const tip = cfg.tipEn ? (lang === 'vi' ? cfg.tipVi : cfg.tipEn) : undefined;
-    const alignCls = cfg.align === 'right' ? 'justify-end text-right' : 'justify-start text-left';
-
-    return (
-      <div
-        key={col}
-        className={`relative h-full px-2 flex items-center ${alignCls} min-w-0`}
-        title={tip}
-      >
-        {cfg.sort ? (
-          <button
-            type="button"
-            onClick={() => toggleSort(cfg.sort!)}
-            className={`${headerBtn} ${
-              sortCol === cfg.sort ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'
-            }`}
-          >
-            {sortIcon(cfg.sort)}
-            <span>{label}</span>
-          </button>
-        ) : (
-          <span className="type-footnote font-semibold text-[var(--text-muted)] truncate">
-            {label}
-          </span>
-        )}
-        <div
-          role="separator"
-          aria-orientation="vertical"
-          data-dragging={draggingCol === col ? 'true' : undefined}
-          title={t(lang, 'Drag to resize column · Double-click to reset', 'Kéo để đổi rộng cột · Nhấp đúp để đặt lại')}
-          onMouseDown={(e) => startColResize(col, e)}
-          onDoubleClick={() => setColumnWidth(col, DEFAULT_COLUMN_WIDTHS[col])}
-          className="col-resize-handle"
-        />
-      </div>
-    );
-  };
-
-  const renderOptionalCell = (col: OptionalColumnId, row: PackageRowDto) => {
-    const det = detailsCache[row.packageId];
-    const iconInfo = iconStates[row.packageId];
-    const st = det?.storageBytes ?? storageOverview?.packages[row.packageId];
-    const storageUnsupported = storageOverview?.supported === false;
-
-    switch (col) {
-      case 'apkSize': {
-        const bytes = det?.totalApkSizeBytes ?? iconInfo?.sizeBytes ?? null;
-        return (
-          <div
-            key={col}
-            className="px-2 text-right text-[12px] text-[var(--text-muted)] tabular-nums truncate"
-            title={
-              det?.totalApkSizeBytes != null
-                ? `${t(lang, 'Total APK files', 'Tổng tệp APK')}: ${formatBytes(det.totalApkSizeBytes)}`
-                : iconInfo?.sizeBytes != null
-                  ? `${t(lang, 'Base APK file', 'Tệp APK gốc')}: ${formatBytes(iconInfo.sizeBytes)}`
-                  : t(lang, 'APK size not measured yet', 'Chưa đo tệp APK')
-            }
-          >
-            {bytes != null && bytes > 0 ? formatBytes(bytes) : '—'}
-          </div>
-        );
-      }
-      case 'type':
-        return (
-          <div
-            key={col}
-            className="px-2 text-[12px] text-[var(--text-muted)] truncate"
-          >
-            {shortOriginLabel(row.origin, lang)}
-          </div>
-        );
-      case 'version':
-        return (
-          <div
-            key={col}
-            className="px-2 text-[12px] text-[var(--text-muted)] tabular-nums truncate"
-            title={det?.versionName ?? t(lang, 'Select app to load version', 'Chọn ứng dụng để tải phiên bản')}
-          >
-            {det?.versionName ?? '—'}
-          </div>
-        );
-      case 'installer': {
-        const inst = formatInstallerName(det?.installerPackage, lang);
-        return (
-          <div
-            key={col}
-            className="px-2 text-[12px] text-[var(--text-muted)] truncate"
-            title={inst ? `${inst.name} (${inst.raw})` : undefined}
-          >
-            {inst ? inst.name : '—'}
-          </div>
-        );
-      }
-      case 'firstInstall':
-        return (
-          <div
-            key={col}
-            className="px-2 text-right text-[11.5px] text-[var(--text-muted)] tabular-nums truncate"
-            title={det?.firstInstallTime ?? undefined}
-          >
-            {formatShortTimestamp(det?.firstInstallTime, lang)}
-          </div>
-        );
-      case 'lastUpdate':
-        return (
-          <div
-            key={col}
-            className="px-2 text-right text-[11.5px] text-[var(--text-muted)] tabular-nums truncate"
-            title={det?.lastUpdateTime ?? undefined}
-          >
-            {formatShortTimestamp(det?.lastUpdateTime, lang)}
-          </div>
-        );
-      case 'storage': {
-        if (storageUnsupported && !st) {
-          return (
-            <div key={col} className="px-2 text-right text-[11.5px] text-[var(--text-muted)]/70 truncate">
-              {t(lang, 'N/A', 'Không hỗ trợ')}
-            </div>
-          );
-        }
-        const total = st
-          ? (st.appBytes ?? 0) + (st.dataBytes ?? 0) + (st.cacheBytes ?? 0)
-          : 0;
-        return (
-          <div
-            key={col}
-            className="px-2 text-right text-[12px] text-[var(--text-muted)] tabular-nums truncate"
-          >
-            {total > 0 ? formatBytes(total) : '—'}
-          </div>
-        );
-      }
-      case 'userData': {
-        if (storageUnsupported && !st) {
-          return (
-            <div key={col} className="px-2 text-right text-[11.5px] text-[var(--text-muted)]/70 truncate">
-              {t(lang, 'N/A', 'Không hỗ trợ')}
-            </div>
-          );
-        }
-        const d = st?.dataBytes;
-        return (
-          <div
-            key={col}
-            className="px-2 text-right text-[12px] text-[var(--text-muted)] tabular-nums truncate"
-          >
-            {d != null && d > 0 ? formatBytes(d) : '—'}
-          </div>
-        );
-      }
-      case 'cache': {
-        if (storageUnsupported && !st) {
-          return (
-            <div key={col} className="px-2 text-right text-[11.5px] text-[var(--text-muted)]/70 truncate">
-              {t(lang, 'N/A', 'Không hỗ trợ')}
-            </div>
-          );
-        }
-        const c = st?.cacheBytes;
-        return (
-          <div
-            key={col}
-            className="px-2 text-right text-[12px] text-[var(--text-muted)] tabular-nums truncate"
-          >
-            {c != null && c > 0 ? formatBytes(c) : '—'}
-          </div>
-        );
-      }
-    }
-  };
-
   return (
     <div
       ref={tableRootRef}
-      style={colCssVars}
       onKeyDown={handleTableKeyDown}
-      className="apple-card-specular flex-1 min-h-0 flex flex-col rounded-[var(--radius-card)] border overflow-hidden"
+      className="flex-1 min-h-0 flex flex-col rounded-[var(--radius-panel)] bg-[var(--bg-card)] border border-[var(--border)] overflow-hidden"
     >
-      {/* Sticky Column Header */}
+      {/* Sticky 4-Column Header */}
       <div
         style={{ gridTemplateColumns: gridTemplate }}
-        className="h-[34px] shrink-0 grid items-center px-1 border-b border-[var(--border)] bg-[var(--bg-card)] select-none"
+        className="h-[32px] shrink-0 grid items-center px-1 border-b border-[var(--border)] bg-[var(--bg-surface)]/70 select-none"
       >
         <div />
         <div className="px-2 flex items-center min-w-0">
@@ -706,9 +383,22 @@ export function PackageTable({
           </button>
         </div>
 
-        {activeOptionalCols.map((col) => renderOptionalHeader(col))}
+        {showApkSize && (
+          <div className="px-2 flex items-center justify-end min-w-0">
+            <button
+              type="button"
+              onClick={() => toggleSort('apkSize')}
+              className={`${headerBtn} ${
+                sortCol === 'apkSize' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'
+              }`}
+            >
+              {sortIcon('apkSize')}
+              <span>{t(lang, 'APK Size', 'Tệp APK')}</span>
+            </button>
+          </div>
+        )}
 
-        <div className="relative h-full px-2 flex items-center min-w-0">
+        <div className="px-2 flex items-center min-w-0">
           <button
             type="button"
             onClick={() => toggleSort('state')}
@@ -719,17 +409,9 @@ export function PackageTable({
             {sortIcon('state')}
             <span>{t(lang, 'Status', 'Trạng thái')}</span>
           </button>
-          <div
-            role="separator"
-            aria-orientation="vertical"
-            data-dragging={draggingCol === 'status' ? 'true' : undefined}
-            onMouseDown={(e) => startColResize('status', e)}
-            onDoubleClick={() => setColumnWidth('status', DEFAULT_COLUMN_WIDTHS.status)}
-            className="col-resize-handle"
-          />
         </div>
 
-        <div className="relative h-full px-2 flex items-center min-w-0">
+        <div className="px-2 flex items-center min-w-0">
           <button
             type="button"
             onClick={() => toggleSort('tier')}
@@ -762,13 +444,21 @@ export function PackageTable({
               const isFocused = focusedPackage === row.packageId;
               const isSelected = Boolean(selectedPackages[row.packageId]);
               const iconInfo = iconStates[row.packageId];
+              const det = detailsCache[row.packageId];
+              const apkBytes = det?.totalApkSizeBytes ?? iconInfo?.sizeBytes ?? null;
               const striped = vRow.index % 2 === 1;
-              const stateTone =
+              const statusDotCls =
                 row.state === 'enabled'
-                  ? 'success'
+                  ? 'bg-[var(--success)]'
                   : row.state === 'disabled'
-                    ? 'neutral'
-                    : 'danger';
+                    ? 'bg-[var(--text-muted)]/55'
+                    : 'bg-[var(--danger)]';
+              const statusTextCls =
+                row.state === 'enabled'
+                  ? 'text-[var(--text-secondary)]'
+                  : row.state === 'disabled'
+                    ? 'text-[var(--text-muted)]'
+                    : 'text-[var(--danger)]';
 
               return (
                 <div
@@ -842,14 +532,12 @@ export function PackageTable({
                       friendlyName={row.friendlyName}
                       origin={row.origin}
                       cacheKey={iconInfo?.status === 'ready' ? iconInfo.cacheKey : undefined}
-                      size={iconDim}
+                      size={32}
                     />
                     <div className="min-w-0 flex flex-col justify-center">
                       <span
                         title={row.friendlyName}
-                        className={`${
-                          tableDensity === 'compact' ? 'text-[13px]' : 'text-[13.5px]'
-                        } font-semibold leading-tight truncate ${
+                        className={`text-[13.5px] font-semibold leading-tight truncate ${
                           isFocused ? 'text-[var(--accent)]' : 'text-[var(--text-primary)]'
                         }`}
                       >
@@ -859,22 +547,30 @@ export function PackageTable({
                         title={row.packageId}
                         className="text-[11px] text-[var(--text-muted)] leading-tight truncate mt-0.5"
                       >
-                        <span className="font-mono-code text-[11px]">{row.packageId}</span>
-                        {!activeOptionalCols.includes('type') && (
-                          <> · {shortOriginLabel(row.origin, lang)}</>
-                        )}
+                        <span className="font-mono-code text-[11px]">{row.packageId}</span> ·{' '}
+                        {shortOriginLabel(row.origin, lang)}
                       </span>
                     </div>
                   </div>
 
-                  {activeOptionalCols.map((col) => renderOptionalCell(col, row))}
+                  {showApkSize && (
+                    <div className="px-2 text-right text-[12px] text-[var(--text-muted)] tabular-nums truncate">
+                      {apkBytes != null && apkBytes > 0 ? formatBytes(apkBytes) : '—'}
+                    </div>
+                  )}
 
-                  {/* Status Badge */}
-                  <div className="px-2 flex items-center min-w-0">
-                    <PillBadge label={stateLabel(row.state, lang)} tone={stateTone} />
+                  {/* Calm Semantic Status Indicator */}
+                  <div className="px-2 flex items-center gap-1.5 min-w-0">
+                    <span
+                      aria-hidden="true"
+                      className={`w-[6px] h-[6px] rounded-full shrink-0 ${statusDotCls}`}
+                    />
+                    <span className={`text-[12px] font-medium truncate ${statusTextCls}`}>
+                      {stateLabel(row.state, lang)}
+                    </span>
                   </div>
 
-                  {/* Safety Tier Badge (icon + color + text — never color-only!) */}
+                  {/* Safety Tier Badge */}
                   <div className="px-2 flex items-center min-w-0">
                     <PillBadge
                       label={tierLabel(row.tier, lang)}
@@ -889,7 +585,7 @@ export function PackageTable({
         )}
       </div>
 
-      {/* Liquid Glass Right-Click Context Menu */}
+      {/* Right-Click Context Menu */}
       <ContextMenu
         open={Boolean(ctxRow)}
         x={ctxMenu?.x ?? 0}
