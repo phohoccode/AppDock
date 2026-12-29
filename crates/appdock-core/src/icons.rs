@@ -41,6 +41,9 @@ pub struct DecodedAppIcon {
 pub struct ExtractedApkVisuals {
     pub icon: Option<DecodedAppIcon>,
     pub app_label: Option<String>,
+    /// Exact raster icon archive paths declared by `AndroidManifest.xml` + `resources.arsc`
+    /// (retained so sibling `split_config.*dpi.apk` files can resolve obfuscated names like `res/aB.png`).
+    pub resolved_icon_paths: Vec<String>,
 }
 
 /// Reads a sidecar cached label (`<cache_key>.label`) if present and valid.
@@ -74,6 +77,7 @@ pub fn compute_icon_cache_key_scoped(
     apk_version: &str,
 ) -> String {
     let mut hasher = Sha256::new();
+    hasher.update(b"icon_v2|");
     hasher.update(physical_serial.as_bytes());
     hasher.update(b"|u");
     hasher.update(user_id.to_le_bytes());
@@ -124,8 +128,9 @@ pub fn load_cached_icon_png(path: &Path) -> Option<DecodedAppIcon> {
     })
 }
 
-/// Scans an APK (ZIP) once and extracts both the best raster launcher icon (`.png`/`.webp`)
-/// and the real Android `android:label` (via `AndroidManifest.xml` + `resources.arsc`).
+/// Scans an APK (ZIP) once and extracts both the exact launcher icon declared in
+/// `AndroidManifest.xml` + `resources.arsc` (falling back only to explicit launcher filenames)
+/// and the real Android `android:label`.
 pub fn extract_icon_and_label_from_apk_file(
     apk_path: &Path,
     preferred_lang: &str,
@@ -137,8 +142,25 @@ pub fn extract_icon_and_label_from_apk_file(
         return ExtractedApkVisuals::default();
     };
     let app_label = crate::apk_label::extract_app_label_from_archive(&mut archive, preferred_lang);
-    let icon = extract_icon_from_archive(&mut archive);
-    ExtractedApkVisuals { icon, app_label }
+    let resolved_icon_paths = crate::apk_label::extract_app_icon_paths_from_archive(&mut archive);
+    let icon = extract_icon_from_archive_with_paths(&mut archive, &resolved_icon_paths);
+    ExtractedApkVisuals {
+        icon,
+        app_label,
+        resolved_icon_paths,
+    }
+}
+
+/// Extracts a launcher icon from a sibling split density APK (e.g. `split_config.xxhdpi.apk`),
+/// trying exact `preferred_paths` resolved from `base.apk`'s `resources.arsc` first before
+/// falling back to explicit launcher icon filenames inside the split archive.
+pub fn extract_icon_from_split_apk_file(
+    split_apk_path: &Path,
+    preferred_paths: &[String],
+) -> Option<DecodedAppIcon> {
+    let file = std::fs::File::open(split_apk_path).ok()?;
+    let mut archive = ZipArchive::new(file).ok()?;
+    extract_icon_from_archive_with_paths(&mut archive, preferred_paths)
 }
 
 /// Scans an APK (ZIP) safely and extracts the best available raster launcher icon (`.png`/`.webp`),
@@ -146,12 +168,52 @@ pub fn extract_icon_and_label_from_apk_file(
 pub fn extract_icon_from_apk_file(apk_path: &Path) -> Option<DecodedAppIcon> {
     let file = std::fs::File::open(apk_path).ok()?;
     let mut archive = ZipArchive::new(file).ok()?;
-    extract_icon_from_archive(&mut archive)
+    let resolved_paths = crate::apk_label::extract_app_icon_paths_from_archive(&mut archive);
+    extract_icon_from_archive_with_paths(&mut archive, &resolved_paths)
 }
 
-fn extract_icon_from_archive<R: Read + std::io::Seek>(
+fn decode_zip_entry_icon<R: Read + std::io::Seek>(
     archive: &mut ZipArchive<R>,
+    name: &str,
 ) -> Option<DecodedAppIcon> {
+    let entry = archive.by_name(name).ok()?;
+    if entry.is_dir() || entry.size() == 0 || entry.size() > MAX_SINGLE_ICON_BYTES {
+        return None;
+    }
+    let mut raw = Vec::new();
+    if entry
+        .take(MAX_SINGLE_ICON_BYTES + 1)
+        .read_to_end(&mut raw)
+        .is_err()
+        || raw.len() as u64 > MAX_SINGLE_ICON_BYTES
+    {
+        return None;
+    }
+    let img = image::load_from_memory(&raw).ok()?;
+    let (w, h) = (img.width(), img.height());
+    if w < 24 || h < 24 || w > 2048 || h > 2048 {
+        return None;
+    }
+    let ratio = (w as f32) / (h as f32);
+    if !(0.85..=1.18).contains(&ratio) {
+        return None;
+    }
+    normalize_icon(&img)
+}
+
+fn extract_icon_from_archive_with_paths<R: Read + std::io::Seek>(
+    archive: &mut ZipArchive<R>,
+    resolved_paths: &[String],
+) -> Option<DecodedAppIcon> {
+    // 1. Prefer exact paths declared in AndroidManifest.xml + resources.arsc (100% accurate,
+    //    including AAPT2-obfuscated paths like `res/aB.png`).
+    for path in resolved_paths.iter().take(12) {
+        if let Some(icon) = decode_zip_entry_icon(archive, path) {
+            return Some(icon);
+        }
+    }
+
+    // 2. Fallback strictly to explicit launcher icon filenames (NEVER random `res/*.png`).
     let entry_count = archive.len().min(MAX_ZIP_ENTRIES_SCAN);
 
     let mut candidates: Vec<(i32, usize)> = Vec::new();
@@ -165,15 +227,14 @@ fn extract_icon_from_archive<R: Read + std::io::Seek>(
         let Ok(name) = entry.name() else {
             continue;
         };
-        if let Some(score) = score_apk_icon_entry(&name, entry.size()) {
+        if let Some(score) = score_apk_icon_entry(&name) {
             candidates.push((score, idx));
         }
     }
 
     candidates.sort_by_key(|a| std::cmp::Reverse(a.0));
 
-    let mut best_fallback: Option<image::DynamicImage> = None;
-    for (score, idx) in candidates.into_iter().take(12) {
+    for (_, idx) in candidates.into_iter().take(8) {
         let Ok(entry) = archive.by_index(idx) else {
             continue;
         };
@@ -194,19 +255,15 @@ fn extract_icon_from_archive<R: Read + std::io::Seek>(
             continue;
         }
         let ratio = (w as f32) / (h as f32);
-        let is_squareish = (0.85..=1.18).contains(&ratio);
-        if is_squareish && score >= 100 {
+        if (0.85..=1.18).contains(&ratio) {
             return normalize_icon(&img);
-        }
-        if is_squareish && best_fallback.is_none() {
-            best_fallback = Some(img);
         }
     }
 
-    best_fallback.as_ref().and_then(normalize_icon)
+    None
 }
 
-fn score_apk_icon_entry(name: &str, uncompressed_size: u64) -> Option<i32> {
+fn score_apk_icon_entry(name: &str) -> Option<i32> {
     let ext_ok = Path::new(name)
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("png") || e.eq_ignore_ascii_case("webp"));
@@ -245,28 +302,19 @@ fn score_apk_icon_entry(name: &str, uncompressed_size: u64) -> Option<i32> {
     } else if file_name.starts_with("ic_launcher_foreground") {
         score += 180;
     } else if file_name.starts_with("app_icon")
-        || file_name.starts_with("ic_app")
+        || file_name.starts_with("ic_app_icon")
+        || file_name.starts_with("ic_app_launcher")
         || file_name == "icon.png"
         || file_name == "icon.webp"
         || file_name == "ic_icon.png"
         || file_name == "ic_icon.webp"
     {
         score += 200;
-    } else if lower.contains("mipmap")
-        && (file_name.contains("launcher") || file_name.contains("icon"))
-    {
+    } else if lower.contains("mipmap") && file_name.contains("launcher") {
         score += 170;
-    } else if lower.contains("mipmap") {
-        score += 110;
-    } else if file_name.contains("launcher") {
-        score += 150;
-    } else if lower.starts_with("res/") && lower.matches('/').count() == 1 {
-        if (2_000..=80_000).contains(&uncompressed_size) {
-            score += 30;
-        } else {
-            return None;
-        }
     } else {
+        // Strict rejection of unrelated internal graphics and obfuscated `res/*.png` files
+        // when not explicitly referenced by AndroidManifest.xml + resources.arsc.
         return None;
     }
 
@@ -344,6 +392,35 @@ mod tests {
             (ICON_NORMALIZED_PX * ICON_NORMALIZED_PX * 4) as usize
         );
         assert!(decoded.png_bytes.len() > 8);
+    }
+
+    #[test]
+    fn rejects_unrelated_obfuscated_res_png_when_manifest_absent() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let apk_path = dir.path().join("obfuscated_no_manifest.apk");
+        let file = std::fs::File::create(&apk_path).unwrap();
+        let mut zip = zip::ZipWriter::new(file);
+        let opts = zip::write::SimpleFileOptions::default();
+
+        let img = image::RgbaImage::from_pixel(64, 64, image::Rgba([0, 200, 80, 255]));
+        let mut png_buf = Vec::new();
+        image::DynamicImage::ImageRgba8(img)
+            .write_to(
+                &mut std::io::Cursor::new(&mut png_buf),
+                image::ImageFormat::Png,
+            )
+            .unwrap();
+
+        // Random square graphic in res/ — must NOT be mistaken for an app icon!
+        zip.start_file("res/aB.png", opts).unwrap();
+        zip.write_all(&png_buf).unwrap();
+        zip.finish().unwrap();
+
+        assert!(extract_icon_from_apk_file(&apk_path).is_none());
+
+        // When explicitly declared in preferred_paths (from Manifest+ARSC), it IS extracted.
+        let exact = extract_icon_from_split_apk_file(&apk_path, &["res/aB.png".to_string()]);
+        assert!(exact.is_some());
     }
 
     #[test]

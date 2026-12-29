@@ -263,16 +263,14 @@ export function PackageTable({
 
   const virtualItems = virtualizer.getVirtualItems();
 
-  // Lazily queue real APK icon & stat size extraction ONLY for visible rows (bounded <= 6 per pass)
+  // Lazily queue real APK icon & stat size extraction for all visible rows
+  // (Rust backend enforces bounded concurrency via Semaphore & cancels on device/user switch).
   useEffect(() => {
-    let queued = 0;
     for (const v of virtualItems) {
-      if (queued >= 6) break;
       const row = rows[v.index];
       if (!row || !row.baseApkPath) continue;
       if (iconStates[row.packageId] || requestedSetRef.current.has(row.packageId)) continue;
       requestedSetRef.current.add(row.packageId);
-      queued += 1;
       void desktopApi.requestPackageIcon(row.packageId, row.baseApkPath, false);
     }
   }, [virtualItems, rows, iconStates]);

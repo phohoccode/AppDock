@@ -43,30 +43,45 @@ const PASTEL_PALETTES = [
 
 function getSmartSquircle(pkg: string, origin?: PackageOrigin) {
   const lower = pkg.toLowerCase();
-  if (/camera|photo|gallery|soda|lrmobile|snapseed|picsart/.test(lower))
-    return { Icon: Camera, idx: 4 };
-  if (lower.includes('bluetooth')) return { Icon: Bluetooth, idx: 0 };
-  if (/wifi|network|connectivity/.test(lower)) return { Icon: Wifi, idx: 0 };
-  if (/browser|chrome|webview|coccoc/.test(lower)) return { Icon: Globe, idx: 1 };
-  if (/phone|dialer|telecom/.test(lower)) return { Icon: Phone, idx: 2 };
-  if (/mms|sms|messaging|zalo|whatsapp|orca/.test(lower)) return { Icon: MessageSquare, idx: 2 };
-  if (lower.includes('mail') || lower === 'com.google.android.gm') return { Icon: Mail, idx: 5 };
-  if (lower.includes('calendar')) return { Icon: Calendar, idx: 5 };
-  if (/music|mp3|nct|audio|sound/.test(lower)) return { Icon: Music, idx: 4 };
-  if (/youtube|video|vieon|iqiyi|tiktok|musically|trill/.test(lower)) return { Icon: Play, idx: 5 };
-  if (/shopee|lazada|sendo|market|vending|mall|shop/.test(lower))
-    return { Icon: ShoppingBag, idx: 3 };
-  if (/bank|pay|mbmobile|credit|fintech/.test(lower)) return { Icon: CreditCard, idx: 1 };
-  if (/maps|location|grab/.test(lower)) return { Icon: MapPin, idx: 2 };
-  if (/game|roblox/.test(lower)) return { Icon: Gamepad2, idx: 4 };
-  if (/file|drive|dubox/.test(lower)) return { Icon: Folder, idx: 0 };
-  if (/office|docs|note/.test(lower)) return { Icon: FileText, idx: 0 };
-  if (/security|safety|verifier|permission|keystore/.test(lower)) return { Icon: Shield, idx: 1 };
+  const tokens = new Set(lower.split(/[^a-z0-9]+/).filter(Boolean));
+  const hasToken = (...words: string[]) => words.some((w) => tokens.has(w));
+
   if (
     lower === 'android' ||
-    /systemui|settings|overlay|auto_generated_rro/.test(lower)
+    hasToken('systemui', 'settings', 'overlay', 'rro', 'configupdater', 'frameworkres') ||
+    lower.includes('auto_generated_rro')
   )
     return { Icon: Settings, idx: 6 };
+  if (hasToken('camera', 'photo', 'photos', 'gallery', 'lrmobile', 'snapseed', 'picsart'))
+    return { Icon: Camera, idx: 4 };
+  if (hasToken('bluetooth')) return { Icon: Bluetooth, idx: 0 };
+  if (hasToken('wifi', 'network', 'networkstack', 'connectivity', 'tethering'))
+    return { Icon: Wifi, idx: 0 };
+  if (hasToken('browser', 'chrome', 'webview', 'coccoc', 'firefox', 'opera', 'edge'))
+    return { Icon: Globe, idx: 1 };
+  if (hasToken('phone', 'dialer', 'telecom', 'calllogbackup', 'incallui'))
+    return { Icon: Phone, idx: 2 };
+  if (hasToken('mms', 'sms', 'messaging', 'messages', 'zalo', 'whatsapp', 'orca', 'messenger'))
+    return { Icon: MessageSquare, idx: 2 };
+  if (hasToken('mail', 'email', 'gmail') || lower === 'com.google.android.gm')
+    return { Icon: Mail, idx: 5 };
+  if (hasToken('calendar')) return { Icon: Calendar, idx: 5 };
+  if (hasToken('music', 'mp3', 'nct', 'audio', 'sound', 'spotify', 'zing'))
+    return { Icon: Music, idx: 4 };
+  if (hasToken('youtube', 'video', 'vieon', 'iqiyi', 'tiktok', 'musically', 'trill'))
+    return { Icon: Play, idx: 5 };
+  if (hasToken('shopee', 'lazada', 'sendo', 'market', 'vending', 'mall', 'shop', 'appmarket'))
+    return { Icon: ShoppingBag, idx: 3 };
+  if (hasToken('bank', 'banking', 'pay', 'wallet', 'mbmobile', 'vnpay', 'momo'))
+    return { Icon: CreditCard, idx: 1 };
+  if (hasToken('maps', 'location', 'grab', 'gps')) return { Icon: MapPin, idx: 2 };
+  if (hasToken('game', 'games', 'roblox', 'playgames')) return { Icon: Gamepad2, idx: 4 };
+  if (hasToken('files', 'filemanager', 'drive', 'dubox', 'documentsui'))
+    return { Icon: Folder, idx: 0 };
+  if (hasToken('office', 'docs', 'sheets', 'slides', 'note', 'notes'))
+    return { Icon: FileText, idx: 0 };
+  if (hasToken('security', 'safety', 'verifier', 'permission', 'permissioncontroller', 'keystore'))
+    return { Icon: Shield, idx: 1 };
   if (origin === 'system' || origin === 'updatedSystem') return { Icon: Cpu, idx: 6 };
 
   let hash = 0;

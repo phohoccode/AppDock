@@ -407,6 +407,90 @@ impl AppDockStore {
         Ok(())
     }
 
+    /// Stores cached package label, icon cache key, and base APK size for instant UI hydration.
+    #[allow(clippy::too_many_arguments)]
+    pub fn upsert_package_visuals(
+        &mut self,
+        physical_serial: &str,
+        package_id: &str,
+        base_apk_path: &str,
+        locale: &str,
+        label: Option<&str>,
+        icon_cache_key: Option<&str>,
+        apk_size_bytes: Option<u64>,
+    ) -> StoreResult<()> {
+        let now = Timestamp::now().to_string();
+        let size_i64 = apk_size_bytes.and_then(|v| i64::try_from(v).ok());
+        self.conn.execute(
+            "INSERT INTO package_cache (
+                 physical_serial, package_id, version_code, version_name, last_update_time,
+                 apk_paths_hash, locale, label, apk_size_bytes, installer_package,
+                 icon_cache_key, cached_at, last_accessed_at
+             ) VALUES (?1, ?2, NULL, NULL, NULL, ?3, ?4, ?5, ?6, NULL, ?7, ?8, ?8)
+             ON CONFLICT(physical_serial, package_id) DO UPDATE SET
+                 apk_paths_hash = excluded.apk_paths_hash,
+                 locale = excluded.locale,
+                 label = COALESCE(excluded.label, package_cache.label),
+                 apk_size_bytes = COALESCE(excluded.apk_size_bytes, package_cache.apk_size_bytes),
+                 icon_cache_key = COALESCE(excluded.icon_cache_key, package_cache.icon_cache_key),
+                 last_accessed_at = excluded.last_accessed_at",
+            params![
+                physical_serial,
+                package_id,
+                base_apk_path,
+                locale,
+                label,
+                size_i64,
+                icon_cache_key,
+                &now,
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Loads cached `(base_apk_path, label, icon_cache_key, apk_size_bytes)` per package for a device.
+    #[allow(clippy::type_complexity)]
+    pub fn load_cached_visuals_for_device(
+        &self,
+        physical_serial: &str,
+    ) -> StoreResult<
+        std::collections::HashMap<String, (String, Option<String>, Option<String>, Option<u64>)>,
+    > {
+        let mut stmt = self.conn.prepare(
+            "SELECT package_id, apk_paths_hash, label, icon_cache_key, apk_size_bytes, locale
+             FROM package_cache
+             WHERE physical_serial = ?1",
+        )?;
+        let rows = stmt.query_map(params![physical_serial], |row| {
+            let size_u64 = row
+                .get::<_, Option<i64>>(4)?
+                .and_then(|v| u64::try_from(v).ok());
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, Option<String>>(2)?,
+                row.get::<_, Option<String>>(3)?,
+                size_u64,
+                row.get::<_, Option<String>>(5)?,
+            ))
+        })?;
+        let mut map = std::collections::HashMap::new();
+        for row in rows {
+            let (pkg, apk_path, label, icon_key, size_u64, locale) = row?;
+            let clean_label = label.filter(|s| !s.is_empty());
+            let is_v2 = locale.as_deref().is_some_and(|l| l.ends_with(":v2"));
+            let clean_icon = if is_v2 {
+                icon_key.filter(|s| !s.is_empty())
+            } else {
+                None
+            };
+            if clean_label.is_some() || clean_icon.is_some() || size_u64.is_some() {
+                map.insert(pkg, (apk_path, clean_label, clean_icon, size_u64));
+            }
+        }
+        Ok(map)
+    }
+
     /// Loads all cached `(package_id -> (base_apk_path, label))` pairs for a device in one fast SQL query.
     pub fn load_cached_labels_for_device(
         &self,

@@ -35,10 +35,10 @@ use appdock_core::{
     ICON_CACHE_MAX_BYTES, ICON_CACHE_MAX_ENTRIES, MANUAL_ICON_MAX_APK_BYTES, ProfileEngine,
     RecoveryEngine, SinglePackageLiveState, SnapshotEngine, StepExecutionOutcome,
     UpdateCheckResult, analyze_app_risk, build_control_preview, compute_icon_cache_key_scoped,
-    execute_control_plan, extract_icon_and_label_from_apk_file, force_stop_package, launch_package,
-    list_curated_profiles, load_cached_app_label, load_cached_icon_png_bytes,
-    open_app_info_settings, parse_release_response_bytes, resolve_curated_profile_candidates,
-    verify_device_physical_serial, verify_single_package_state,
+    execute_control_plan, extract_icon_and_label_from_apk_file, extract_icon_from_split_apk_file,
+    force_stop_package, launch_package, list_curated_profiles, load_cached_app_label,
+    load_cached_icon_png_bytes, open_app_info_settings, parse_release_response_bytes,
+    resolve_curated_profile_candidates, verify_device_physical_serial, verify_single_package_state,
 };
 use appdock_safety::{
     ControlAcknowledgments, ControlPlanPreview, DynamicProtectionSnapshot, OperationTarget,
@@ -650,7 +650,9 @@ struct DesktopActor {
     active_view_gen: Arc<AtomicU64>,
     session_gen: Arc<AtomicU64>,
     inspect_sem: Arc<Semaphore>,
+    stat_sem: Arc<Semaphore>,
     icon_sem: Arc<Semaphore>,
+    warmup_sem: Arc<Semaphore>,
 
     devices: Vec<LogicalDevice>,
     selected_device: Option<DeviceFingerprint>,
@@ -698,7 +700,9 @@ impl DesktopActor {
             active_view_gen,
             session_gen: Arc::new(AtomicU64::new(1)),
             inspect_sem: Arc::new(Semaphore::new(2)),
-            icon_sem: Arc::new(Semaphore::new(2)),
+            stat_sem: Arc::new(Semaphore::new(6)),
+            icon_sem: Arc::new(Semaphore::new(4)),
+            warmup_sem: Arc::new(Semaphore::new(1)),
             devices: Vec::new(),
             selected_device: None,
             selected_user_id: None,
@@ -1320,18 +1324,44 @@ impl DesktopActor {
         self.last_dynamic = Some(dynamic.clone());
         self.last_packages.clone_from(&scan.packages);
 
-        // Hydrate cached real Android APK labels from SQLite (<1ms, auto-invalidated if APK path changed).
+        // Hydrate cached real Android APK labels & icons from SQLite (<2ms, auto-invalidated if APK path changed).
         self.cached_labels.clear();
-        if let Ok(db_labels) = self
+        let mut instant_icon_events: Vec<IconEventDto> = Vec::new();
+        let mut hydrated_icon_pkgs: std::collections::HashSet<String> =
+            std::collections::HashSet::new();
+        if let Ok(db_visuals) = self
             .store
-            .load_cached_labels_for_device(&dev.physical_serial)
+            .load_cached_visuals_for_device(&dev.physical_serial)
         {
             for pkg in &scan.packages {
-                if let Some((cached_path, lbl)) = db_labels.get(pkg.package_id.as_str())
-                    && cached_path == &pkg.base_apk_path
-                {
+                let Some((cached_path, lbl_opt, key_opt, size_opt)) =
+                    db_visuals.get(pkg.package_id.as_str())
+                else {
+                    continue;
+                };
+                if cached_path != &pkg.base_apk_path {
+                    continue;
+                }
+                if let Some(lbl) = lbl_opt {
                     self.cached_labels
                         .insert(pkg.package_id.as_str().to_string(), lbl.clone());
+                }
+                if let Some(key) = key_opt
+                    && let Some(ref dir) = self.icons_dir
+                {
+                    let png_path = dir.join(format!("{key}.png"));
+                    if png_path.exists() {
+                        self.icon_store.register(key.clone(), png_path);
+                        hydrated_icon_pkgs.insert(pkg.package_id.as_str().to_string());
+                        instant_icon_events.push(IconEventDto {
+                            view_gen,
+                            package_id: pkg.package_id.as_str().to_string(),
+                            status: "ready",
+                            cache_key: Some(key.clone()),
+                            size_bytes: *size_opt,
+                            app_label: lbl_opt.clone(),
+                        });
+                    }
                 }
             }
         }
@@ -1352,10 +1382,11 @@ impl DesktopActor {
             ));
             cls_only.push(cls);
 
-            // Queue bounded background label + icon warmup for Home Screen (Launcher) and User apps.
+            // Queue low-priority background warmup ONLY for Home Screen / User apps missing a cached icon
+            // (runs on separate 1-permit warmup semaphore so visible UI rows are never starved!).
             if (pkg.has_launcher || pkg.origin == PackageOrigin::User)
                 && !pkg.base_apk_path.is_empty()
-                && cached_lbl.is_none()
+                && !hydrated_icon_pkgs.contains(pkg.package_id.as_str())
             {
                 warmup_targets.push((pkg.package_id.clone(), pkg.base_apk_path.clone()));
             }
@@ -1376,10 +1407,15 @@ impl DesktopActor {
             },
         );
 
-        // Warm up real labels & icons for Home Screen + User apps in bounded concurrency
+        // Emit all disk-cached icons immediately (0 ADB round-trips!).
+        for ev in instant_icon_events {
+            self.emit("appdock://icon-event", &ev);
+        }
+
+        // Warm up remaining uncached Home Screen + User apps at low background priority
         // (automatically cancelled on device/user switch or rescan).
         for (pkg_id, apk_path) in warmup_targets {
-            self.cmd_request_icon(pkg_id, apk_path, false);
+            self.spawn_icon_task(pkg_id, apk_path, false, true);
         }
     }
 
@@ -1453,6 +1489,16 @@ impl DesktopActor {
     }
 
     fn cmd_request_icon(&self, package_id: PackageId, base_apk_path: String, force: bool) {
+        self.spawn_icon_task(package_id, base_apk_path, force, false);
+    }
+
+    fn spawn_icon_task(
+        &self,
+        package_id: PackageId,
+        base_apk_path: String,
+        force: bool,
+        is_background_warmup: bool,
+    ) {
         let (Some(dev), Some(uid)) = (self.selected_device.clone(), self.selected_user_id) else {
             return;
         };
@@ -1462,7 +1508,12 @@ impl DesktopActor {
         let view_gen = self.active_view_gen.load(Ordering::SeqCst);
         let cancel = self.view_cancel.clone();
         let transport = Arc::clone(&self.transport);
-        let sem = Arc::clone(&self.icon_sem);
+        let stat_sem = Arc::clone(&self.stat_sem);
+        let sem = if is_background_warmup {
+            Arc::clone(&self.warmup_sem)
+        } else {
+            Arc::clone(&self.icon_sem)
+        };
         let sink = Arc::clone(&self.sink);
         let active_gen = Arc::clone(&self.active_view_gen);
         let db_path = self.db_path.clone();
@@ -1481,9 +1532,6 @@ impl DesktopActor {
         };
 
         tokio::spawn(async move {
-            let Ok(_permit) = sem.acquire_owned().await else {
-                return;
-            };
             if cancel.is_cancelled() || active_gen.load(Ordering::SeqCst) != view_gen {
                 return;
             }
@@ -1496,21 +1544,30 @@ impl DesktopActor {
                 }
             };
 
-            let stat = match transport
-                .sync_stat(&dev.transport_serial, &base_apk_path)
-                .await
-            {
-                Ok(Some(st)) if st.size > 0 => st,
-                _ => {
-                    emit_icon(IconEventDto {
-                        view_gen,
-                        package_id: package_id.as_str().to_string(),
-                        status: "unavailable",
-                        cache_key: None,
-                        size_bytes: None,
-                        app_label: None,
-                    });
+            // Fast phase: stat + local disk cache check (never blocked behind slow APK pulls!)
+            let stat = {
+                let Ok(_stat_permit) = stat_sem.acquire_owned().await else {
                     return;
+                };
+                if cancel.is_cancelled() || active_gen.load(Ordering::SeqCst) != view_gen {
+                    return;
+                }
+                match transport
+                    .sync_stat(&dev.transport_serial, &base_apk_path)
+                    .await
+                {
+                    Ok(Some(st)) if st.size > 0 => st,
+                    _ => {
+                        emit_icon(IconEventDto {
+                            view_gen,
+                            package_id: package_id.as_str().to_string(),
+                            status: "unavailable",
+                            cache_key: None,
+                            size_bytes: None,
+                            app_label: None,
+                        });
+                        return;
+                    }
                 }
             };
             let apk_size = stat.size;
@@ -1526,7 +1583,7 @@ impl DesktopActor {
             let rel_none = format!("{cache_key}.none");
             let rel_label = format!("{cache_key}.label");
 
-            // 1. Check disk/SQLite LRU cache first (0 APK transfer!)
+            // 1. Check disk/SQLite LRU cache first (0 APK transfer, never waits for download permits!)
             if let Some(ref dir) = icons_dir {
                 let png_path = dir.join(&rel_png);
                 let none_path = dir.join(&rel_none);
@@ -1574,8 +1631,127 @@ impl DesktopActor {
                 }
             }
 
-            // 2. Enforce transport-aware size cap before pulling APK
+            // Slow phase: acquire bounded download permit only when pulling an uncached APK over ADB
+            let Ok(_permit) = sem.acquire_owned().await else {
+                return;
+            };
+            if cancel.is_cancelled() || active_gen.load(Ordering::SeqCst) != view_gen {
+                return;
+            }
+
+            // Helper to try lightweight sibling density split APKs (`split_config.*dpi.apk`,
+            // typically 100 KB - 4 MB) so Play Store Split APKs & heavy apps (>60 MB base.apk)
+            // still resolve real icons automatically without pulling a huge base.apk!
+            let max_split_dpi_apk_bytes: u64 = 16 * 1024 * 1024;
+            let parent_dir = base_apk_path.rsplit_once('/').map(|(d, _)| d.to_string());
+            let try_split_dpi_icon = |preferred_paths: Vec<String>| {
+                let transport = Arc::clone(&transport);
+                let serial = dev.transport_serial.clone();
+                let cancel = cancel.clone();
+                let parent_dir = parent_dir.clone();
+                async move {
+                    let dir = parent_dir?;
+                    for name in [
+                        "split_config.xxhdpi.apk",
+                        "split_config.xxxhdpi.apk",
+                        "split_config.xhdpi.apk",
+                        "split_config.hdpi.apk",
+                    ] {
+                        if cancel.is_cancelled() {
+                            return None;
+                        }
+                        let candidate = format!("{dir}/{name}");
+                        let Ok(Some(st)) = transport.sync_stat(&serial, &candidate).await else {
+                            continue;
+                        };
+                        if st.size == 0 || st.size > max_split_dpi_apk_bytes {
+                            continue;
+                        }
+                        let Ok(tmp) = tempfile::NamedTempFile::new() else {
+                            return None;
+                        };
+                        let tmp_path = tmp.path().to_path_buf();
+                        if transport
+                            .sync_recv_file(&serial, &candidate, &tmp_path, cancel.clone())
+                            .await
+                            .is_err()
+                        {
+                            continue;
+                        }
+                        let paths_bg = preferred_paths.clone();
+                        let decoded = tokio::task::spawn_blocking(move || {
+                            let res = extract_icon_from_split_apk_file(&tmp_path, &paths_bg);
+                            drop(tmp);
+                            res
+                        })
+                        .await
+                        .ok()
+                        .flatten();
+                        if decoded.is_some() {
+                            return decoded;
+                        }
+                    }
+                    None
+                }
+            };
+
+            // 2. Enforce transport-aware size cap before pulling base.apk (try tiny split DPI APK first!)
             if apk_size > max_apk_bytes {
+                if let Some(dec) = try_split_dpi_icon(Vec::new()).await {
+                    let icons_dir_bg = icons_dir.clone();
+                    let db_bg = db_path.clone();
+                    let key_bg = cache_key.clone();
+                    let rel_png_bg = rel_png.clone();
+                    let serial_bg = dev.physical_serial.clone();
+                    let pkg_bg = package_id.as_str().to_string();
+                    let apk_path_bg = base_apk_path.clone();
+                    let saved_dest = tokio::task::spawn_blocking(move || {
+                        let dir = icons_dir_bg?;
+                        let _ = std::fs::create_dir_all(&dir);
+                        let dest = dir.join(&rel_png_bg);
+                        if appdock_store::atomic_write_file(&dest, &dec.png_bytes).is_ok() {
+                            if let Some(ref db_p) = db_bg
+                                && let Ok(mut s) = AppDockStore::open(db_p)
+                            {
+                                let _ = s.upsert_icon_cache_entry(&IconCacheEntry {
+                                    cache_key: key_bg.clone(),
+                                    file_rel_path: rel_png_bg,
+                                    size_bytes: dec.png_bytes.len() as u64,
+                                    width: dec.width,
+                                    height: dec.height,
+                                });
+                                let _ = s.upsert_package_visuals(
+                                    &serial_bg,
+                                    &pkg_bg,
+                                    &apk_path_bg,
+                                    "vi:v2",
+                                    None,
+                                    Some(key_bg.as_str()),
+                                    Some(apk_size),
+                                );
+                            }
+                            return Some(dest);
+                        }
+                        None
+                    })
+                    .await
+                    .ok()
+                    .flatten();
+
+                    if let Some(dest) = saved_dest {
+                        icon_store.register(cache_key.clone(), dest);
+                        emit_icon(IconEventDto {
+                            view_gen,
+                            package_id: package_id.as_str().to_string(),
+                            status: "ready",
+                            cache_key: Some(cache_key),
+                            size_bytes: Some(apk_size),
+                            app_label: None,
+                        });
+                        return;
+                    }
+                }
+
                 emit_icon(IconEventDto {
                     view_gen,
                     package_id: package_id.as_str().to_string(),
@@ -1613,6 +1789,20 @@ impl DesktopActor {
                 return;
             }
 
+            let mut visuals = tokio::task::spawn_blocking(move || {
+                let v = extract_icon_and_label_from_apk_file(&tmp_path, "vi");
+                drop(tmp);
+                v
+            })
+            .await
+            .unwrap_or_default();
+
+            // If base.apk had no raster icon (common for Play Store Split APKs where mipmaps live
+            // in split_config.*dpi.apk), check sibling density splits using exact resolved ARSC paths!
+            if visuals.icon.is_none() {
+                visuals.icon = try_split_dpi_icon(visuals.resolved_icon_paths.clone()).await;
+            }
+
             let icons_dir_bg = icons_dir.clone();
             let db_bg = db_path.clone();
             let key_bg = cache_key.clone();
@@ -1620,8 +1810,6 @@ impl DesktopActor {
             let pkg_bg = package_id.as_str().to_string();
             let apk_path_bg = base_apk_path.clone();
             let (saved_dest, extracted_label) = tokio::task::spawn_blocking(move || {
-                let visuals = extract_icon_and_label_from_apk_file(&tmp_path, "vi");
-                drop(tmp);
                 let Some(dir) = icons_dir_bg else {
                     return (None, visuals.app_label);
                 };
@@ -1659,17 +1847,18 @@ impl DesktopActor {
                     let _ = std::fs::write(dir.join(&rel_none), b"");
                 }
 
-                if let Some(ref lbl) = visuals.app_label
+                if (visuals.app_label.is_some() || icon_dest.is_some())
                     && let Some(ref db_p) = db_bg
                     && let Ok(mut s) = AppDockStore::open(db_p)
                 {
-                    let _ = s.upsert_package_label(
+                    let _ = s.upsert_package_visuals(
                         &serial_bg,
                         &pkg_bg,
                         &apk_path_bg,
-                        "vi",
-                        lbl,
+                        "vi:v2",
+                        visuals.app_label.as_deref(),
                         icon_dest.as_ref().map(|_| key_bg.as_str()),
+                        Some(apk_size),
                     );
                 }
 
