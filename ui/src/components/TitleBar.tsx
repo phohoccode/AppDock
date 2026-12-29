@@ -5,6 +5,7 @@ import {
   Copy,
   Minus,
   Plus,
+  QrCode,
   RefreshCw,
   Smartphone,
   Square,
@@ -28,6 +29,7 @@ export function TitleBar() {
   const activeUserId = useAppStore((s) => s.activeUserId);
   const activeUtilitySheet = useAppStore((s) => s.activeUtilitySheet);
   const setActiveTab = useAppStore((s) => s.setActiveTab);
+  const setQrPairingOpen = useAppStore((s) => s.setQrPairingOpen);
   const safetyMode = useAppStore((s) => s.safetyMode);
   const loadingPackages = useAppStore((s) => s.loadingPackages);
   const setLoadingPackages = useAppStore((s) => s.setLoadingPackages);
@@ -243,6 +245,20 @@ export function TitleBar() {
                     );
                   })}
                   {devices.length > 0 && <div className="my-1 border-t border-[var(--border)]" />}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setDevMenuOpen(false);
+                      setQrPairingOpen(true);
+                    }}
+                    className="w-full flex items-center gap-2 h-[var(--control-h-md)] px-3 rounded-[var(--radius-control)] text-left text-[14.5px] text-[var(--text-primary)] hover:bg-[var(--bg-control)] cursor-pointer transition-colors"
+                  >
+                    <QrCode size={14} className="text-[var(--accent)] shrink-0" />
+                    <span className="truncate leading-[1.35]">
+                      {t(lang, 'Pair over Wi-Fi (QR Code)...', 'Ghép đôi Wi-Fi (Mã QR)...')}
+                    </span>
+                  </button>
                   <button
                     type="button"
                     role="menuitem"

@@ -8,7 +8,7 @@ use crate::error::{AndroidError, AndroidResult};
 use crate::package_id::PackageId;
 use appdock_adb::AdbTransport;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::Path;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
@@ -569,6 +569,37 @@ pub fn parse_meminfo_processes(raw: &str) -> Vec<RunningProcessRam> {
     list
 }
 
+/// Probes currently active Android background services via `dumpsys activity services`
+/// in 1 lightweight read-only round-trip, returning the set of package IDs holding live services.
+pub async fn probe_running_services<T: AdbTransport + ?Sized>(
+    transport: &T,
+    serial: &str,
+    cancel: CancellationToken,
+) -> AndroidResult<BTreeSet<String>> {
+    let out = transport
+        .shell(
+            serial,
+            "dumpsys activity services 2>/dev/null | grep -E 'ServiceRecord\\{' | head -n 220",
+            Some(Duration::from_secs(12)),
+            cancel,
+        )
+        .await?;
+    Ok(parse_running_services_output(&out.stdout))
+}
+
+pub fn parse_running_services_output(raw: &str) -> BTreeSet<String> {
+    let mut pkgs = BTreeSet::new();
+    for line in raw.lines() {
+        if !line.contains("ServiceRecord{") {
+            continue;
+        }
+        if let Some((pkg, _)) = extract_component_from_line(line) {
+            pkgs.insert(pkg);
+        }
+    }
+    pkgs
+}
+
 /// Captures a PNG screenshot from the connected device cleanly via `/data/local/tmp` +
 /// ADB SYNC RECV (avoids shell stdout binary corruption), validates PNG magic & size cap,
 /// and removes the remote temporary file.
@@ -831,5 +862,23 @@ Total RSS by OOM adjustment:
         assert_eq!(fallback[0].package_id, "com.android.chrome");
         assert_eq!(fallback[0].pss_kb, 242_376);
         assert_eq!(fallback[0].category, "Foreground");
+    }
+
+    #[test]
+    fn parses_running_services_counts_unique_packages() {
+        let raw = "\
+ACTIVITY MANAGER SERVICES (dumpsys activity services)
+  User 0 active services:
+  * ServiceRecord{a1 u0 com.facebook.system/.installer.AppInstallService}
+    app=ProcessRecord{123 4001:com.facebook.system/u0a12}
+  * ServiceRecord{a2 u0 com.facebook.system/.installer.SecondService}
+    app=ProcessRecord{123 4001:com.facebook.system/u0a12}
+  * ServiceRecord{b1 u0 com.example.chat/.PushService}
+    app=ProcessRecord{456 4002:com.example.chat/u0a88}
+";
+        let set = parse_running_services_output(raw);
+        assert!(set.contains("com.facebook.system"));
+        assert!(set.contains("com.example.chat"));
+        assert_eq!(set.len(), 2);
     }
 }

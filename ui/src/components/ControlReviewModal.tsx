@@ -3,7 +3,7 @@ import { AlertTriangle, Check, ShieldAlert, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { desktopApi } from '../api/tauri';
 import { useFocusTrap } from '../lib/useFocusTrap';
-import { t } from '../lib/i18n';
+import { formatControlLabel, formatProfileLabel, t } from '../lib/i18n';
 import { INSTANT_TRANSITION, SPRING_SHEET } from '../lib/motion';
 import { useAppStore } from '../store/useAppStore';
 import { AdbCommandBlock, AppleButton, AppleCheckbox, AppleDisclosure } from './AppleControls';
@@ -12,6 +12,7 @@ export function ControlReviewModal() {
   const lang = useAppStore((s) => s.lang);
   const plan = useAppStore((s) => s.controlPlanPreview);
   const setPlan = useAppStore((s) => s.setControlPlanPreview);
+  const removeRunningProcess = useAppStore((s) => s.removeRunningProcess);
   const pushToast = useAppStore((s) => s.pushToast);
   const reduced = useAppStore((s) => s.reducedEffects);
 
@@ -56,6 +57,9 @@ export function ControlReviewModal() {
         dataLossAcknowledged: dataLossAck,
         expertAcknowledged: expertAck,
       });
+      if (plan.requiresDataLossAck) {
+        removeRunningProcess(plan.packageId);
+      }
       setPlan(null);
     } catch (e) {
       pushToast({ level: 'error', en: String(e), vi: String(e) });
@@ -102,19 +106,21 @@ export function ControlReviewModal() {
                   {t(lang, 'Review Control Change', 'Xác nhận thay đổi ứng dụng')}
                 </h2>
                 <p className="mt-0.5 type-footnote text-[var(--text-muted)]">
-                  {plan.deviceModel} · {t(lang, 'Profile', 'Hồ sơ')} {plan.userId}
+                  {plan.deviceModel} · {formatProfileLabel(plan.userId, lang)}
                 </p>
               </div>
             </div>
 
             <div className="mt-3 rounded-[var(--radius-panel)] bg-[var(--bg-surface)] border border-[var(--border)] p-3 flex flex-col gap-1 text-[14px]">
-              <div className="font-mono-code text-[13px] text-[var(--text-muted)] break-all">
+              <div className="font-mono-code text-[12.5px] text-[var(--text-muted)] break-all">
                 {plan.packageId}
               </div>
-              <div className="font-semibold text-[var(--text-primary)]">{plan.actionLabel}</div>
+              <div className="font-semibold text-[var(--text-primary)]">
+                {formatControlLabel(plan.actionLabel, lang)}
+              </div>
               {plan.previousState && (
                 <div className="type-footnote text-[var(--text-muted)]">
-                  {t(lang, 'Current state', 'Trạng thái hiện tại')}: {plan.previousState}
+                  {t(lang, 'Current state', 'Hiện tại')}: {plan.previousState}
                 </div>
               )}
             </div>
@@ -133,7 +139,7 @@ export function ControlReviewModal() {
 
             <AppleDisclosure
               className="mt-3"
-              title={t(lang, 'Show exact ADB command', 'Xem lệnh thực thi')}
+              title={t(lang, 'Show technical command', 'Xem lệnh kỹ thuật')}
               open={showCmds}
               onToggle={() => setShowCmds((v) => !v)}
             >

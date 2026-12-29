@@ -1,8 +1,18 @@
-import { useRef } from 'react';
-import { Loader2, X } from 'lucide-react';
+import { useEffect, useRef } from 'react';
+import {
+  AlertCircle,
+  AlertTriangle,
+  Check,
+  Loader2,
+  PackageCheck,
+  RefreshCw,
+  RotateCcw,
+  Sparkles,
+  X,
+} from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { desktopApi } from '../api/tauri';
-import { progressVerb, t } from '../lib/i18n';
+import { actionLabel, progressVerb, t } from '../lib/i18n';
 import {
   INSTANT_TRANSITION,
   SPRING_GENTLE,
@@ -13,22 +23,46 @@ import { useFocusTrap } from '../lib/useFocusTrap';
 import { useAppStore } from '../store/useAppStore';
 import { AppIcon } from './AppIcon';
 import { AppleButton, PillBadge } from './AppleControls';
+import { SuccessCheckmark } from './SuccessCheckmark';
 
-export function ProgressModal() {
+export function ProgressModal({
+  onRecheckAudit,
+  onUndoOperation,
+}: {
+  onRecheckAudit?: () => void;
+  onUndoOperation?: (opId: string) => void;
+}) {
   const lang = useAppStore((s) => s.lang);
   const bp = useAppStore((s) => s.batchProgress);
   const apkInstall = useAppStore((s) => s.apkInstall);
   const apkInstallCancelRequested = useAppStore((s) => s.apkInstallCancelRequested);
   const setApkInstallCancelRequested = useAppStore((s) => s.setApkInstallCancelRequested);
+  const actionCompletion = useAppStore((s) => s.actionCompletion);
+  const dismissActionCompletion = useAppStore((s) => s.dismissActionCompletion);
   const iconStates = useAppStore((s) => s.iconStates);
   const setCancelRequested = useAppStore((s) => s.setCancelRequested);
   const reduced = useAppStore((s) => s.reducedEffects);
 
-  const open = bp.running || apkInstall.running;
+  const isRunning = bp.running || apkInstall.running;
+  const showingCompletion = !isRunning && Boolean(actionCompletion);
+  const open = isRunning || showingCompletion;
   const sheetRef = useRef<HTMLDivElement>(null);
   useFocusTrap(sheetRef, open);
 
-  const title = apkInstall.running
+  // Allow instant Escape / Enter dismissal when in the Completion View
+  useEffect(() => {
+    if (!showingCompletion) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        dismissActionCompletion();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [showingCompletion, dismissActionCompletion]);
+
+  const runningTitle = apkInstall.running
     ? t(lang, 'Installing APK', 'Đang cài đặt APK')
     : bp.preparingSnapshot
       ? t(lang, 'Preparing Changes', 'Đang chuẩn bị')
@@ -64,6 +98,9 @@ export function ProgressModal() {
             animate={{ opacity: 1 }}
             exit={reduced ? undefined : { opacity: 0 }}
             transition={reduced ? INSTANT_TRANSITION : TRANSITION_FAST_FADE}
+            onClick={() => {
+              if (showingCompletion) dismissActionCompletion();
+            }}
             className="apple-scrim fixed inset-0"
           />
 
@@ -74,143 +111,307 @@ export function ProgressModal() {
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={reduced ? undefined : { opacity: 0, scale: 0.96, y: 8 }}
             transition={reduced ? INSTANT_TRANSITION : SPRING_SHEET}
-            className="apple-glass-sheet relative z-10 w-full max-w-[440px] rounded-[var(--radius-sheet)] border p-5 focus:outline-none"
+            className="apple-glass-sheet relative z-10 w-full max-w-[480px] max-h-[84vh] flex flex-col rounded-[var(--radius-sheet)] border p-5 focus:outline-none"
           >
-            <h2
-              id="progress-modal-title"
-              className="type-title-2 text-center text-[var(--text-primary)]"
-            >
-              {title}
-            </h2>
+            {isRunning ? (
+              <>
+                <h2
+                  id="progress-modal-title"
+                  className="type-title-2 text-center text-[var(--text-primary)]"
+                >
+                  {runningTitle}
+                </h2>
 
-            {apkInstall.running ? (
-              <div className="mt-4">
-                <div className="flex items-center gap-3">
-                  <Loader2 size={20} className="animate-spin text-[var(--accent)] shrink-0" />
-                  <div className="min-w-0">
-                    <div className="text-[15px] font-semibold text-[var(--text-primary)] truncate">
-                      {apkInstall.label ?? 'package.apk'}
+                {apkInstall.running ? (
+                  <div className="mt-4">
+                    <div className="flex items-center gap-3">
+                      <Loader2 size={20} className="animate-spin text-[var(--accent)] shrink-0" />
+                      <div className="min-w-0">
+                        <div className="text-[15px] font-semibold text-[var(--text-primary)] truncate">
+                          {apkInstall.label ?? 'package.apk'}
+                        </div>
+                        <div className="type-footnote text-[var(--text-muted)]">
+                          {t(
+                            lang,
+                            'Sending and verifying installer...',
+                            'Đang gửi và kiểm tra tệp cài đặt...',
+                          )}
+                          {apkInstall.splitCount > 1
+                            ? ` (${apkInstall.splitCount} ${t(lang, 'files', 'tệp')})`
+                            : ''}
+                        </div>
+                      </div>
                     </div>
-                    <div className="type-footnote text-[var(--text-muted)]">
-                      {t(
-                        lang,
-                        'Sending and verifying installer...',
-                        'Đang gửi và kiểm tra tệp cài đặt...',
-                      )}
-                      {apkInstall.splitCount > 1
-                        ? ` (${apkInstall.splitCount} ${t(lang, 'files', 'tệp')})`
-                        : ''}
+                    <div className="mt-3.5 h-[7px] w-full rounded-full bg-[var(--bg-control)] overflow-hidden">
+                      <div className="h-full w-1/2 rounded-full bg-[var(--accent)] animate-pulse" />
+                    </div>
+                    <div className="mt-4 flex justify-end">
+                      <AppleButton
+                        variant="secondary"
+                        disabled={apkInstallCancelRequested}
+                        icon={<X size={14} className="text-[var(--text-muted)]" />}
+                        onClick={() => {
+                          setApkInstallCancelRequested(true);
+                          void desktopApi.cancelActiveBatch();
+                        }}
+                      >
+                        {apkInstallCancelRequested
+                          ? t(lang, 'Stopping...', 'Đang dừng...')
+                          : t(lang, 'Stop', 'Dừng lại')}
+                      </AppleButton>
                     </div>
                   </div>
-                </div>
-                <div className="mt-3.5 h-[7px] w-full rounded-full bg-[var(--bg-control)] overflow-hidden">
-                  <div className="h-full w-1/2 rounded-full bg-[var(--accent)] animate-pulse" />
-                </div>
-                <div className="mt-4 flex justify-end">
-                  <AppleButton
-                    variant="secondary"
-                    disabled={apkInstallCancelRequested}
-                    icon={<X size={14} className="text-[var(--text-muted)]" />}
-                    onClick={() => {
-                      setApkInstallCancelRequested(true);
-                      void desktopApi.cancelActiveBatch();
-                    }}
-                  >
-                    {apkInstallCancelRequested
-                      ? t(lang, 'Stopping...', 'Đang dừng...')
-                      : t(lang, 'Stop', 'Dừng lại')}
-                  </AppleButton>
-                </div>
-              </div>
-            ) : bp.preparingSnapshot ? (
-              <div className="mt-4">
-                <div className="flex items-center gap-2.5 type-subheadline font-semibold text-[var(--text-primary)]">
-                  <Loader2 size={18} className="animate-spin text-[var(--accent)] shrink-0" />
-                  <span>
-                    {t(
-                      lang,
-                      'Saving app state before applying changes...',
-                      'Đang lưu trạng thái ứng dụng trước khi thực hiện...',
+                ) : bp.preparingSnapshot ? (
+                  <div className="mt-4">
+                    <div className="flex items-center gap-2.5 type-subheadline font-semibold text-[var(--text-primary)]">
+                      <Loader2 size={18} className="animate-spin text-[var(--accent)] shrink-0" />
+                      <span>
+                        {t(
+                          lang,
+                          'Saving app list so you can undo later...',
+                          'Đang lưu danh sách ứng dụng để bạn có thể hoàn tác...',
+                        )}
+                      </span>
+                    </div>
+                    <div className="mt-3.5 h-[7px] w-full rounded-full bg-[var(--bg-control)] overflow-hidden">
+                      <div className="h-full w-1/5 rounded-full bg-[var(--accent)] animate-pulse" />
+                    </div>
+                  </div>
+                ) : (
+                  <div className="mt-4">
+                    <div className="flex items-center justify-between text-[15px] font-semibold tabular-nums">
+                      <span className="text-[var(--text-primary)]">
+                        {progressVerb(bp.action, lang)} {activeStep} / {total}
+                      </span>
+                      <span className="text-[var(--accent)]">{pct}%</span>
+                    </div>
+
+                    {/* GPU-composited scaleX spring progress bar (zero layout thrash) */}
+                    <div className="mt-2 h-[8px] w-full rounded-full bg-[var(--bg-control)] overflow-hidden">
+                      <motion.div
+                        initial={false}
+                        animate={{ scaleX: Math.max(0.02, pct / 100) }}
+                        transition={reduced ? INSTANT_TRANSITION : SPRING_GENTLE}
+                        style={{ transformOrigin: 'left center' }}
+                        className="h-full w-full rounded-full bg-[var(--accent)]"
+                      />
+                    </div>
+
+                    {bp.packageId && (
+                      <div className="mt-3.5 flex items-center gap-2.5 rounded-[var(--radius-panel)] bg-[var(--bg-surface)] border border-[var(--border)] px-3 py-2.5">
+                        <AppIcon
+                          packageId={bp.packageId}
+                          friendlyName={bp.friendlyName ?? bp.packageId}
+                          cacheKey={
+                            iconStates[bp.packageId]?.status === 'ready'
+                              ? iconStates[bp.packageId]?.cacheKey
+                              : undefined
+                          }
+                          size={28}
+                        />
+                        <div className="min-w-0">
+                          <div className="text-[14.5px] font-semibold text-[var(--text-primary)] truncate">
+                            {bp.friendlyName ?? bp.packageId}
+                          </div>
+                          <div className="font-mono-code text-[12px] text-[var(--text-muted)] truncate">
+                            {bp.packageId}
+                          </div>
+                        </div>
+                      </div>
                     )}
-                  </span>
-                </div>
-                <div className="mt-3.5 h-[7px] w-full rounded-full bg-[var(--bg-control)] overflow-hidden">
-                  <div className="h-full w-1/5 rounded-full bg-[var(--accent)] animate-pulse" />
-                </div>
-              </div>
-            ) : (
-              <div className="mt-4">
-                <div className="flex items-center justify-between text-[15px] font-semibold tabular-nums">
-                  <span className="text-[var(--text-primary)]">
-                    {progressVerb(bp.action, lang)} {activeStep} / {total}
-                  </span>
-                  <span className="text-[var(--accent)]">{pct}%</span>
-                </div>
 
-                {/* GPU-composited scaleX spring progress bar (zero layout thrash) */}
-                <div className="mt-2 h-[8px] w-full rounded-full bg-[var(--bg-control)] overflow-hidden">
-                  <motion.div
-                    initial={false}
-                    animate={{ scaleX: Math.max(0.02, pct / 100) }}
-                    transition={reduced ? INSTANT_TRANSITION : SPRING_GENTLE}
-                    style={{ transformOrigin: 'left center' }}
-                    className="h-full w-full rounded-full bg-[var(--accent)]"
-                  />
-                </div>
+                    <div className="mt-4 flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 tabular-nums">
+                        <PillBadge
+                          label={`${bp.succeeded} ${t(lang, 'done', 'thành công')}`}
+                          tone="success"
+                        />
+                        {bp.failed > 0 && (
+                          <PillBadge
+                            label={`${bp.failed} ${t(lang, 'failed', 'lỗi')}`}
+                            tone="danger"
+                          />
+                        )}
+                      </div>
 
-                {bp.packageId && (
-                  <div className="mt-3.5 flex items-center gap-2.5 rounded-[var(--radius-panel)] bg-[var(--bg-surface)] border border-[var(--border)] px-3 py-2.5">
-                    <AppIcon
-                      packageId={bp.packageId}
-                      friendlyName={bp.friendlyName ?? bp.packageId}
-                      cacheKey={
-                        iconStates[bp.packageId]?.status === 'ready'
-                          ? iconStates[bp.packageId]?.cacheKey
-                          : undefined
-                      }
-                      size={28}
-                    />
-                    <div className="min-w-0">
-                      <div className="text-[14.5px] font-semibold text-[var(--text-primary)] truncate">
-                        {bp.friendlyName ?? bp.packageId}
-                      </div>
-                      <div className="font-mono-code text-[12px] text-[var(--text-muted)] truncate">
-                        {bp.packageId}
-                      </div>
+                      <AppleButton
+                        variant="secondary"
+                        disabled={bp.cancelRequested}
+                        icon={<X size={14} className="text-[var(--text-muted)]" />}
+                        onClick={() => {
+                          setCancelRequested(true);
+                          void desktopApi.cancelActiveBatch();
+                        }}
+                      >
+                        {bp.cancelRequested
+                          ? t(lang, 'Stopping...', 'Đang dừng...')
+                          : t(lang, 'Stop', 'Dừng lại')}
+                      </AppleButton>
                     </div>
                   </div>
                 )}
+              </>
+            ) : actionCompletion ? (
+              /* Rewarding Completion View with Animated Checkmark + Itemized List */
+              <div className="flex flex-col min-h-0">
+                <div className="flex flex-col items-center text-center pt-1">
+                  {actionCompletion.outcome === 'success' ? (
+                    <SuccessCheckmark size="lg" />
+                  ) : actionCompletion.outcome === 'partial' ? (
+                    <div className="w-[54px] h-[54px] rounded-full bg-[var(--warning-soft)] border border-[color-mix(in_srgb,var(--warning)_35%,transparent)] flex items-center justify-center">
+                      <AlertTriangle size={26} className="text-[var(--warning)]" />
+                    </div>
+                  ) : actionCompletion.outcome === 'cancelled' ? (
+                    <div className="w-[54px] h-[54px] rounded-full bg-[var(--bg-control)] border border-[var(--border)] flex items-center justify-center">
+                      <X size={24} className="text-[var(--text-muted)]" />
+                    </div>
+                  ) : (
+                    <div className="w-[54px] h-[54px] rounded-full bg-[var(--danger-soft)] border border-[color-mix(in_srgb,var(--danger)_35%,transparent)] flex items-center justify-center">
+                      <AlertCircle size={26} className="text-[var(--danger)]" />
+                    </div>
+                  )}
 
-                <div className="mt-4 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 tabular-nums">
-                    <PillBadge
-                      label={`${bp.succeeded} ${t(lang, 'done', 'thành công')}`}
-                      tone="success"
-                    />
-                    {bp.failed > 0 && (
-                      <PillBadge
-                        label={`${bp.failed} ${t(lang, 'failed', 'lỗi')}`}
-                        tone="danger"
-                      />
+                  <h2
+                    id="progress-modal-title"
+                    className="mt-2.5 type-title-2 text-[var(--text-primary)]"
+                  >
+                    {lang === 'vi' ? actionCompletion.titleVi : actionCompletion.titleEn}
+                  </h2>
+
+                  {(actionCompletion.subtitleEn || actionCompletion.subtitleVi) && (
+                    <p className="mt-1 type-footnote text-[var(--text-muted)]">
+                      {lang === 'vi' ? actionCompletion.subtitleVi : actionCompletion.subtitleEn}
+                    </p>
+                  )}
+
+                  {actionCompletion.reclaimedEstKb != null &&
+                    actionCompletion.reclaimedEstKb >= 1024 && (
+                      <div className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--success-soft)] text-[var(--success)] text-[12.5px] font-semibold tabular-nums">
+                        <Sparkles size={13} />
+                        <span>
+                          {t(
+                            lang,
+                            `Est. ~${Math.round(actionCompletion.reclaimedEstKb / 1024)} MB RAM freed`,
+                            `Dự kiến giải phóng ~${Math.round(actionCompletion.reclaimedEstKb / 1024)} MB RAM`,
+                          )}
+                        </span>
+                      </div>
+                    )}
+                </div>
+
+                {/* Itemized List of Processed Apps */}
+                {actionCompletion.items.length > 0 && (
+                  <div className="mt-4 flex-1 min-h-0 overflow-y-auto rounded-[var(--radius-panel)] bg-[var(--bg-surface)] border border-[var(--border)] divide-y divide-[var(--border)] max-h-[260px]">
+                    {actionCompletion.items.map((item, idx) => {
+                      const isOk = item.status === 'succeeded';
+                      const iconInfo = iconStates[item.packageId];
+                      return (
+                        <div
+                          key={`${item.packageId}-${idx}`}
+                          className="px-3 py-2 flex items-center justify-between gap-2.5 text-[13.5px]"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                            {actionCompletion.kind === 'apkInstall' ? (
+                              <div className="w-[26px] h-[26px] rounded-[7px] bg-[var(--success-soft)] flex items-center justify-center shrink-0">
+                                <PackageCheck size={15} className="text-[var(--success)]" />
+                              </div>
+                            ) : (
+                              <AppIcon
+                                packageId={item.packageId}
+                                friendlyName={item.friendlyName}
+                                cacheKey={
+                                  iconInfo?.status === 'ready' ? iconInfo.cacheKey : undefined
+                                }
+                                size={26}
+                              />
+                            )}
+                            <div className="min-w-0 flex-1">
+                              <div className="font-semibold text-[var(--text-primary)] truncate">
+                                {item.friendlyName}
+                              </div>
+                              {item.errorReason ? (
+                                <div className="text-[12px] text-[var(--danger)] leading-snug">
+                                  {item.errorReason}
+                                </div>
+                              ) : item.packageId !== item.friendlyName || item.detail ? (
+                                <div className="font-mono-code text-[11.5px] text-[var(--text-muted)] truncate">
+                                  {item.packageId !== item.friendlyName ? item.packageId : ''}
+                                  {item.packageId !== item.friendlyName && item.detail ? ' · ' : ''}
+                                  {item.detail ?? ''}
+                                </div>
+                              ) : null}
+                            </div>
+                          </div>
+
+                          <div className="shrink-0 flex items-center gap-1.5">
+                            {isOk ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--success-soft)] text-[var(--success)] text-[12px] font-semibold">
+                                <Check size={11.5} strokeWidth={2.6} />
+                                {item.action === 'installApk'
+                                  ? t(lang, 'Installed', 'Đã cài')
+                                  : item.action === 'restrict'
+                                    ? t(lang, 'Restricted', 'Đã chặn')
+                                    : actionLabel(item.action, lang)}
+                              </span>
+                            ) : (
+                              <PillBadge
+                                label={
+                                  item.status === 'blocked'
+                                    ? t(lang, 'Protected', 'Được bảo vệ')
+                                    : t(lang, 'Failed', 'Lỗi')
+                                }
+                                tone={item.status === 'blocked' ? 'warning' : 'danger'}
+                              />
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Completion Footer Actions */}
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    {actionCompletion.canRecheckAudit && onRecheckAudit && (
+                      <AppleButton
+                        variant="secondary"
+                        size="compact"
+                        icon={<RefreshCw size={13} className="text-[var(--accent)]" />}
+                        onClick={() => {
+                          dismissActionCompletion();
+                          onRecheckAudit();
+                        }}
+                      >
+                        {t(lang, 'Re-check Impact', 'Đo lại hiệu quả')}
+                      </AppleButton>
+                    )}
+                    {actionCompletion.canUndo && actionCompletion.opId && onUndoOperation && (
+                      <AppleButton
+                        variant="secondary"
+                        size="compact"
+                        icon={<RotateCcw size={13} className="text-[var(--text-muted)]" />}
+                        onClick={() => {
+                          const opId = actionCompletion.opId!;
+                          dismissActionCompletion();
+                          onUndoOperation(opId);
+                        }}
+                      >
+                        {t(lang, 'Undo', 'Hoàn tác')}
+                      </AppleButton>
                     )}
                   </div>
 
                   <AppleButton
-                    variant="secondary"
-                    disabled={bp.cancelRequested}
-                    icon={<X size={14} className="text-[var(--text-muted)]" />}
-                    onClick={() => {
-                      setCancelRequested(true);
-                      void desktopApi.cancelActiveBatch();
-                    }}
+                    variant="primary"
+                    icon={<Check size={14} />}
+                    onClick={dismissActionCompletion}
                   >
-                    {bp.cancelRequested
-                      ? t(lang, 'Stopping...', 'Đang dừng...')
-                      : t(lang, 'Stop', 'Dừng lại')}
+                    {t(lang, 'Done', 'Xong')}
                   </AppleButton>
                 </div>
               </div>
-            )}
+            ) : null}
           </motion.div>
         </div>
       )}

@@ -1,5 +1,5 @@
-import { useCallback, useEffect } from 'react';
-import { Loader2, RefreshCw } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { Loader2, PackagePlus, RefreshCw } from 'lucide-react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { desktopApi, isTauriRuntime } from './api/tauri';
 import { t } from './lib/i18n';
@@ -8,6 +8,7 @@ import { useAppStore } from './store/useAppStore';
 import type {
   ActionItemInput,
   ActiveTaskDto,
+  AdTrapEventDto,
   ApkInstallStatusDto,
   BatchFinishedDto,
   BatchProgressDto,
@@ -18,16 +19,20 @@ import type {
   HistoryLoadedDto,
   IconEventDto,
   NoticeDto,
+  OtaDriftDto,
   PackageDeltaDto,
   PackageDetailsDto,
   PackageDetailsErrorDto,
   PackageRowDto,
+  PackageStoppedDto,
   PackagesLoadedDto,
+  QrPairingStatusDto,
   ServerInfoDto,
 } from './types/ipc';
 import { AppleButton } from './components/AppleControls';
 import { ControlReviewModal } from './components/ControlReviewModal';
 import { ProgressModal } from './components/ProgressModal';
+import { QrPairingModal } from './components/QrPairingModal';
 import { RecoverySheet } from './components/RecoverySheet';
 import { ReviewChangesModal } from './components/ReviewChangesModal';
 import { Sidebar } from './components/Sidebar';
@@ -37,6 +42,8 @@ import { TweakReviewModal } from './components/TweakReviewModal';
 import { AppsPage } from './pages/AppsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { SystemPage } from './pages/SystemPage';
+
+const SUPPORTED_APK_EXT = /\.(apk|apks|xapk|apkm)$/i;
 
 function isEditableElement(el: EventTarget | null): boolean {
   if (!(el instanceof HTMLElement)) return false;
@@ -60,6 +67,7 @@ export function App() {
   const activeTask = useAppStore((s) => s.activeTask);
   const batchRunning = useAppStore((s) => s.batchProgress.running);
   const apkInstallRunning = useAppStore((s) => s.apkInstall.running);
+  const [dragOverApk, setDragOverApk] = useState(false);
 
   // Resolve System / Light / Dark theme + reduced-effects + inactive window state
   useEffect(() => {
@@ -108,6 +116,58 @@ export function App() {
         });
         if (cancelled) uResize();
         else unlisteners.push(uResize);
+
+        const uDragDrop = await desktopApi.window.onDragDropEvent((ev) => {
+          if (cancelled) return;
+          if (ev.type === 'enter' || ev.type === 'over') {
+            setDragOverApk(true);
+            return;
+          }
+          setDragOverApk(false);
+          if (ev.type !== 'drop') return;
+
+          const validPaths = (ev.paths ?? []).filter((p) => SUPPORTED_APK_EXT.test(p));
+          const store = useAppStore.getState();
+          if (validPaths.length === 0) {
+            store.pushToast({
+              level: 'info',
+              en: 'Drop .apk, .apks, .xapk, or .apkm files to install onto your device.',
+              vi: 'Kéo thả tệp .apk, .apks, .xapk hoặc .apkm để cài lên điện thoại.',
+            });
+            return;
+          }
+          if (!store.activeDevice) {
+            store.pushToast({
+              level: 'error',
+              en: 'Connect an Android device before installing APK packages.',
+              vi: 'Vui lòng kết nối điện thoại Android trước khi cài gói APK.',
+            });
+            return;
+          }
+          if (store.apkInstall.running || store.batchProgress.running || store.loadingPackages) {
+            store.pushToast({
+              level: 'info',
+              en: 'Another operation is currently running. Please wait until it finishes.',
+              vi: 'Đang có thao tác khác chạy. Vui lòng đợi hoàn tất rồi thử lại.',
+            });
+            return;
+          }
+          void desktopApi
+            .installApks({
+              paths: validPaths,
+              allowDowngrade: false,
+              grantRuntimePermissions: false,
+            })
+            .catch((e) => {
+              useAppStore.getState().pushToast({
+                level: 'error',
+                en: String(e),
+                vi: String(e),
+              });
+            });
+        });
+        if (cancelled) uDragDrop();
+        else unlisteners.push(uDragDrop);
       } catch {
         // Ignore gracefully in non-Tauri test environments
       }
@@ -129,6 +189,8 @@ export function App() {
         Boolean(state.controlPlanPreview) ||
         Boolean(state.tweakPlanPreview) ||
         Boolean(state.activeUtilitySheet) ||
+        Boolean(state.actionCompletion) ||
+        state.qrPairingOpen ||
         state.batchProgress.running ||
         state.apkInstall.running;
       if (modalOpen) return;
@@ -214,6 +276,7 @@ export function App() {
           (p) => s.onPackagesReclassified(p),
         ),
         register<PackageDeltaDto>('appdock://package-delta', (p) => s.onPackageDelta(p)),
+        register<PackageStoppedDto>('appdock://package-stopped', (p) => s.onPackageStopped(p)),
         register<{ viewGen: number; details: PackageDetailsDto }>(
           'appdock://package-details',
           (p) => s.onPackageDetails(p),
@@ -233,6 +296,9 @@ export function App() {
           s.onJournalReconciled(p),
         ),
         register<CatalogStatusDto>('appdock://catalog-status', (p) => s.onCatalogStatus(p)),
+        register<AdTrapEventDto>('appdock://ad-trap-event', (p) => s.onAdTrapEvent(p)),
+        register<OtaDriftDto>('appdock://ota-drift', (p) => s.onOtaDrift(p)),
+        register<QrPairingStatusDto>('appdock://qr-pairing-status', (p) => s.onQrPairingStatus(p)),
         register<NoticeDto>('appdock://notice', (p) => s.pushToast(p)),
       ]);
 
@@ -274,6 +340,39 @@ export function App() {
     }
   }, []);
 
+  const handleRecheckAudit = useCallback(async () => {
+    const store = useAppStore.getState();
+    if (!store.activeDevice) return;
+    try {
+      const report = await desktopApi.runDeviceAudit();
+      store.setDeviceAudit(report);
+      store.setActiveTab('system');
+    } catch (e) {
+      store.pushToast({ level: 'error', en: String(e), vi: String(e) });
+    }
+  }, []);
+
+  const handleUndoOperation = useCallback(
+    async (opId: string) => {
+      const store = useAppStore.getState();
+      try {
+        const prop = await desktopApi.buildUndo(opId);
+        if (prop.reversibleItems.length === 0) {
+          store.pushToast({
+            level: 'info',
+            en: 'Nothing left to undo for this operation.',
+            vi: 'Không còn mục nào có thể hoàn tác cho thao tác này.',
+          });
+          return;
+        }
+        await handleRequestDryRun(prop.reversibleItems);
+      } catch (e) {
+        store.pushToast({ level: 'error', en: String(e), vi: String(e) });
+      }
+    },
+    [handleRequestDryRun],
+  );
+
   const showLightweightStrip =
     !batchRunning && !apkInstallRunning && (dryRunLoading || activeTask !== null);
 
@@ -305,8 +404,8 @@ export function App() {
                 <span className="type-subheadline font-semibold text-[var(--warning)]">
                   {t(
                     lang,
-                    'Some previous changes were interrupted.',
-                    'Một số thao tác trước đó bị gián đoạn.',
+                    'A previous cleanup was interrupted (for example, cable unplugged).',
+                    'Lần dọn trước bị ngắt giữa chừng (có thể do tuột cáp).',
                   )}{' '}
                   ({unresolvedCount})
                 </span>
@@ -330,7 +429,7 @@ export function App() {
               className="flex-1 min-h-0 flex overflow-hidden"
             >
               {activeTab === 'apps' && <AppsPage onRequestDryRun={handleRequestDryRun} />}
-              {activeTab === 'system' && <SystemPage />}
+              {activeTab === 'system' && <SystemPage onRequestDryRun={handleRequestDryRun} />}
               {activeTab === 'settings' && <SettingsPage />}
             </motion.div>
 
@@ -357,8 +456,41 @@ export function App() {
         <ReviewChangesModal onRequestDryRun={handleRequestDryRun} />
         <ControlReviewModal />
         <TweakReviewModal />
-        <ProgressModal />
+        <QrPairingModal />
+        <ProgressModal
+          onRecheckAudit={() => void handleRecheckAudit()}
+          onUndoOperation={(opId) => void handleUndoOperation(opId)}
+        />
         <ToastStack />
+
+        {/* Global Drag & Drop APK Batch Install Flat Overlay */}
+        <AnimatePresence>
+          {dragOverApk && (
+            <motion.div
+              key="apk-drop-overlay"
+              aria-live="polite"
+              initial={reducedEffects ? false : { opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={reducedEffects ? undefined : { opacity: 0 }}
+              transition={reducedEffects ? INSTANT_TRANSITION : SPRING_SNAPPY}
+              className="fixed inset-0 z-50 pointer-events-none flex items-center justify-center bg-[var(--bg-canvas)]/80 backdrop-blur-[4px] p-6"
+            >
+              <div className="rounded-[var(--radius-sheet)] border-2 border-dashed border-[var(--accent)] bg-[var(--bg-card)] px-8 py-6 flex flex-col items-center gap-2 text-center max-w-[420px]">
+                <PackagePlus size={30} className="text-[var(--accent)]" />
+                <div className="type-title-2 text-[var(--text-primary)]">
+                  {t(lang, 'Drop APK Packages to Install', 'Thả gói APK để cài đặt')}
+                </div>
+                <p className="type-footnote text-[var(--text-muted)]">
+                  {t(
+                    lang,
+                    'Supports .apk, .apks, .xapk, and .apkm Android install packages.',
+                    'Hỗ trợ mọi tệp cài đặt Android (.apk, .apks, .xapk, .apkm).',
+                  )}
+                </p>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     </MotionConfig>
   );

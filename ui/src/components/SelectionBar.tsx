@@ -26,6 +26,8 @@ export function SelectionBar({
   const includeCommunitySafeToClean = useAppStore((s) => s.includeCommunitySafeToClean);
   const setIncludeCommunitySafeToClean = useAppStore((s) => s.setIncludeCommunitySafeToClean);
   const safetyMode = useAppStore((s) => s.safetyMode);
+  const focusedPackage = useAppStore((s) => s.focusedPackage);
+  const recordRestrictBackgroundResult = useAppStore((s) => s.recordRestrictBackgroundResult);
   const batchRunning = useAppStore((s) => s.batchProgress.running);
   const dryRunLoading = useAppStore((s) => s.dryRunLoading);
   const reduced = useAppStore((s) => s.reducedEffects);
@@ -61,10 +63,16 @@ export function SelectionBar({
     if (busy || selectedIds.length === 0) return;
     setRestricting(true);
     try {
-      await desktopApi.batchRestrictBackground({
+      const report = await desktopApi.batchRestrictBackground({
         packageIds: selectedIds,
         mode: safetyMode,
       });
+      recordRestrictBackgroundResult(report, {
+        showCompletionModal: selectedIds.length >= 2,
+      });
+      if (focusedPackage && report.succeeded.includes(focusedPackage)) {
+        void desktopApi.inspectPackage(focusedPackage).catch(() => undefined);
+      }
       clearSelection();
     } catch (e) {
       pushToast({ level: 'error', en: String(e), vi: String(e) });
@@ -144,8 +152,8 @@ export function SelectionBar({
                   }
                   title={t(
                     lang,
-                    'Stop selected apps from running in the background and put them into Restricted Standby (Safety Engine gated).',
-                    'Chặn chạy ngầm và đưa các app đã chọn về mức chờ Hạn chế (kiểm duyệt bởi Safety Engine).',
+                    'Stop selected apps from running in the background to save RAM and battery.',
+                    'Chặn các ứng dụng đã chọn tự chạy nền để tiết kiệm RAM và pin.',
                   )}
                   onClick={() => void handleBatchRestrict()}
                 >
@@ -191,13 +199,13 @@ export function SelectionBar({
               {includeCommunitySafeToClean
                 ? t(
                     lang,
-                    'safe-to-clean apps (includes UAD-NG community suggestions labeled Optional (UAD))',
-                    'ứng dụng có thể dọn (đang gộp cả gợi ý cộng đồng UAD-NG gắn nhãn Tùy chọn (UAD))',
+                    'safe-to-clean apps (includes Community Tips from UAD-NG)',
+                    'ứng dụng có thể dọn (đang bao gồm cả gợi ý từ cộng đồng)',
                   )
                 : t(
                     lang,
-                    'verified AppDock bloatware/telemetry apps (protected apps are never selected)',
-                    'ứng dụng bloatware/telemetry đã kiểm chứng từ AppDock (không chọn app được bảo vệ)',
+                    'verified preinstalled clutter safe to disable (essential apps are never selected)',
+                    'ứng dụng cài sẵn ít dùng có thể tắt an toàn (luôn bỏ qua ứng dụng quan trọng)',
                   )}
               {communityRecommendedCount > 0 && !includeCommunitySafeToClean && (
                 <span className="text-[var(--text-muted)]">
@@ -205,8 +213,8 @@ export function SelectionBar({
                   ·{' '}
                   {t(
                     lang,
-                    `${communityRecommendedCount} UAD-NG community suggestions excluded`,
-                    `đang tách riêng ${communityRecommendedCount} gợi ý cộng đồng UAD-NG`,
+                    `${communityRecommendedCount} extra community tips hidden`,
+                    `đang ẩn ${communityRecommendedCount} gợi ý thêm từ cộng đồng`,
                   )}
                 </span>
               )}
@@ -220,11 +228,11 @@ export function SelectionBar({
                 onClick={() => setIncludeCommunitySafeToClean(!includeCommunitySafeToClean)}
               >
                 {includeCommunitySafeToClean
-                  ? t(lang, 'AppDock Only', 'Chỉ AppDock')
+                  ? t(lang, 'Verified Only', 'Chỉ danh sách an toàn')
                   : t(
                       lang,
-                      `Include UAD-NG (+${communityRecommendedCount})`,
-                      `Gộp UAD-NG (+${communityRecommendedCount})`,
+                      `Show Community Tips (+${communityRecommendedCount})`,
+                      `Hiện gợi ý cộng đồng (+${communityRecommendedCount})`,
                     )}
               </AppleButton>
             )}

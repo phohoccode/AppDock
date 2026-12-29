@@ -3,9 +3,12 @@ import { isEligibleSafeToClean } from '../lib/i18n';
 import type {
   ActionItemInput,
   ActiveTaskDto,
+  AdTrapEventDto,
+  AdTrapHitDto,
   ApkInstallStatusDto,
   BatchFinishedDto,
   BatchProgressDto,
+  BatchRestrictReportDto,
   CatalogInfoDto,
   CategoryFilter,
   ClassificationTier,
@@ -14,6 +17,7 @@ import type {
   CoverageDto,
   DeviceDto,
   DeviceHealthSnapshotDto,
+  DeviceLagAuditDto,
   DeviceSelectedDto,
   DevicesUpdatedDto,
   DryRunReportDto,
@@ -26,11 +30,16 @@ import type {
   NavTab,
   NoticeDto,
   OriginFilter,
+  OtaDriftDto,
+  OtaDriftItemDto,
   PackageDeltaDto,
   PackageDetailsDto,
   PackageDetailsErrorDto,
   PackageRowDto,
+  PackageStoppedDto,
   PackagesLoadedDto,
+  QrPairingSessionDto,
+  QrPairingStatusDto,
   RunningProcessRamDto,
   SafetyMode,
   ServerInfoDto,
@@ -49,6 +58,31 @@ export interface ToastItem {
   level: 'info' | 'success' | 'error';
   en: string;
   vi: string;
+}
+
+export interface CompletedAppItem {
+  packageId: string;
+  friendlyName: string;
+  action: string;
+  detail?: string;
+  status: 'succeeded' | 'failed' | 'blocked';
+  errorReason?: string;
+}
+
+export interface ActionCompletionState {
+  id: number;
+  kind: 'batch' | 'apkInstall' | 'restrictBackground';
+  outcome: 'success' | 'partial' | 'cancelled' | 'error';
+  primaryAction?: string;
+  titleEn: string;
+  titleVi: string;
+  subtitleEn?: string;
+  subtitleVi?: string;
+  reclaimedEstKb?: number;
+  items: CompletedAppItem[];
+  opId?: string;
+  canUndo?: boolean;
+  canRecheckAudit?: boolean;
 }
 
 export interface IconState {
@@ -291,12 +325,27 @@ export interface AppStoreState {
   catalogUpdating: boolean;
   uadBannerDismissed: boolean;
 
-  // System & Controls
+  // System, Smart Doctor, Live Ad Trap, OTA Guard & QR Pairing
   controlPlanPreview: ControlPlanPreviewDto | null;
   tweakPlanPreview: TweakPlanPreviewDto | null;
   deviceHealth: DeviceHealthSnapshotDto | null;
+  deviceAudit: DeviceLagAuditDto | null;
+  auditPssByPkg: Record<string, number>;
+  auditBaselineMemKb: number | null;
+  auditBaselineServices: number | null;
   foregroundReport: ForegroundOverlayReportDto | null;
   runningProcesses: RunningProcessRamDto[];
+  restrictedPackages: Record<string, true>;
+  restrictFailedPackages: Record<string, string>;
+  actionCompletion: ActionCompletionState | null;
+  adTrapRunning: boolean;
+  adTrapRemainingSecs: number;
+  adTrapHits: AdTrapHitDto[];
+  otaDriftItems: OtaDriftItemDto[];
+  otaDriftDismissed: boolean;
+  qrPairingOpen: boolean;
+  qrPairingSession: QrPairingSessionDto | null;
+  qrPairingStatus: QrPairingStatusDto | null;
   updateCheckResult: UpdateCheckResultDto | null;
 
   // Toasts
@@ -339,8 +388,22 @@ export interface AppStoreState {
   setControlPlanPreview: (plan: ControlPlanPreviewDto | null) => void;
   setTweakPlanPreview: (plan: TweakPlanPreviewDto | null) => void;
   setDeviceHealth: (h: DeviceHealthSnapshotDto | null) => void;
+  setDeviceAudit: (a: DeviceLagAuditDto | null) => void;
+  setAuditBaseline: (memKb: number | null, services: number | null) => void;
   setForegroundReport: (r: ForegroundOverlayReportDto | null) => void;
   setRunningProcesses: (list: RunningProcessRamDto[]) => void;
+  recordRestrictBackgroundResult: (
+    report: BatchRestrictReportDto,
+    options?: { showCompletionModal?: boolean },
+  ) => void;
+  setActionCompletion: (c: ActionCompletionState | null) => void;
+  dismissActionCompletion: () => void;
+  removeRunningProcess: (packageId: string) => void;
+  clearAdTrapHits: () => void;
+  setOtaDriftDismissed: (v: boolean) => void;
+  setQrPairingOpen: (v: boolean) => void;
+  setQrPairingSession: (s: QrPairingSessionDto | null) => void;
+  setQrPairingStatus: (s: QrPairingStatusDto | null) => void;
   setUpdateCheckResult: (res: UpdateCheckResultDto | null) => void;
   pushToast: (notice: NoticeDto) => void;
   dismissToast: (id: number) => void;
@@ -353,6 +416,7 @@ export interface AppStoreState {
   onPackagesLoaded: (p: PackagesLoadedDto) => void;
   onPackagesReclassified: (p: { viewGen: number; rows: PackageRowDto[]; coverage: CoverageDto }) => void;
   onPackageDelta: (d: PackageDeltaDto) => void;
+  onPackageStopped: (p: PackageStoppedDto) => void;
   onPackageDetails: (d: { viewGen: number; details: PackageDetailsDto }) => void;
   onPackageDetailsError: (d: PackageDetailsErrorDto) => void;
   onIconEvent: (e: IconEventDto) => void;
@@ -364,6 +428,9 @@ export interface AppStoreState {
   onHistoryLoaded: (h: HistoryLoadedDto) => void;
   onJournalReconciled: (payload?: { unresolvedCount?: number }) => void;
   onCatalogStatus: (c: { installedCatalogs: CatalogInfoDto[]; updating: boolean }) => void;
+  onAdTrapEvent: (e: AdTrapEventDto) => void;
+  onOtaDrift: (d: OtaDriftDto) => void;
+  onQrPairingStatus: (s: QrPairingStatusDto) => void;
 }
 
 const DEFAULT_TIER_FILTERS = Object.fromEntries(ALL_TIERS.map((t) => [t, true])) as Record<
@@ -442,8 +509,23 @@ export function createInitialStoreState(overrides?: Partial<PersistedPrefs>) {
     controlPlanPreview: null as ControlPlanPreviewDto | null,
     tweakPlanPreview: null as TweakPlanPreviewDto | null,
     deviceHealth: null as DeviceHealthSnapshotDto | null,
+    deviceAudit: null as DeviceLagAuditDto | null,
+    auditPssByPkg: {} as Record<string, number>,
+    auditBaselineMemKb: null as number | null,
+    auditBaselineServices: null as number | null,
     foregroundReport: null as ForegroundOverlayReportDto | null,
     runningProcesses: [] as RunningProcessRamDto[],
+    restrictedPackages: {} as Record<string, true>,
+    restrictFailedPackages: {} as Record<string, string>,
+    actionCompletion: null as ActionCompletionState | null,
+    adTrapRunning: false,
+    adTrapRemainingSecs: 0,
+    adTrapHits: [] as AdTrapHitDto[],
+    otaDriftItems: [] as OtaDriftItemDto[],
+    otaDriftDismissed: false,
+    qrPairingOpen: false,
+    qrPairingSession: null as QrPairingSessionDto | null,
+    qrPairingStatus: null as QrPairingStatusDto | null,
     updateCheckResult: null as UpdateCheckResultDto | null,
 
     toasts: [] as ToastItem[],
@@ -577,8 +659,124 @@ export const useAppStore = create<AppStoreState>((set) => ({
   setControlPlanPreview: (controlPlanPreview) => set({ controlPlanPreview }),
   setTweakPlanPreview: (tweakPlanPreview) => set({ tweakPlanPreview }),
   setDeviceHealth: (deviceHealth) => set({ deviceHealth }),
+  setDeviceAudit: (deviceAudit) =>
+    set((s) => {
+      if (!deviceAudit) return { deviceAudit: null };
+      const pssMap: Record<string, number> = { ...s.auditPssByPkg };
+      for (const it of [
+        ...deviceAudit.bloatRamHogs,
+        ...deviceAudit.adwareSuspects,
+        ...deviceAudit.backgroundDrainers,
+      ]) {
+        if (it.pssKb > 0) pssMap[it.packageId] = it.pssKb;
+      }
+      return { deviceAudit, auditPssByPkg: pssMap };
+    }),
+  setAuditBaseline: (auditBaselineMemKb, auditBaselineServices) =>
+    set({ auditBaselineMemKb, auditBaselineServices }),
   setForegroundReport: (foregroundReport) => set({ foregroundReport }),
   setRunningProcesses: (runningProcesses) => set({ runningProcesses }),
+  recordRestrictBackgroundResult: (report, options) =>
+    set((s) => {
+      const nextRestricted = { ...s.restrictedPackages };
+      const nextFailed = { ...s.restrictFailedPackages };
+      const nextDetails = { ...s.detailsCache };
+      const succeededSet = new Set(report.succeeded);
+
+      for (const pid of report.succeeded) {
+        nextRestricted[pid] = true;
+        delete nextFailed[pid];
+        delete nextDetails[pid];
+      }
+      for (const f of report.failed) {
+        nextFailed[f.packageId] = f.reason;
+      }
+      for (const b of report.blocked) {
+        nextFailed[b.packageId] = b.reason;
+      }
+
+      const nextAudit = s.deviceAudit
+        ? {
+            ...s.deviceAudit,
+            backgroundDrainers: s.deviceAudit.backgroundDrainers.filter(
+              (d) => !succeededSet.has(d.packageId),
+            ),
+          }
+        : null;
+
+      let nextCompletion = s.actionCompletion;
+      const totalAttempted =
+        report.succeeded.length + report.failed.length + report.blocked.length;
+      if (options?.showCompletionModal && totalAttempted > 0) {
+        const nameOf = (pid: string) =>
+          s.rows.find((r) => r.packageId === pid)?.friendlyName ?? pid;
+        const items: CompletedAppItem[] = [
+          ...report.succeeded.map((pid) => ({
+            packageId: pid,
+            friendlyName: nameOf(pid),
+            action: 'restrict',
+            status: 'succeeded' as const,
+          })),
+          ...report.failed.map((f) => ({
+            packageId: f.packageId,
+            friendlyName: nameOf(f.packageId),
+            action: 'restrict',
+            status: 'failed' as const,
+            errorReason: f.reason,
+          })),
+          ...report.blocked.map((b) => ({
+            packageId: b.packageId,
+            friendlyName: nameOf(b.packageId),
+            action: 'restrict',
+            status: 'blocked' as const,
+            errorReason: b.reason,
+          })),
+        ];
+        const okCount = report.succeeded.length;
+        const errCount = report.failed.length + report.blocked.length;
+        const outcome =
+          errCount === 0 ? 'success' : okCount > 0 ? 'partial' : 'error';
+        nextCompletion = {
+          id: toastCounter++,
+          kind: 'restrictBackground',
+          outcome,
+          primaryAction: 'restrict',
+          titleEn:
+            outcome === 'success'
+              ? `Restricted background activity for ${okCount} app(s)`
+              : outcome === 'partial'
+                ? `Restricted ${okCount} app(s), ${errCount} skipped`
+                : `Could not restrict ${errCount} app(s)`,
+          titleVi:
+            outcome === 'success'
+              ? `Đã chặn chạy ngầm thành công ${okCount} ứng dụng`
+              : outcome === 'partial'
+                ? `Đã chặn ngầm ${okCount} ứng dụng, ${errCount} bỏ qua`
+                : `Không thể chặn chạy ngầm ${errCount} ứng dụng`,
+          items,
+          canRecheckAudit: Boolean(s.deviceAudit),
+        };
+      }
+
+      return {
+        restrictedPackages: nextRestricted,
+        restrictFailedPackages: nextFailed,
+        detailsCache: nextDetails,
+        deviceAudit: nextAudit,
+        actionCompletion: nextCompletion,
+      };
+    }),
+  setActionCompletion: (actionCompletion) => set({ actionCompletion }),
+  dismissActionCompletion: () => set({ actionCompletion: null }),
+  removeRunningProcess: (packageId) =>
+    set((s) => ({
+      runningProcesses: s.runningProcesses.filter((p) => p.packageId !== packageId),
+    })),
+  clearAdTrapHits: () => set({ adTrapHits: [] }),
+  setOtaDriftDismissed: (otaDriftDismissed) => set({ otaDriftDismissed }),
+  setQrPairingOpen: (qrPairingOpen) => set({ qrPairingOpen }),
+  setQrPairingSession: (qrPairingSession) => set({ qrPairingSession }),
+  setQrPairingStatus: (qrPairingStatus) => set({ qrPairingStatus }),
   setUpdateCheckResult: (updateCheckResult) => set({ updateCheckResult }),
   pushToast: (notice) =>
     set((s) => {
@@ -623,8 +821,20 @@ export const useAppStore = create<AppStoreState>((set) => ({
       loadingPackages: false,
       tweakPlanPreview: null,
       deviceHealth: null,
+      deviceAudit: null,
+      auditPssByPkg: {},
+      auditBaselineMemKb: null,
+      auditBaselineServices: null,
       foregroundReport: null,
       runningProcesses: [],
+      restrictedPackages: {},
+      restrictFailedPackages: {},
+      actionCompletion: null,
+      adTrapRunning: false,
+      adTrapRemainingSecs: 0,
+      adTrapHits: [],
+      otaDriftItems: [],
+      otaDriftDismissed: false,
     }),
   onDeviceSelected: (d) =>
     set((s) => {
@@ -647,8 +857,20 @@ export const useAppStore = create<AppStoreState>((set) => ({
         controlPlanPreview: null,
         tweakPlanPreview: null,
         deviceHealth: null,
+        deviceAudit: null,
+        auditPssByPkg: {},
+        auditBaselineMemKb: null,
+        auditBaselineServices: null,
         foregroundReport: null,
         runningProcesses: [],
+        restrictedPackages: {},
+        restrictFailedPackages: {},
+        actionCompletion: null,
+        adTrapRunning: false,
+        adTrapRemainingSecs: 0,
+        adTrapHits: [],
+        otaDriftItems: [],
+        otaDriftDismissed: false,
         pendingDryRunItems: null,
         dryRunReport: null,
         activeUndoProposal: null,
@@ -707,10 +929,78 @@ export const useAppStore = create<AppStoreState>((set) => ({
             : r,
         );
       }
+
+      const inactiveNow = !d.present || d.state !== 'enabled';
+
+      // Cascade verified state change to Smart Lag Doctor audit so disabled/removed apps disappear immediately
+      let nextAudit = s.deviceAudit;
+      if (s.deviceAudit && inactiveNow) {
+        const bloatRamHogs = s.deviceAudit.bloatRamHogs.filter(
+          (i) => i.packageId !== d.packageId,
+        );
+        const adwareSuspects = s.deviceAudit.adwareSuspects.filter(
+          (i) => i.packageId !== d.packageId,
+        );
+        const backgroundDrainers = s.deviceAudit.backgroundDrainers.filter(
+          (i) => i.packageId !== d.packageId,
+        );
+        const totalReclaimableKb = bloatRamHogs.reduce((acc, item) => acc + item.pssKb, 0);
+        nextAudit = {
+          ...s.deviceAudit,
+          bloatRamHogs,
+          adwareSuspects,
+          backgroundDrainers,
+          totalReclaimableKb,
+        };
+      }
+
+      // Cascade to Running Processes & Foreground Report (disabled/removed apps stop immediately on Android)
+      const nextRunningProcesses = inactiveNow
+        ? s.runningProcesses.filter((p) => p.packageId !== d.packageId)
+        : s.runningProcesses;
+
+      const nextForegroundReport =
+        s.foregroundReport && inactiveNow
+          ? {
+              focusedPackage:
+                s.foregroundReport.focusedPackage === d.packageId
+                  ? null
+                  : s.foregroundReport.focusedPackage,
+              focusedActivity:
+                s.foregroundReport.focusedPackage === d.packageId
+                  ? null
+                  : s.foregroundReport.focusedActivity,
+              overlayWindows: s.foregroundReport.overlayWindows.filter(
+                (w) => w.packageId !== d.packageId,
+              ),
+            }
+          : s.foregroundReport;
+
+      // Invalidate stale cached Inspector details for mutated package
+      let nextDetailsCache = s.detailsCache;
+      if (s.detailsCache[d.packageId]) {
+        nextDetailsCache = { ...s.detailsCache };
+        delete nextDetailsCache[d.packageId];
+      }
+
       return {
         rows: nextRows,
         counts: recomputeCounts(nextRows),
         selectedPackages: nextSel,
+        deviceAudit: nextAudit,
+        runningProcesses: nextRunningProcesses,
+        foregroundReport: nextForegroundReport,
+        detailsCache: nextDetailsCache,
+        otaDriftItems: s.otaDriftItems.filter(
+          (it) => !(it.packageId === d.packageId && inactiveNow),
+        ),
+      };
+    }),
+  onPackageStopped: (p) =>
+    set((s) => {
+      if (p.viewGen !== s.activeViewGen) return s;
+      return {
+        runningProcesses: s.runningProcesses.filter((proc) => proc.packageId !== p.packageId),
       };
     }),
   onPackageDetails: (d) =>
@@ -780,89 +1070,186 @@ export const useAppStore = create<AppStoreState>((set) => ({
     })),
   onBatchFinished: (f) =>
     set((s) => {
-      const id = toastCounter++;
-      let notice: NoticeDto;
-      if (f.status === 'completed') {
-        notice = {
-          level: 'success',
-          en: `Completed ${f.succeeded} of ${f.total} app(s).`,
-          vi: `Hoàn tất: đã xử lý ${f.succeeded}/${f.total} ứng dụng.`,
-        };
-      } else if (f.status === 'cancelled') {
-        notice = {
-          level: 'info',
-          en: `Stopped: ${f.succeeded} completed, ${Math.max(0, f.total - f.succeeded)} skipped.`,
-          vi: `Đã dừng: ${f.succeeded} hoàn tất, ${Math.max(0, f.total - f.succeeded)} bỏ qua.`,
-        };
-      } else if (f.status === 'partialFailure') {
-        const failures = f.failures ?? [];
-        const first = failures[0];
-        if (first && f.succeeded === 0 && failures.length === 1) {
-          notice = {
-            level: 'error',
-            en: `Failed on ${first.friendlyName}: ${first.reasonEn}`,
-            vi: `Không thể xử lý ${first.friendlyName}: ${first.reasonVi}`,
+      const completedRaw = f.completedItems ?? [];
+      const failuresRaw = f.failures ?? [];
+      const primaryAction =
+        completedRaw[0]?.action ?? s.batchProgress.action ?? 'disable';
+
+      const items: CompletedAppItem[] = [
+        ...completedRaw.map((c) => {
+          const pssKb = s.auditPssByPkg[c.packageId];
+          return {
+            packageId: c.packageId,
+            friendlyName: c.friendlyName,
+            action: c.action,
+            detail: pssKb && pssKb >= 1024 ? `~${(pssKb / 1024).toFixed(0)} MB RAM` : undefined,
+            status: 'succeeded' as const,
           };
-        } else if (first) {
-          const moreEn = failures.length > 1 ? ` (+${failures.length - 1} more)` : '';
-          const moreVi = failures.length > 1 ? ` (+${failures.length - 1} lỗi khác)` : '';
-          notice = {
-            level: 'error',
-            en: `Finished: ${f.succeeded} succeeded, ${f.failed} failed - ${first.friendlyName}: ${first.reasonEn}${moreEn}`,
-            vi: `Hoàn tất một phần: ${f.succeeded} thành công, ${f.failed} lỗi - ${first.friendlyName}: ${first.reasonVi}${moreVi}`,
-          };
-        } else {
-          notice = {
-            level: 'error',
-            en: `Finished with notices: ${f.succeeded} succeeded, ${f.failed} failed.`,
-            vi: `Hoàn tất một phần: ${f.succeeded} thành công, ${f.failed} lỗi.`,
-          };
+        }),
+        ...failuresRaw.map((fail) => ({
+          packageId: fail.packageId,
+          friendlyName: fail.friendlyName,
+          action: primaryAction,
+          status: 'failed' as const,
+          errorReason: s.lang === 'vi' ? fail.reasonVi : fail.reasonEn,
+        })),
+      ];
+
+      const reclaimedEstKb = completedRaw.reduce(
+        (sum, c) =>
+          c.action === 'disable' || c.action === 'remove' || c.action === 'removeKeepData'
+            ? sum + (s.auditPssByPkg[c.packageId] ?? 0)
+            : sum,
+        0,
+      );
+
+      const actionTitlePair = (act: string, count: number): [string, string] => {
+        switch (act) {
+          case 'disable':
+            return [
+              `Disabled ${count} app${count === 1 ? '' : 's'} successfully`,
+              `Đã tắt thành công ${count} ứng dụng`,
+            ];
+          case 'remove':
+          case 'removeKeepData':
+            return [
+              `Removed ${count} app${count === 1 ? '' : 's'} successfully`,
+              `Đã gỡ thành công ${count} ứng dụng`,
+            ];
+          case 'enable':
+            return [
+              `Enabled ${count} app${count === 1 ? '' : 's'} successfully`,
+              `Đã bật lại thành công ${count} ứng dụng`,
+            ];
+          case 'restore':
+            return [
+              `Restored ${count} app${count === 1 ? '' : 's'} successfully`,
+              `Đã khôi phục thành công ${count} ứng dụng`,
+            ];
+          case 'resetUpdates':
+            return [
+              `Reset updates for ${count} app${count === 1 ? '' : 's'}`,
+              `Đã gỡ bản cập nhật cho ${count} ứng dụng`,
+            ];
+          default:
+            return [
+              `Completed ${count} app${count === 1 ? '' : 's'}`,
+              `Đã xử lý thành công ${count} ứng dụng`,
+            ];
         }
+      };
+
+      const outcome: ActionCompletionState['outcome'] =
+        f.status === 'completed'
+          ? 'success'
+          : f.status === 'cancelled'
+            ? 'cancelled'
+            : f.succeeded > 0
+              ? 'partial'
+              : 'error';
+
+      let titleEn: string;
+      let titleVi: string;
+      let subtitleEn: string | undefined;
+      let subtitleVi: string | undefined;
+
+      if (f.status === 'completed') {
+        [titleEn, titleVi] = actionTitlePair(primaryAction, f.succeeded);
+      } else if (f.status === 'cancelled') {
+        titleEn = `Stopped after ${f.succeeded} of ${f.total} app(s)`;
+        titleVi = `Đã dừng sau ${f.succeeded}/${f.total} ứng dụng`;
+        subtitleEn = `${Math.max(0, f.total - f.succeeded)} remaining app(s) were skipped safely.`;
+        subtitleVi = `Đã bỏ qua an toàn ${Math.max(0, f.total - f.succeeded)} ứng dụng còn lại.`;
+      } else if (f.status === 'partialFailure') {
+        titleEn = `${f.succeeded} succeeded, ${f.failed} failed`;
+        titleVi = `Hoàn tất một phần: ${f.succeeded} thành công, ${f.failed} lỗi`;
       } else {
-        const first = f.failures?.[0];
-        notice = {
-          level: 'error',
-          en: first
-            ? `Interrupted on ${first.friendlyName}: ${first.reasonEn}`
-            : `Interrupted after ${f.succeeded}/${f.total} app(s). Open Recovery to sync device.`,
-          vi: first
-            ? `Gián đoạn tại ${first.friendlyName}: ${first.reasonVi}`
-            : `Gián đoạn sau ${f.succeeded}/${f.total} ứng dụng. Mở Khôi phục để kiểm tra máy.`,
-        };
+        titleEn = `Interrupted after ${f.succeeded}/${f.total} app(s)`;
+        titleVi = `Bị gián đoạn sau ${f.succeeded}/${f.total} ứng dụng`;
+        subtitleEn = 'Open Recovery & Undo to verify device state.';
+        subtitleVi = 'Mở Khôi phục & Hoàn tác để đối chiếu trạng thái máy.';
       }
+
+      const canUndo =
+        f.succeeded > 0 &&
+        Boolean(f.opId) &&
+        (primaryAction === 'disable' ||
+          primaryAction === 'enable' ||
+          primaryAction === 'remove' ||
+          primaryAction === 'restore');
+
+      const actionCompletion: ActionCompletionState = {
+        id: toastCounter++,
+        kind: 'batch',
+        outcome,
+        primaryAction,
+        titleEn,
+        titleVi,
+        subtitleEn,
+        subtitleVi,
+        reclaimedEstKb: reclaimedEstKb >= 1024 ? reclaimedEstKb : undefined,
+        items,
+        opId: f.opId,
+        canUndo,
+        canRecheckAudit: Boolean(s.deviceAudit) && f.succeeded > 0,
+      };
+
       return {
         batchProgress: { ...EMPTY_BATCH },
         selectedPackages: {},
+        activeUndoProposal: null,
+        actionCompletion,
         unresolvedJournalCount:
           typeof f.unresolvedJournalCount === 'number'
             ? f.unresolvedJournalCount
             : s.unresolvedJournalCount,
-        toasts: [...s.toasts.slice(-3), { id, ...notice }],
       };
     }),
   onApkInstall: (apkInstall) =>
     set((s) => {
       if (!apkInstall.running && apkInstall.outcome) {
-        const id = toastCounter++;
         const lbl = apkInstall.label ?? 'APK';
+        if (apkInstall.outcome === 'succeeded') {
+          const splitNoteEn =
+            apkInstall.splitCount > 1 ? `${apkInstall.splitCount} split files installed` : undefined;
+          const splitNoteVi =
+            apkInstall.splitCount > 1 ? `Đã cài gói chia nhỏ (${apkInstall.splitCount} tệp)` : undefined;
+          return {
+            apkInstall,
+            apkInstallCancelRequested: false,
+            actionCompletion: {
+              id: toastCounter++,
+              kind: 'apkInstall',
+              outcome: 'success',
+              primaryAction: 'installApk',
+              titleEn: 'APK Installed Successfully',
+              titleVi: 'Cài đặt APK thành công',
+              subtitleEn: splitNoteEn,
+              subtitleVi: splitNoteVi,
+              items: [
+                {
+                  packageId: lbl,
+                  friendlyName: lbl,
+                  action: 'installApk',
+                  status: 'succeeded',
+                },
+              ],
+            },
+          };
+        }
+        const id = toastCounter++;
         const notice: NoticeDto =
-          apkInstall.outcome === 'succeeded'
+          apkInstall.outcome === 'cancelled'
             ? {
-                level: 'success',
-                en: `Installed ${lbl} successfully.`,
-                vi: `Đã cài đặt ${lbl} thành công.`,
+                level: 'info',
+                en: `Cancelled installing ${lbl}.`,
+                vi: `Đã hủy cài đặt ${lbl}.`,
               }
-            : apkInstall.outcome === 'cancelled'
-              ? {
-                  level: 'info',
-                  en: `Cancelled installing ${lbl}.`,
-                  vi: `Đã hủy cài đặt ${lbl}.`,
-                }
-              : {
-                  level: 'error',
-                  en: `Install ${lbl}: ${apkInstall.detail ?? apkInstall.outcome}`,
-                  vi: `Cài đặt ${lbl}: ${apkInstall.detail ?? apkInstall.outcome}`,
-                };
+            : {
+                level: 'error',
+                en: `Install ${lbl}: ${apkInstall.detail ?? apkInstall.outcome}`,
+                vi: `Cài đặt ${lbl}: ${apkInstall.detail ?? apkInstall.outcome}`,
+              };
         return {
           apkInstall,
           apkInstallCancelRequested: false,
@@ -883,4 +1270,16 @@ export const useAppStore = create<AppStoreState>((set) => ({
     set({ unresolvedJournalCount: payload?.unresolvedCount ?? 0 }),
   onCatalogStatus: (c) =>
     set({ installedCatalogs: c.installedCatalogs, catalogUpdating: c.updating }),
+  onAdTrapEvent: (e) =>
+    set((s) => ({
+      adTrapRunning: e.running,
+      adTrapRemainingSecs: e.remainingSecs,
+      adTrapHits: e.hit ? [e.hit, ...s.adTrapHits].slice(0, 25) : s.adTrapHits,
+    })),
+  onOtaDrift: (d) =>
+    set((s) => {
+      if (d.viewGen !== s.activeViewGen) return s;
+      return { otaDriftItems: d.items, otaDriftDismissed: false };
+    }),
+  onQrPairingStatus: (qrPairingStatus) => set({ qrPairingStatus }),
 }));

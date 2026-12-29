@@ -219,10 +219,10 @@ pub fn validate_tweak_plan(
                             hostname: Some(host.clone()),
                         },
                         Some(format!(
-                            "Routes system DNS queries over TLS to '{host}'. You can switch back to Automatic anytime."
+                            "Routes your phone's DNS through '{host}' to block ads across apps and websites without a VPN. You can switch back to Automatic anytime."
                         )),
                         Some(format!(
-                            "Chuyển DNS toàn hệ thống sang '{host}' qua TLS (chặn quảng cáo không cần VPN). Có thể quay lại Tự động bất cứ lúc nào."
+                            "Chuyển máy chủ DNS của máy sang '{host}' để chặn quảng cáo trên web và trong ứng dụng (không cần cài VPN). Có thể quay lại Tự động bất cứ lúc nào."
                         )),
                     )
                 }
@@ -276,11 +276,11 @@ pub fn validate_tweak_plan(
         SystemTweakAction::SafeReboot { target } => (
             SystemTweakAction::SafeReboot { target },
             Some(format!(
-                "Reboots your phone ({}). Active ADB connection will disconnect until the phone starts back up.",
+                "Reboots your phone ({}). Connection will pause briefly until the phone turns back on.",
                 target.label_en()
             )),
             Some(
-                "Điện thoại sẽ khởi động lại và tạm ngắt kết nối ADB cho đến khi bật lên lại."
+                "Điện thoại sẽ khởi động lại và tạm ngắt kết nối cho đến khi máy bật lên lại."
                     .to_string(),
             ),
         ),

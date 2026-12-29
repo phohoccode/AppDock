@@ -33,6 +33,7 @@ pub use server::{
 };
 pub use sync::{RemoteStat, TransferProgress};
 pub use wireless::{
-    ADB_TLS_CONNECT_SERVICE, ADB_TLS_PAIRING_SERVICE, DEFAULT_ADB_TCPIP_PORT, WirelessAdbService,
-    WirelessServiceKind, discover_wireless_services,
+    ADB_TLS_CONNECT_SERVICE, ADB_TLS_PAIRING_SERVICE, DEFAULT_ADB_TCPIP_PORT, QrPairingSession,
+    QrPairingStage, WirelessAdbService, WirelessServiceKind, discover_wireless_services,
+    wait_for_qr_pairing_and_connect,
 };

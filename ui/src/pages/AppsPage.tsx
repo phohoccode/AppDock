@@ -13,6 +13,7 @@ import {
   Loader2,
   PanelRightClose,
   PanelRightOpen,
+  ShieldAlert,
   Smartphone,
   X,
 } from 'lucide-react';
@@ -111,6 +112,9 @@ export function AppsPage({
   const catalogUpdating = useAppStore((s) => s.catalogUpdating);
   const uadBannerDismissed = useAppStore((s) => s.uadBannerDismissed);
   const setUadBannerDismissed = useAppStore((s) => s.setUadBannerDismissed);
+  const otaDriftItems = useAppStore((s) => s.otaDriftItems);
+  const otaDriftDismissed = useAppStore((s) => s.otaDriftDismissed);
+  const setOtaDriftDismissed = useAppStore((s) => s.setOtaDriftDismissed);
   const setActiveUtilitySheet = useAppStore((s) => s.setActiveUtilitySheet);
   const unresolvedJournalCount = useAppStore((s) => s.unresolvedJournalCount);
   const includeCommunitySafeToClean = useAppStore((s) => s.includeCommunitySafeToClean);
@@ -180,6 +184,11 @@ export function AppsPage({
     rows.length > 0 &&
     !hasExternalUad &&
     !uadBannerDismissed;
+  const showOtaDriftStrip =
+    Boolean(activeDevice) &&
+    !loadingPackages &&
+    otaDriftItems.length > 0 &&
+    !otaDriftDismissed;
 
   // Listen for native Ctrl+K / Ctrl+F search focus shortcut
   useEffect(() => {
@@ -334,7 +343,7 @@ export function AppsPage({
             </h1>
             <span className="type-footnote text-[var(--text-muted)] tabular-nums truncate">
               {counts.total} {t(lang, 'total', 'tổng')} · {counts.user}{' '}
-              {t(lang, 'user', 'người dùng')} · {counts.system + counts.updatedSystem}{' '}
+              {t(lang, 'installed', 'cài thêm')} · {counts.system + counts.updatedSystem}{' '}
               {t(lang, 'system', 'hệ thống')}
             </span>
           </div>
@@ -419,6 +428,61 @@ export function AppsPage({
           />
         </div>
 
+        {/* OTA Bloatware Guard Flat 1-Line Strip (shown only when previously cleaned apps re-enabled) */}
+        <AnimatePresence>
+          {showOtaDriftStrip && (
+            <motion.section
+              key="ota-drift-banner"
+              aria-label={t(lang, 'Re-enabled Apps Alert', 'Ứng dụng từng tắt vừa tự bật lại')}
+              initial={reduced ? false : { opacity: 0, y: -4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={reduced ? undefined : { opacity: 0, y: -4 }}
+              transition={reduced ? INSTANT_TRANSITION : SPRING_GENTLE}
+              className="shrink-0 mt-2.5 rounded-[var(--radius-panel)] bg-[var(--warning-soft)] border border-[color-mix(in_srgb,var(--warning)_32%,transparent)] px-3.5 py-2 flex flex-wrap items-center justify-between gap-2"
+            >
+              <div className="flex items-center gap-2 min-w-0 flex-1">
+                <ShieldAlert size={15} className="text-[var(--warning)] shrink-0" />
+                <span className="text-[13.5px] font-medium text-[var(--text-primary)] truncate">
+                  {t(
+                    lang,
+                    `${otaDriftItems.length} previously disabled app(s) turned back on (${otaDriftItems
+                      .slice(0, 2)
+                      .map((i) => i.friendlyName)
+                      .join(', ')}${otaDriftItems.length > 2 ? ', …' : ''}).`,
+                    `${otaDriftItems.length} ứng dụng bạn từng tắt vừa tự bật lại (${otaDriftItems
+                      .slice(0, 2)
+                      .map((i) => i.friendlyName)
+                      .join(', ')}${otaDriftItems.length > 2 ? ', …' : ''}).`,
+                  )}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <AppleButton
+                  variant="primary"
+                  size="compact"
+                  onClick={() =>
+                    onRequestDryRun(
+                      otaDriftItems.map((i) => ({
+                        packageId: i.packageId,
+                        action: 'disable',
+                      })),
+                    )
+                  }
+                >
+                  {t(lang, 'Review & Re-disable', 'Xem & Tắt lại')}
+                </AppleButton>
+                <AppleIconButton
+                  size="sm"
+                  aria-label={t(lang, 'Dismiss OTA alert', 'Ẩn cảnh báo OTA')}
+                  onClick={() => setOtaDriftDismissed(true)}
+                >
+                  <X size={14} />
+                </AppleIconButton>
+              </div>
+            </motion.section>
+          )}
+        </AnimatePresence>
+
         {/* Optional Community App Dictionary (UAD-NG) Flat Inline Strip */}
         <AnimatePresence>
           {showUadOnboarding && (
@@ -442,14 +506,14 @@ export function AppsPage({
                     <div className="text-[14px] font-semibold text-[var(--text-primary)]">
                       {t(
                         lang,
-                        'Add Community App Dictionary (UAD-NG)',
-                        'Bổ sung Từ điển nhận diện cộng đồng (UAD-NG)',
+                        'Add Community App Descriptions (UAD-NG)',
+                        'Xem thêm mô tả ứng dụng từ cộng đồng (UAD-NG)',
                       )}
                       {coverage.totalPackages > 0 && (
                         <span className="ml-2 font-normal text-[13px] text-[var(--text-muted)] tabular-nums">
-                          ({coverage.classifiedPercent.toFixed(1)}%{' '}
-                          {t(lang, 'recognized', 'đã nhận diện')} · {coverage.unknownPackages}{' '}
-                          {t(lang, 'unknown', 'chưa rõ')})
+                          ({t(lang, 'Described', 'Đã có mô tả')}:{' '}
+                          {coverage.classifiedPercent.toFixed(1)}% · {coverage.unknownPackages}{' '}
+                          {t(lang, 'not described yet', 'chưa có mô tả')})
                         </span>
                       )}
                     </div>

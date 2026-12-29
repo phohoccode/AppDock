@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   BatteryCharging,
+  CheckCircle2,
   Cpu,
   Gauge,
   Globe,
@@ -10,15 +11,26 @@ import {
   Power,
   Radar,
   RefreshCw,
+  ShieldAlert,
   ShieldBan,
   Smartphone,
+  Sparkles,
   Square,
+  Stethoscope,
+  Trash2,
 } from 'lucide-react';
 import { desktopApi } from '../api/tauri';
-import { formatBytes, t } from '../lib/i18n';
+import {
+  formatBatteryHealth,
+  formatBatteryStatus,
+  formatBytes,
+  formatPrivateDnsStatus,
+  formatProcessCategory,
+  t,
+} from '../lib/i18n';
 import { useAppStore } from '../store/useAppStore';
-import type { PrivateDnsMode, SystemTweakAction } from '../types/ipc';
-import { AppleButton, AppleCard, AppleInput, PillBadge } from '../components/AppleControls';
+import type { ActionItemInput, PrivateDnsMode, SystemTweakAction } from '../types/ipc';
+import { AppleButton, AppleCard, AppleCheckbox, AppleInput, PillBadge } from '../components/AppleControls';
 
 function formatKb(kb: number | null | undefined): string {
   if (kb == null || kb < 0) return '-';
@@ -30,7 +42,11 @@ function pct(used: number | null, total: number | null): number {
   return Math.max(0, Math.min(100, Math.round((used / total) * 100)));
 }
 
-export function SystemPage() {
+export function SystemPage({
+  onRequestDryRun,
+}: {
+  onRequestDryRun: (items: ActionItemInput[]) => void;
+}) {
   const lang = useAppStore((s) => s.lang);
   const activeDevice = useAppStore((s) => s.activeDevice);
   const rows = useAppStore((s) => s.rows);
@@ -38,10 +54,22 @@ export function SystemPage() {
   const safetyMode = useAppStore((s) => s.safetyMode);
   const deviceHealth = useAppStore((s) => s.deviceHealth);
   const setDeviceHealth = useAppStore((s) => s.setDeviceHealth);
+  const deviceAudit = useAppStore((s) => s.deviceAudit);
+  const setDeviceAudit = useAppStore((s) => s.setDeviceAudit);
+  const auditBaselineMemKb = useAppStore((s) => s.auditBaselineMemKb);
+  const auditBaselineServices = useAppStore((s) => s.auditBaselineServices);
+  const setAuditBaseline = useAppStore((s) => s.setAuditBaseline);
   const foregroundReport = useAppStore((s) => s.foregroundReport);
   const setForegroundReport = useAppStore((s) => s.setForegroundReport);
   const runningProcesses = useAppStore((s) => s.runningProcesses);
   const setRunningProcesses = useAppStore((s) => s.setRunningProcesses);
+  const adTrapRunning = useAppStore((s) => s.adTrapRunning);
+  const adTrapRemainingSecs = useAppStore((s) => s.adTrapRemainingSecs);
+  const adTrapHits = useAppStore((s) => s.adTrapHits);
+  const clearAdTrapHits = useAppStore((s) => s.clearAdTrapHits);
+  const restrictedPkgs = useAppStore((s) => s.restrictedPackages);
+  const restrictFailedPkgs = useAppStore((s) => s.restrictFailedPackages);
+  const recordRestrictBackgroundResult = useAppStore((s) => s.recordRestrictBackgroundResult);
   const setTweakPlanPreview = useAppStore((s) => s.setTweakPlanPreview);
   const setFocusedPackage = useAppStore((s) => s.setFocusedPackage);
   const setInspectorOpen = useAppStore((s) => s.setInspectorOpen);
@@ -49,13 +77,33 @@ export function SystemPage() {
   const pushToast = useAppStore((s) => s.pushToast);
 
   const [loadingHealth, setLoadingHealth] = useState(false);
+  const [loadingAudit, setLoadingAudit] = useState(false);
+  const [selectedHogs, setSelectedHogs] = useState<Record<string, true>>({});
+  const [restrictingAllBg, setRestrictingAllBg] = useState(false);
   const [loadingCulprit, setLoadingCulprit] = useState(false);
+  const [togglingTrap, setTogglingTrap] = useState(false);
   const [loadingProcs, setLoadingProcs] = useState(false);
   const [restrictingPkg, setRestrictingPkg] = useState<string | null>(null);
-  const [restrictedPkgs, setRestrictedPkgs] = useState<Record<string, true>>({});
-  const [restrictFailedPkgs, setRestrictFailedPkgs] = useState<Record<string, string>>({});
   const [tweakBusy, setTweakBusy] = useState(false);
   const [customDns, setCustomDns] = useState('');
+
+  // Keep selectedHogs strictly synced whenever deviceAudit changes (e.g. after disabling apps)
+  useEffect(() => {
+    if (!deviceAudit) {
+      setSelectedHogs({});
+      return;
+    }
+    const validIds = new Set(deviceAudit.bloatRamHogs.map((h) => h.packageId));
+    setSelectedHogs((prev) => {
+      let changed = false;
+      const next: Record<string, true> = {};
+      for (const id of Object.keys(prev)) {
+        if (validIds.has(id)) next[id] = true;
+        else changed = true;
+      }
+      return changed ? next : prev;
+    });
+  }, [deviceAudit]);
 
   const rowByPkg = useMemo(() => {
     const m = new Map<string, (typeof rows)[number]>();
@@ -88,6 +136,83 @@ export function SystemPage() {
     }
   }, [activeDevice, deviceHealth, loadingHealth, refreshHealth]);
 
+  const handleRunAudit = async (resetBaseline = false) => {
+    if (!activeDevice || loadingAudit) return;
+    setLoadingAudit(true);
+    try {
+      const report = await desktopApi.runDeviceAudit();
+      if (resetBaseline || auditBaselineMemKb === null) {
+        setAuditBaseline(report.memAvailableKb, report.activeServicesCount);
+      }
+      setDeviceAudit(report);
+      const initialSel: Record<string, true> = {};
+      for (const item of report.bloatRamHogs) {
+        if (item.tier === 'recommended') {
+          initialSel[item.packageId] = true;
+        }
+      }
+      setSelectedHogs(initialSel);
+    } catch (e) {
+      pushToast({ level: 'error', en: String(e), vi: String(e) });
+    } finally {
+      setLoadingAudit(false);
+    }
+  };
+
+  const toggleHog = (packageId: string) => {
+    setSelectedHogs((prev) => {
+      const next = { ...prev };
+      if (next[packageId]) delete next[packageId];
+      else next[packageId] = true;
+      return next;
+    });
+  };
+
+  const handleReviewSelectedHogs = () => {
+    if (!deviceAudit) return;
+    const items: ActionItemInput[] = deviceAudit.bloatRamHogs
+      .filter((h) => Boolean(selectedHogs[h.packageId]))
+      .map((h) => ({ packageId: h.packageId, action: 'disable' }));
+    if (items.length === 0) return;
+    onRequestDryRun(items);
+  };
+
+  const handleRestrictAllDrainers = async () => {
+    if (!deviceAudit || restrictingAllBg) return;
+    const targets = deviceAudit.backgroundDrainers
+      .map((d) => d.packageId)
+      .filter((pid) => !restrictedPkgs[pid]);
+    if (targets.length === 0) return;
+    setRestrictingAllBg(true);
+    try {
+      const report = await desktopApi.batchRestrictBackground({
+        packageIds: targets,
+        mode: safetyMode,
+      });
+      recordRestrictBackgroundResult(report, { showCompletionModal: true });
+    } catch (e) {
+      pushToast({ level: 'error', en: String(e), vi: String(e) });
+    } finally {
+      setRestrictingAllBg(false);
+    }
+  };
+
+  const handleToggleAdTrap = async () => {
+    if (!activeDevice || togglingTrap) return;
+    setTogglingTrap(true);
+    try {
+      if (adTrapRunning) {
+        await desktopApi.stopLiveAdTrap();
+      } else {
+        await desktopApi.startLiveAdTrap(30);
+      }
+    } catch (e) {
+      pushToast({ level: 'error', en: String(e), vi: String(e) });
+    } finally {
+      setTogglingTrap(false);
+    }
+  };
+
   const handleFindAdCulprit = async () => {
     if (!activeDevice) return;
     setLoadingCulprit(true);
@@ -114,7 +239,6 @@ export function SystemPage() {
     try {
       const list = await desktopApi.loadRunningProcesses();
       setRunningProcesses(list);
-      setRestrictFailedPkgs({});
       if (list.length === 0) {
         pushToast({
           level: 'info',
@@ -166,22 +290,10 @@ export function SystemPage() {
         packageIds: [packageId],
         mode: safetyMode,
       });
+      recordRestrictBackgroundResult(report, { showCompletionModal: false });
       if (report.succeeded.includes(packageId)) {
-        setRestrictedPkgs((prev) => ({ ...prev, [packageId]: true }));
-        setRestrictFailedPkgs((prev) => {
-          if (!prev[packageId]) return prev;
-          const next = { ...prev };
-          delete next[packageId];
-          return next;
-        });
         // Refresh cached package details immediately so Inspector reflects the live state
         void desktopApi.inspectPackage(packageId).catch(() => undefined);
-      } else {
-        const reason =
-          report.failed.find((f) => f.packageId === packageId)?.reason ??
-          report.blocked.find((b) => b.packageId === packageId)?.reason ??
-          t(lang, 'Could not restrict background activity', 'Không thể chặn chạy ngầm');
-        setRestrictFailedPkgs((prev) => ({ ...prev, [packageId]: reason }));
       }
     } catch (e) {
       pushToast({ level: 'error', en: String(e), vi: String(e) });
@@ -220,10 +332,11 @@ export function SystemPage() {
       : null;
   const dataPct = pct(dataUsedKb, deviceHealth?.dataTotalKb ?? null);
 
-  const activeDnsLabel =
-    deviceHealth?.privateDnsMode === 'hostname' && deviceHealth.privateDnsSpecifier
-      ? deviceHealth.privateDnsSpecifier
-      : deviceHealth?.privateDnsMode || t(lang, 'Default', 'Mặc định');
+  const activeDnsLabel = formatPrivateDnsStatus(
+    deviceHealth?.privateDnsMode,
+    deviceHealth?.privateDnsSpecifier,
+    lang,
+  );
 
   const animScaleLabel =
     deviceHealth?.windowAnimationScale != null
@@ -274,6 +387,360 @@ export function SystemPage() {
           </div>
         </div>
 
+        {/* Section 0: Phone Speed & Cleanup Check */}
+        <div aria-label={t(lang, 'Phone Speed & Cleanup Check', 'Kiểm tra máy chậm & dọn nhanh')}>
+          <h2 className="type-section-label px-1 mb-1.5">
+            {t(lang, 'Phone Speed & Cleanup Check', 'Kiểm tra máy chậm & dọn nhanh')}
+          </h2>
+          <AppleCard padded={false} className="divide-y divide-[var(--border)]">
+            <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5 flex-1 min-w-[240px]">
+                <Stethoscope size={16} className="text-[var(--accent)] shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <div className="type-body font-medium text-[var(--text-primary)]">
+                    {t(
+                      lang,
+                      'Find what slows down your phone or drains battery',
+                      'Tìm nguyên nhân làm máy chậm hoặc nhanh hết pin',
+                    )}
+                  </div>
+                  <p className="type-footnote text-[var(--text-muted)] mt-0.5">
+                    {t(
+                      lang,
+                      'Finds preinstalled apps using RAM, hidden ad apps, and heavy background apps. You always review before applying.',
+                      'Tự động tìm ứng dụng cài sẵn đang ngốn RAM, app quảng cáo ẩn và app chạy nền nặng. Bạn luôn được xem lại trước khi áp dụng.',
+                    )}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {deviceAudit && (
+                  <AppleButton
+                    variant="secondary"
+                    disabled={loadingAudit}
+                    icon={
+                      loadingAudit ? (
+                        <Loader2 size={14} className="animate-spin text-[var(--accent)]" />
+                      ) : (
+                        <RefreshCw size={14} className="text-[var(--text-muted)]" />
+                      )
+                    }
+                    onClick={() => void handleRunAudit(false)}
+                  >
+                    {t(lang, 'Re-check Impact', 'Đo lại hiệu quả')}
+                  </AppleButton>
+                )}
+                <AppleButton
+                  variant="primary"
+                  disabled={loadingAudit}
+                  icon={
+                    loadingAudit ? (
+                      <Loader2 size={14} className="animate-spin" />
+                    ) : (
+                      <Sparkles size={14} />
+                    )
+                  }
+                  onClick={() => void handleRunAudit(true)}
+                >
+                  {loadingAudit
+                    ? t(lang, 'Diagnosing...', 'Đang chẩn đoán...')
+                    : t(lang, 'Diagnose Phone', 'Chẩn đoán máy')}
+                </AppleButton>
+              </div>
+            </div>
+
+            {deviceAudit && (() => {
+              const selectedHogCount = deviceAudit.bloatRamHogs.filter(
+                (h) => Boolean(selectedHogs[h.packageId]),
+              ).length;
+              const memDeltaKb =
+                auditBaselineMemKb !== null && deviceAudit.memAvailableKb !== null
+                  ? deviceAudit.memAvailableKb - auditBaselineMemKb
+                  : null;
+              const svcDelta =
+                auditBaselineServices !== null
+                  ? deviceAudit.activeServicesCount - auditBaselineServices
+                  : null;
+              const showImpactDelta =
+                (memDeltaKb !== null && Math.abs(memDeltaKb) >= 1024) ||
+                (svcDelta !== null && svcDelta !== 0);
+              const totalFindings =
+                deviceAudit.bloatRamHogs.length +
+                deviceAudit.adwareSuspects.length +
+                deviceAudit.backgroundDrainers.length;
+
+              return (
+                <>
+                  {/* Summary + Optional Before -> After Impact Banner */}
+                  <div className="px-4 py-2.5 bg-[var(--bg-surface)] flex flex-wrap items-center justify-between gap-2 text-[13px]">
+                    <div className="flex flex-wrap items-center gap-3 tabular-nums text-[var(--text-muted)]">
+                      <span>
+                        {t(lang, 'Free RAM', 'RAM trống')}:{' '}
+                        <strong className="text-[var(--text-primary)]">
+                          {formatKb(deviceAudit.memAvailableKb)}
+                        </strong>
+                      </span>
+                      <span>
+                        {t(lang, 'Background tasks', 'Tác vụ nền')}:{' '}
+                        <strong className="text-[var(--text-primary)]">
+                          {deviceAudit.activeServicesCount}
+                        </strong>
+                      </span>
+                      {deviceAudit.totalReclaimableKb > 0 && (
+                        <span>
+                          {t(lang, 'Reclaimable', 'Có thể giải phóng')}:{' '}
+                          <strong className="text-[var(--accent)]">
+                            ~{(deviceAudit.totalReclaimableKb / 1024).toFixed(0)} MB
+                          </strong>
+                        </span>
+                      )}
+                    </div>
+                    {showImpactDelta && (
+                      <div className="inline-flex items-center gap-2 font-medium tabular-nums">
+                        {memDeltaKb !== null && Math.abs(memDeltaKb) >= 1024 && (
+                          <PillBadge
+                            label={`${t(lang, 'Free RAM', 'RAM trống')}: ${formatKb(auditBaselineMemKb)} → ${formatKb(deviceAudit.memAvailableKb)} (${memDeltaKb > 0 ? '+' : ''}${(memDeltaKb / 1024).toFixed(0)} MB)`}
+                            tone={memDeltaKb > 0 ? 'success' : 'neutral'}
+                          />
+                        )}
+                        {svcDelta !== null && svcDelta !== 0 && (
+                          <PillBadge
+                            label={`${t(lang, 'Tasks', 'Tác vụ nền')}: ${auditBaselineServices} → ${deviceAudit.activeServicesCount} (${svcDelta > 0 ? '+' : ''}${svcDelta})`}
+                            tone={svcDelta < 0 ? 'success' : 'neutral'}
+                          />
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {totalFindings === 0 ? (
+                    <div className="px-4 py-3 flex items-center gap-2 text-[13.5px] text-[var(--success)]">
+                      <CheckCircle2 size={15} className="shrink-0" />
+                      <span>
+                        {t(
+                          lang,
+                          'Your phone looks clean — no unnecessary RAM hogs or hidden ad apps found.',
+                          'Điện thoại đang gọn gàng — không phát hiện ứng dụng cài sẵn ngốn RAM hay app quảng cáo ẩn nào.',
+                        )}
+                      </span>
+                    </div>
+                  ) : (
+                    <>
+                      {/* Group 1: Preinstalled Apps Using RAM */}
+                      {deviceAudit.bloatRamHogs.length > 0 && (
+                        <div className="px-4 py-3 flex flex-col gap-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="type-subheadline font-semibold text-[var(--text-primary)]">
+                              {t(lang, 'Preinstalled Apps Using RAM', 'Ứng dụng cài sẵn đang ngốn RAM')} (
+                              {deviceAudit.bloatRamHogs.length})
+                            </div>
+                            <AppleButton
+                              variant="primary"
+                              size="compact"
+                              disabled={selectedHogCount === 0}
+                              onClick={handleReviewSelectedHogs}
+                            >
+                              {t(
+                                lang,
+                                `Review & Disable (${selectedHogCount})`,
+                                `Tắt ${selectedHogCount} ứng dụng đã chọn...`,
+                              )}
+                            </AppleButton>
+                          </div>
+                          <div className="divide-y divide-[var(--border)]">
+                            {deviceAudit.bloatRamHogs.map((item) => (
+                              <div
+                                key={item.packageId}
+                                className="py-2 flex flex-wrap items-center justify-between gap-2 text-[13.5px]"
+                              >
+                                <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                                  <AppleCheckbox
+                                    size="sm"
+                                    checked={Boolean(selectedHogs[item.packageId])}
+                                    onChange={() => toggleHog(item.packageId)}
+                                    label=""
+                                    aria-label={item.friendlyName}
+                                    className="mt-0.5"
+                                  />
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <span className="font-semibold text-[var(--text-primary)] truncate">
+                                        {item.friendlyName}
+                                      </span>
+                                      <PillBadge
+                                        label={
+                                          item.tier === 'recommended'
+                                            ? t(lang, 'Safe', 'Nên dọn')
+                                            : t(lang, 'Optional', 'Tùy chọn')
+                                        }
+                                        tone={item.tier === 'recommended' ? 'success' : 'neutral'}
+                                      />
+                                      {item.hasBackgroundService && (
+                                        <PillBadge
+                                          label={t(lang, 'Background', 'Đang chạy nền')}
+                                          tone="warning"
+                                        />
+                                      )}
+                                    </div>
+                                    <div className="type-footnote text-[var(--text-muted)] truncate">
+                                      {lang === 'vi' ? item.reasonVi : item.reasonEn}
+                                    </div>
+                                  </div>
+                                </div>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <span className="font-mono-code text-[12.5px] font-semibold text-[var(--text-primary)] tabular-nums">
+                                    {(item.pssKb / 1024).toFixed(1)} MB
+                                  </span>
+                                  <AppleButton
+                                    variant="ghost"
+                                    size="compact"
+                                    onClick={() => jumpToInspect(item.packageId)}
+                                  >
+                                    {t(lang, 'Inspect', 'Xem')}
+                                  </AppleButton>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Group 2: Adware / Hidden Suspects */}
+                      {deviceAudit.adwareSuspects.length > 0 && (
+                        <div className="px-4 py-3 flex flex-col gap-2">
+                          <div className="flex items-center gap-1.5 type-subheadline font-semibold text-[var(--warning)]">
+                            <ShieldAlert size={14} />
+                            <span>
+                              {t(lang, 'Adware / Hidden App Suspects', 'Ứng dụng nghi ngờ quảng cáo / ẩn')} (
+                              {deviceAudit.adwareSuspects.length})
+                            </span>
+                          </div>
+                          <div className="divide-y divide-[var(--border)]">
+                            {deviceAudit.adwareSuspects.map((item) => (
+                              <div
+                                key={item.packageId}
+                                className="py-2 flex flex-wrap items-center justify-between gap-2 text-[13.5px]"
+                              >
+                                <div className="min-w-0 flex-1">
+                                  <div className="font-semibold text-[var(--text-primary)] truncate">
+                                    {item.friendlyName}{' '}
+                                    <span className="font-mono-code font-normal text-[12px] text-[var(--text-muted)]">
+                                      ({item.packageId})
+                                    </span>
+                                  </div>
+                                  <div className="type-footnote text-[var(--text-muted)]">
+                                    {lang === 'vi' ? item.reasonVi : item.reasonEn}
+                                  </div>
+                                </div>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <AppleButton
+                                    variant="ghost"
+                                    size="compact"
+                                    onClick={() => jumpToInspect(item.packageId)}
+                                  >
+                                    {t(lang, 'Inspect', 'Xem')}
+                                  </AppleButton>
+                                  <AppleButton
+                                    variant="danger"
+                                    size="compact"
+                                    icon={<Trash2 size={12} />}
+                                    onClick={() =>
+                                      onRequestDryRun([
+                                        { packageId: item.packageId, action: 'remove' },
+                                      ])
+                                    }
+                                  >
+                                    {t(lang, 'Remove...', 'Gỡ...')}
+                                  </AppleButton>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Group 3: Heavy Background Drainers */}
+                      {deviceAudit.backgroundDrainers.length > 0 && (
+                        <div className="px-4 py-3 flex flex-col gap-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="type-subheadline font-semibold text-[var(--text-primary)]">
+                              {t(lang, 'Heavy Background Drainers', 'Ứng dụng chạy ngầm nặng')} (
+                              {deviceAudit.backgroundDrainers.length})
+                            </div>
+                            <AppleButton
+                              variant="secondary"
+                              size="compact"
+                              disabled={restrictingAllBg}
+                              icon={
+                                restrictingAllBg ? (
+                                  <Loader2 size={12} className="animate-spin text-[var(--accent)]" />
+                                ) : (
+                                  <ShieldBan size={12} className="text-[var(--warning)]" />
+                                )
+                              }
+                              onClick={() => void handleRestrictAllDrainers()}
+                            >
+                              {t(
+                                lang,
+                                `Restrict All (${deviceAudit.backgroundDrainers.length})`,
+                                `Chặn ngầm tất cả (${deviceAudit.backgroundDrainers.length})`,
+                              )}
+                            </AppleButton>
+                          </div>
+                          <div className="divide-y divide-[var(--border)]">
+                            {deviceAudit.backgroundDrainers.map((item) => {
+                              const isRestricted = Boolean(restrictedPkgs[item.packageId]);
+                              return (
+                                <div
+                                  key={item.packageId}
+                                  className="py-2 flex flex-wrap items-center justify-between gap-2 text-[13.5px]"
+                                >
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <span className="font-semibold text-[var(--text-primary)] truncate">
+                                        {item.friendlyName}
+                                      </span>
+                                      {isRestricted && (
+                                        <PillBadge
+                                          label={t(lang, 'Restricted', 'Đã chặn ngầm')}
+                                          tone="success"
+                                        />
+                                      )}
+                                    </div>
+                                    <div className="type-footnote text-[var(--text-muted)] truncate">
+                                      {lang === 'vi' ? item.reasonVi : item.reasonEn}
+                                    </div>
+                                  </div>
+                                  <div className="flex items-center gap-1.5 shrink-0">
+                                    <span className="font-mono-code text-[12.5px] font-semibold text-[var(--text-primary)] tabular-nums">
+                                      {(item.pssKb / 1024).toFixed(1)} MB
+                                    </span>
+                                    <AppleButton
+                                      variant={isRestricted ? 'toggle' : 'secondary'}
+                                      active={isRestricted}
+                                      size="compact"
+                                      disabled={Boolean(restrictingPkg) || restrictingAllBg}
+                                      onClick={() => void handleRestrictSingle(item.packageId)}
+                                    >
+                                      {isRestricted
+                                        ? t(lang, 'Restricted', 'Đã chặn')
+                                        : t(lang, 'Restrict', 'Chặn ngầm')}
+                                    </AppleButton>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </>
+              );
+            })()}
+          </AppleCard>
+        </div>
+
         {/* Section 1: Device Health */}
         <div aria-label={t(lang, 'Device Health', 'Sức khỏe thiết bị')}>
           <h2 className="type-section-label px-1 mb-1.5">
@@ -301,7 +768,10 @@ export function SystemPage() {
                     : ''}
                 </div>
                 <div className="type-footnote text-[var(--text-muted)]">
-                  {[deviceHealth?.batteryStatus, deviceHealth?.batteryHealth]
+                  {[
+                    formatBatteryStatus(deviceHealth?.batteryStatus, lang),
+                    formatBatteryHealth(deviceHealth?.batteryHealth, lang),
+                  ]
                     .filter(Boolean)
                     .join(' · ') || '-'}
                 </div>
@@ -355,13 +825,17 @@ export function SystemPage() {
 
             <div className="px-4 py-2.5 grid grid-cols-3 gap-3 text-[13px]">
               <div>
-                <div className="text-[var(--text-muted)]">CPU ABI</div>
+                <div className="text-[var(--text-muted)]">
+                  {t(lang, 'Chip Architecture', 'Kiến trúc chip')}
+                </div>
                 <div className="font-mono-code text-[var(--text-primary)] mt-0.5">
                   {deviceHealth?.abi || '-'}
                 </div>
               </div>
               <div>
-                <div className="text-[var(--text-muted)]">{t(lang, 'Hardware', 'Phần cứng')}</div>
+                <div className="text-[var(--text-muted)]">
+                  {t(lang, 'Processor', 'Chip xử lý')}
+                </div>
                 <div className="font-mono-code text-[var(--text-primary)] mt-0.5">
                   {deviceHealth?.hardware || '-'}
                 </div>
@@ -376,42 +850,179 @@ export function SystemPage() {
           </AppleCard>
         </div>
 
-        {/* Section 2: Popup Ad Culprit Finder */}
-        <div aria-label={t(lang, 'Popup Ad Culprit Finder', 'Bắt ứng dụng gây quảng cáo')}>
+        {/* Section 2: Pop-up Ad Finder */}
+        <div aria-label={t(lang, 'Pop-up Ad Finder', 'Tìm ứng dụng gây quảng cáo bật lên')}>
           <h2 className="type-section-label px-1 mb-1.5">
-            {t(lang, 'Popup Ad Culprit Finder', 'Bắt ứng dụng gây quảng cáo nổi')}
+            {t(lang, 'Pop-up Ad Finder', 'Tìm ứng dụng gây quảng cáo bật lên')}
           </h2>
           <AppleCard padded={false} className="divide-y divide-[var(--border)]">
             <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-3">
               <p className="type-footnote text-[var(--text-muted)] flex-1 min-w-[240px]">
                 {t(
                   lang,
-                  'Click the moment a pop-up ad appears on your phone to identify the exact foreground app and active overlay windows.',
-                  'Bấm ngay lúc quảng cáo tự bật lên trên điện thoại để tóm chính xác ứng dụng đang chạy nổi và cửa sổ lớp phủ.',
+                  'Click "Watch for Ads (30s)" and use your phone normally — the moment an ad pops up, AppDock catches the exact app so you can disable or remove it.',
+                  'Bấm "Theo dõi 30 giây" rồi dùng điện thoại bình thường — ngay khi quảng cáo tự hiện lên, AppDock sẽ ghi lại đúng ứng dụng gây ra để bạn tắt hoặc gỡ.',
                 )}
               </p>
-              <AppleButton
-                variant="primary"
-                disabled={loadingCulprit}
-                icon={
-                  loadingCulprit ? (
-                    <Loader2 size={15} className="animate-spin" />
-                  ) : (
-                    <Radar size={15} />
-                  )
-                }
-                onClick={() => void handleFindAdCulprit()}
-              >
-                {t(lang, 'Scan Now', 'Quét ngay')}
-              </AppleButton>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <AppleButton
+                  variant="secondary"
+                  disabled={loadingCulprit}
+                  icon={
+                    loadingCulprit ? (
+                      <Loader2 size={14} className="animate-spin text-[var(--accent)]" />
+                    ) : (
+                      <Radar size={14} className="text-[var(--text-muted)]" />
+                    )
+                  }
+                  onClick={() => void handleFindAdCulprit()}
+                >
+                  {t(lang, 'Scan Now', 'Quét ngay')}
+                </AppleButton>
+                <AppleButton
+                  variant={adTrapRunning ? 'danger' : 'primary'}
+                  disabled={togglingTrap}
+                  icon={
+                    adTrapRunning ? (
+                      <Square size={12} />
+                    ) : (
+                      <Radar size={14} />
+                    )
+                  }
+                  onClick={() => void handleToggleAdTrap()}
+                >
+                  {adTrapRunning
+                    ? t(lang, `Stop (${adTrapRemainingSecs}s)`, `Dừng (${adTrapRemainingSecs}s)`)
+                    : t(lang, 'Watch for Ads (30s)', 'Theo dõi 30 giây')}
+                </AppleButton>
+              </div>
             </div>
+
+            {(adTrapRunning || adTrapHits.length > 0) && (
+              <div className="px-4 py-3 flex flex-col gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 type-footnote font-semibold text-[var(--text-primary)]">
+                    {adTrapRunning && (
+                      <span
+                        aria-hidden="true"
+                        className="w-2 h-2 rounded-full bg-[var(--danger)] animate-pulse"
+                      />
+                    )}
+                    <span>
+                      {adTrapRunning
+                        ? t(
+                            lang,
+                            `Watching foreground & overlays (${adTrapRemainingSecs}s left)...`,
+                            `Đang theo dõi màn hình & lớp phủ (còn ${adTrapRemainingSecs}s)...`,
+                          )
+                        : t(lang, 'Captured Ad Trap Timeline', 'Lịch sử ứng dụng vừa bật nổi')}
+                    </span>
+                    <span className="text-[var(--text-muted)] font-normal tabular-nums">
+                      ({adTrapHits.length})
+                    </span>
+                  </div>
+                  {adTrapHits.length > 0 && (
+                    <AppleButton variant="ghost" size="compact" onClick={clearAdTrapHits}>
+                      {t(lang, 'Clear', 'Xóa log')}
+                    </AppleButton>
+                  )}
+                </div>
+
+                {adTrapHits.length === 0 ? (
+                  <p className="type-footnote text-[var(--text-muted)]">
+                    {t(
+                      lang,
+                      'Waiting for a pop-up or foreground change on your phone...',
+                      'Đang chờ quảng cáo nổi hoặc ứng dụng chuyển lên màn hình...',
+                    )}
+                  </p>
+                ) : (
+                  <div className="divide-y divide-[var(--border)] max-h-[240px] overflow-y-auto">
+                    {adTrapHits.map((hit, idx) => {
+                      const liveRow = rowByPkg.get(hit.packageId);
+                      const liveState = liveRow?.state;
+                      const isInactive =
+                        liveState === 'disabled' || liveState === 'uninstalledForUser';
+                      return (
+                        <div
+                          key={`${hit.timestamp}-${hit.packageId}-${idx}`}
+                          className="py-2 flex flex-wrap items-center justify-between gap-2 text-[13.5px]"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-mono-code text-[12px] text-[var(--text-muted)] tabular-nums">
+                                {hit.timestamp}
+                              </span>
+                              <span className="font-semibold text-[var(--text-primary)] truncate">
+                                {rowMap.get(hit.packageId) ?? hit.friendlyName}
+                              </span>
+                              <PillBadge
+                                label={
+                                  hit.kind === 'overlay'
+                                    ? t(lang, 'Pop-up Overlay', 'Quảng cáo nổi đè')
+                                    : t(lang, 'Opened Full Screen', 'Tự bật toàn màn')
+                                }
+                                tone={hit.kind === 'overlay' ? 'warning' : 'neutral'}
+                              />
+                              {hit.safetyLocked && (
+                                <PillBadge label={t(lang, 'Protected', 'Được bảo vệ')} tone="danger" />
+                              )}
+                              {liveState === 'disabled' && (
+                                <PillBadge label={t(lang, 'Disabled', 'Đã tắt')} tone="success" />
+                              )}
+                              {liveState === 'uninstalledForUser' && (
+                                <PillBadge label={t(lang, 'Removed', 'Đã gỡ')} tone="success" />
+                              )}
+                            </div>
+                            <div className="font-mono-code text-[12px] text-[var(--text-muted)] truncate">
+                              {hit.packageId}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <AppleButton
+                              variant="ghost"
+                              size="compact"
+                              onClick={() => jumpToInspect(hit.packageId)}
+                            >
+                              {t(lang, 'Inspect', 'Xem')}
+                            </AppleButton>
+                            {!hit.safetyLocked && !isInactive && (
+                              <>
+                                <AppleButton
+                                  variant="secondary"
+                                  size="compact"
+                                  onClick={() =>
+                                    onRequestDryRun([{ packageId: hit.packageId, action: 'disable' }])
+                                  }
+                                >
+                                  {t(lang, 'Disable', 'Tắt')}
+                                </AppleButton>
+                                <AppleButton
+                                  variant="danger"
+                                  size="compact"
+                                  onClick={() =>
+                                    onRequestDryRun([{ packageId: hit.packageId, action: 'remove' }])
+                                  }
+                                >
+                                  {t(lang, 'Remove', 'Gỡ')}
+                                </AppleButton>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
 
             {foregroundReport && (
               <div className="px-4 py-3 flex flex-col gap-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="min-w-0">
                     <div className="type-footnote text-[var(--text-muted)]">
-                      {t(lang, 'Currently Foreground App', 'Ứng dụng đang chiếm màn hình')}
+                      {t(lang, 'Currently Open App', 'Ứng dụng đang mở trên màn hình')}
                     </div>
                     <div className="text-[14.5px] font-semibold text-[var(--text-primary)]">
                       {foregroundReport.focusedPackage
@@ -439,7 +1050,7 @@ export function SystemPage() {
                 {foregroundReport.overlayWindows.length > 0 && (
                   <div className="pt-2 border-t border-[var(--border)] flex flex-col gap-1.5">
                     <div className="type-footnote font-semibold text-[var(--warning)]">
-                      {t(lang, 'Active Overlay Windows', 'Cửa sổ lớp phủ đang chạy')} (
+                      {t(lang, 'Apps Drawing Over Screen', 'Ứng dụng đang hiển thị đè màn hình')} (
                       {foregroundReport.overlayWindows.length})
                     </div>
                     {foregroundReport.overlayWindows.map((w, idx) => (
@@ -471,18 +1082,18 @@ export function SystemPage() {
           </AppleCard>
         </div>
 
-        {/* Section 3: Running Processes & RAM Monitor */}
-        <div aria-label={t(lang, 'Running Processes & RAM', 'Tiến trình đang chạy & RAM')}>
+        {/* Section 3: Apps Using the Most RAM */}
+        <div aria-label={t(lang, 'Apps Using the Most RAM', 'Ứng dụng đang dùng nhiều RAM nhất')}>
           <h2 className="type-section-label px-1 mb-1.5">
-            {t(lang, 'Running Processes & RAM Monitor', 'Tiến trình đang chạy & tiêu thụ RAM')}
+            {t(lang, 'Apps Using the Most RAM', 'Ứng dụng đang dùng nhiều RAM nhất')}
           </h2>
           <AppleCard padded={false} className="divide-y divide-[var(--border)]">
             <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-2">
               <p className="type-footnote text-[var(--text-muted)] flex-1 min-w-[240px]">
                 {t(
                   lang,
-                  'Top memory consumers currently running on your phone. Force stop or restrict background apps safely.',
-                  'Danh sách ứng dụng đang chiếm nhiều RAM nhất. Có thể buộc dừng hoặc chặn chạy ngầm an toàn.',
+                  'See which apps are using the most memory right now. You can stop them or limit background activity safely.',
+                  'Xem các ứng dụng đang chiếm nhiều bộ nhớ RAM nhất hiện tại. Bạn có thể buộc dừng hoặc chặn chạy nền an toàn.',
                 )}
               </p>
               <AppleButton
@@ -497,7 +1108,7 @@ export function SystemPage() {
                 }
                 onClick={() => void handleLoadProcesses()}
               >
-                {t(lang, 'Scan Running RAM', 'Quét tiến trình RAM')}
+                {t(lang, 'Scan Running RAM', 'Quét ứng dụng ngốn RAM')}
               </AppleButton>
             </div>
 
@@ -539,18 +1150,21 @@ export function SystemPage() {
                           <span className="font-semibold text-[var(--text-primary)] truncate">
                             {rowMap.get(proc.packageId) ?? proc.packageId}
                           </span>
-                          <PillBadge label={proc.category} tone="neutral" />
+                          <PillBadge
+                            label={formatProcessCategory(proc.category, lang)}
+                            tone="neutral"
+                          />
                           {isProtected && (
                             <PillBadge label={t(lang, 'Protected', 'Được bảo vệ')} tone="danger" />
                           )}
                           {isRestricted && (
-                            <PillBadge label={t(lang, 'Restricted', 'Đã chặn ngầm')} tone="success" />
+                            <PillBadge label={t(lang, 'Restricted', 'Đã chặn nền')} tone="success" />
                           )}
                           {!isRestricted && failReason && (
                             <PillBadge
                               label={
                                 isExemptedFail
-                                  ? t(lang, 'System Exempted', 'Hệ thống miễn trừ')
+                                  ? t(lang, 'System Priority', 'Máy ưu tiên')
                                   : t(lang, 'Not Restricted', 'Chưa chặn được')
                               }
                               tone="warning"
@@ -560,7 +1174,6 @@ export function SystemPage() {
                         </div>
                         <div className="font-mono-code text-[12px] text-[var(--text-muted)] truncate">
                           {proc.packageId}
-                          {proc.pid != null ? ` · PID ${proc.pid}` : ''}
                         </div>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
@@ -606,8 +1219,8 @@ export function SystemPage() {
                             failReason ??
                             t(
                               lang,
-                              'Restrict background execution (Safety Engine gated)',
-                              'Chặn chạy ngầm (qua kiểm duyệt Safety Engine)',
+                              'Limit this app from running in the background to save RAM and battery',
+                              'Chặn ứng dụng này tự chạy nền để tiết kiệm RAM và pin',
                             )
                           }
                           onClick={() => void handleRestrictSingle(proc.packageId)}
@@ -639,8 +1252,8 @@ export function SystemPage() {
                   <span>
                     {t(
                       lang,
-                      'Private DNS (System-Wide Ad Blocking)',
-                      'Private DNS (Chặn quảng cáo toàn máy)',
+                      'System-Wide Ad Blocking (Private DNS)',
+                      'Chặn quảng cáo toàn máy (Private DNS)',
                     )}
                   </span>
                 </div>
@@ -649,46 +1262,34 @@ export function SystemPage() {
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
-                <AppleButton
-                  variant="secondary"
-                  size="compact"
-                  disabled={tweakBusy}
-                  onClick={() => handleApplyDnsPreset('hostname', 'dns.adguard-dns.com')}
-                >
-                  AdGuard DNS
-                </AppleButton>
-                <AppleButton
-                  variant="secondary"
-                  size="compact"
-                  disabled={tweakBusy}
-                  onClick={() => handleApplyDnsPreset('hostname', 'one.one.one.one')}
-                >
-                  Cloudflare
-                </AppleButton>
-                <AppleButton
-                  variant="secondary"
-                  size="compact"
-                  disabled={tweakBusy}
-                  onClick={() => handleApplyDnsPreset('hostname', 'dns.quad9.net')}
-                >
-                  Quad9
-                </AppleButton>
-                <AppleButton
-                  variant="secondary"
-                  size="compact"
-                  disabled={tweakBusy}
-                  onClick={() => handleApplyDnsPreset('opportunistic', null)}
-                >
-                  {t(lang, 'Automatic', 'Tự động')}
-                </AppleButton>
-                <AppleButton
-                  variant="secondary"
-                  size="compact"
-                  disabled={tweakBusy}
-                  onClick={() => handleApplyDnsPreset('off', null)}
-                >
-                  {t(lang, 'Off', 'Tắt')}
-                </AppleButton>
+                {(
+                  [
+                    ['hostname', 'dns.adguard-dns.com', 'AdGuard DNS'],
+                    ['hostname', 'one.one.one.one', 'Cloudflare'],
+                    ['hostname', 'dns.quad9.net', 'Quad9'],
+                    ['opportunistic', null, t(lang, 'Automatic', 'Tự động')],
+                    ['off', null, t(lang, 'Off', 'Tắt')],
+                  ] as Array<[PrivateDnsMode, string | null, string]>
+                ).map(([mode, host, label]) => {
+                  const isActive =
+                    mode === 'hostname'
+                      ? deviceHealth?.privateDnsMode === 'hostname' &&
+                        deviceHealth?.privateDnsSpecifier === host
+                      : deviceHealth?.privateDnsMode === mode;
+                  return (
+                    <AppleButton
+                      key={label}
+                      variant={isActive ? 'toggle' : 'secondary'}
+                      active={isActive}
+                      aria-pressed={isActive}
+                      size="compact"
+                      disabled={tweakBusy}
+                      onClick={() => handleApplyDnsPreset(mode, host)}
+                    >
+                      {label}
+                    </AppleButton>
+                  );
+                })}
               </div>
               <div className="flex items-center gap-2 pt-0.5">
                 <AppleInput
@@ -699,13 +1300,13 @@ export function SystemPage() {
                   onClear={() => setCustomDns('')}
                   placeholder={t(
                     lang,
-                    'Custom DoT hostname (e.g. abc123.dns.nextdns.io)',
-                    'Tên miền Private DNS tùy chỉnh (vd: abc123.dns.nextdns.io)',
+                    'Custom DNS server (e.g. abc123.dns.nextdns.io)',
+                    'Nhập máy chủ DNS riêng (vd: abc123.dns.nextdns.io)',
                   )}
                   aria-label={t(
                     lang,
-                    'Custom Private DNS hostname',
-                    'Tên miền Private DNS tùy chỉnh',
+                    'Custom DNS server',
+                    'Nhập máy chủ DNS riêng',
                   )}
                   containerClassName="flex-1"
                 />
@@ -724,7 +1325,7 @@ export function SystemPage() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 type-body font-medium text-[var(--text-primary)]">
                   <Gauge size={14} className="text-[var(--accent)]" />
-                  <span>{t(lang, 'UI Animation Speed', 'Tốc độ hiệu ứng chuyển cảnh')}</span>
+                  <span>{t(lang, 'Screen Animation Speed', 'Tốc độ hiệu ứng màn hình')}</span>
                 </div>
                 <span className="font-mono-code text-[13px] text-[var(--text-muted)] tabular-nums">
                   {animScaleLabel}
@@ -733,28 +1334,35 @@ export function SystemPage() {
               <div className="flex flex-wrap items-center gap-1.5">
                 {(
                   [
-                    [0.5, t(lang, '0.5× Snappy', '0.5× Nhanh mượt')],
+                    [0.5, t(lang, '0.5× Faster', '0.5× Nhanh hơn')],
                     [1, t(lang, '1× Default', '1× Mặc định')],
                     [0, t(lang, '0× Off', '0× Tắt hiệu ứng')],
                   ] as Array<[number, string]>
-                ).map(([scale, label]) => (
-                  <AppleButton
-                    key={scale}
-                    variant="secondary"
-                    size="compact"
-                    disabled={tweakBusy}
-                    onClick={() =>
-                      void requestTweak({
-                        kind: 'setAnimationScales',
-                        window: scale,
-                        transition: scale,
-                        animator: scale,
-                      })
-                    }
-                  >
-                    {label}
-                  </AppleButton>
-                ))}
+                ).map(([scale, label]) => {
+                  const isActive =
+                    deviceHealth?.windowAnimationScale != null &&
+                    Math.abs(deviceHealth.windowAnimationScale - scale) < 0.05;
+                  return (
+                    <AppleButton
+                      key={scale}
+                      variant={isActive ? 'toggle' : 'secondary'}
+                      active={isActive}
+                      aria-pressed={isActive}
+                      size="compact"
+                      disabled={tweakBusy}
+                      onClick={() =>
+                        void requestTweak({
+                          kind: 'setAnimationScales',
+                          window: scale,
+                          transition: scale,
+                          animator: scale,
+                        })
+                      }
+                    >
+                      {label}
+                    </AppleButton>
+                  );
+                })}
               </div>
             </div>
           </AppleCard>

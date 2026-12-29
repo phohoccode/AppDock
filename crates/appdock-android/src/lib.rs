@@ -35,7 +35,8 @@ pub use scanner::{
 pub use system_tools::{
     DeviceHealthSnapshot, ForegroundOverlayReport, OverlayWindowEntry, RunningProcessRam,
     capture_device_screenshot, parse_device_health_output, parse_foreground_and_overlays,
-    parse_meminfo_processes, probe_device_health, probe_live_foreground_and_overlays,
-    probe_running_ram_processes, read_package_logcat,
+    parse_meminfo_processes, parse_running_services_output, probe_device_health,
+    probe_live_foreground_and_overlays, probe_running_ram_processes, probe_running_services,
+    read_package_logcat,
 };
 pub use user::{AndroidUser, UserDiscoveryReport, UserProfileKind, discover_users, parse_users};

@@ -123,47 +123,21 @@ pub enum ClassificationSource {
 impl ClassificationSource {
     pub fn label_en(&self) -> String {
         match self {
-            Self::DynamicProtection => "AppDock Safety Engine (Live Dynamic Protection)".into(),
-            Self::HardBlocklist => "AppDock Safety Engine (Immutable Hard Blocklist)".into(),
-            Self::AppDockCatalog {
-                catalog_id,
-                license,
-                matched_oem_sdk_rule,
-            } => {
-                if *matched_oem_sdk_rule {
-                    format!("{catalog_id} ({license}, OEM/SDK rule)")
-                } else {
-                    format!("{catalog_id} ({license})")
-                }
-            }
-            Self::ExternalUadNgFeed {
-                source_label,
-                license,
-            } => format!("{source_label} ({license}, user-imported)"),
-            Self::Uncataloged => "Not in any active catalog".into(),
+            Self::DynamicProtection => "Live Device Protection".into(),
+            Self::HardBlocklist => "Core Android Protection".into(),
+            Self::AppDockCatalog { .. } => "AppDock Verified List".into(),
+            Self::ExternalUadNgFeed { .. } => "UAD-NG Community List".into(),
+            Self::Uncataloged => "Not listed yet".into(),
         }
     }
 
     pub fn label_vi(&self) -> String {
         match self {
-            Self::DynamicProtection => "AppDock Safety Engine (Bảo vệ động trực tiếp)".into(),
-            Self::HardBlocklist => "AppDock Safety Engine (Danh sách chặn cứng)".into(),
-            Self::AppDockCatalog {
-                catalog_id,
-                license,
-                matched_oem_sdk_rule,
-            } => {
-                if *matched_oem_sdk_rule {
-                    format!("{catalog_id} ({license}, luật OEM/SDK)")
-                } else {
-                    format!("{catalog_id} ({license})")
-                }
-            }
-            Self::ExternalUadNgFeed {
-                source_label,
-                license,
-            } => format!("{source_label} ({license}, người dùng nạp)"),
-            Self::Uncataloged => "Chưa có trong cơ sở dữ liệu".into(),
+            Self::DynamicProtection => "Bảo vệ tự động (đang hoạt động trên máy)".into(),
+            Self::HardBlocklist => "Bảo vệ lõi Android (không cho thay đổi)".into(),
+            Self::AppDockCatalog { .. } => "Danh sách kiểm chứng AppDock".into(),
+            Self::ExternalUadNgFeed { .. } => "Danh sách cộng đồng UAD-NG".into(),
+            Self::Uncataloged => "Chưa có mô tả".into(),
         }
     }
 }

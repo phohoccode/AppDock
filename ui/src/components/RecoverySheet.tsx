@@ -340,7 +340,7 @@ export function RecoverySheet({
                                 label={
                                   op.completed
                                     ? t(lang, 'Completed', 'Hoàn tất')
-                                    : t(lang, 'Needs Check', 'Cần kiểm tra')
+                                    : t(lang, 'Incomplete', 'Chưa hoàn tất')
                                 }
                                 tone={op.completed ? 'success' : 'warning'}
                               />

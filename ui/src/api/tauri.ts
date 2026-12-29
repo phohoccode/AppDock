@@ -9,9 +9,11 @@ import type {
   ControlAction,
   ControlPlanPreviewDto,
   DeviceHealthSnapshotDto,
+  DeviceLagAuditDto,
   DryRunReportDto,
   ForegroundOverlayReportDto,
   InstallApksInput,
+  QrPairingSessionDto,
   RunningProcessRamDto,
   SafetyMode,
   SystemTweakAction,
@@ -94,6 +96,11 @@ export const desktopApi = {
   executeTweakPlan: (planId: string) => invoke<void>('execute_tweak_plan', { planId }),
   batchRestrictBackground: (input: { packageIds: string[]; mode: SafetyMode }) =>
     invoke<BatchRestrictReportDto>('batch_restrict_background', { input }),
+  runDeviceAudit: () => invoke<DeviceLagAuditDto>('run_device_audit'),
+  startLiveAdTrap: (durationSecs = 30) => invoke<void>('start_live_ad_trap', { durationSecs }),
+  stopLiveAdTrap: () => invoke<void>('stop_live_ad_trap'),
+  startQrPairing: () => invoke<QrPairingSessionDto>('start_qr_pairing'),
+  cancelQrPairing: () => invoke<void>('cancel_qr_pairing'),
 
   // Native OS file/folder pickers
   pickApkFiles: async (): Promise<string[] | null> => {
@@ -140,6 +147,23 @@ export const desktopApi = {
       }
       window.addEventListener('resize', cb);
       return () => window.removeEventListener('resize', cb);
+    },
+    onDragDropEvent: async (
+      cb: (ev: { type: 'enter' | 'over' | 'drop' | 'leave'; paths?: string[] }) => void,
+    ): Promise<UnlistenFn> => {
+      if (isTauriRuntime()) {
+        return getCurrentWindow().onDragDropEvent((ev) => {
+          const p = ev.payload;
+          if (p.type === 'enter' || p.type === 'drop') {
+            cb({ type: p.type, paths: p.paths });
+          } else if (p.type === 'leave') {
+            cb({ type: 'leave' });
+          } else {
+            cb({ type: 'over' });
+          }
+        });
+      }
+      return () => {};
     },
   },
 };

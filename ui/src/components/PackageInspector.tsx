@@ -78,6 +78,8 @@ export function PackageInspector({
   const loadingPackages = useAppStore((s) => s.loadingPackages);
   const dryRunLoading = useAppStore((s) => s.dryRunLoading);
   const safetyMode = useAppStore((s) => s.safetyMode);
+  const restrictedPackages = useAppStore((s) => s.restrictedPackages);
+  const recordRestrictBackgroundResult = useAppStore((s) => s.recordRestrictBackgroundResult);
   const setControlPlanPreview = useAppStore((s) => s.setControlPlanPreview);
   const reduced = useAppStore((s) => s.reducedEffects);
   const pushToast = useAppStore((s) => s.pushToast);
@@ -179,6 +181,7 @@ export function PackageInspector({
         packageIds: [row.packageId],
         mode: safetyMode,
       });
+      recordRestrictBackgroundResult(report, { showCompletionModal: false });
       if (report.succeeded.includes(row.packageId)) {
         // Re-read live details immediately so Standby Bucket & AppOps reflect the change
         void desktopApi.inspectPackage(row.packageId).catch(() => undefined);
@@ -400,14 +403,14 @@ export function PackageInspector({
                           : 'text-[var(--warning)]'
                       }
                     />
-                    <span>{t(lang, 'Privacy & Risk Summary', 'Phân tích quyền & rủi ro')}</span>
+                    <span>{t(lang, 'Privacy & Risk Summary', 'Mức độ riêng tư & rủi ro')}</span>
                   </div>
                   <PillBadge
                     label={
                       details.risk.level === 'high'
                         ? t(lang, 'High', 'Cao')
                         : details.risk.level === 'elevated'
-                          ? t(lang, 'Elevated', 'Đáng chú ý')
+                          ? t(lang, 'Attention', 'Cần chú ý')
                           : details.risk.level === 'moderate'
                             ? t(lang, 'Moderate', 'Trung bình')
                             : t(lang, 'Low', 'Thấp')
@@ -483,19 +486,16 @@ export function PackageInspector({
                       const op = details.appOps?.find((o) => o.op === 'RUN_ANY_IN_BACKGROUND');
                       const appOpBlocked = op && (op.effectiveMode === 'ignore' || op.effectiveMode === 'deny');
                       const sb = details.standbyBucket;
-                      if (appOpBlocked) {
-                        return t(lang, 'Restricted (AppOps)', 'Đã chặn ngầm (AppOps)');
+                      if (appOpBlocked || restrictedPackages[row.packageId]) {
+                        return t(lang, 'Restricted in background', 'Đang bị chặn chạy nền');
                       }
                       if (sb === 'restricted') {
-                        return t(lang, 'Restricted Standby', 'Mức chờ Hạn chế');
+                        return t(lang, 'Limited in background', 'Hạn chế chạy nền');
                       }
                       if (sb === 'exempted') {
-                        return t(lang, 'System Exempted', 'Hệ thống miễn trừ');
+                        return t(lang, 'System priority', 'Được máy ưu tiên chạy nền');
                       }
-                      if (sb) {
-                        return t(lang, `Allowed (${sb})`, `Cho phép (${sb})`);
-                      }
-                      return t(lang, 'Allowed', 'Cho phép');
+                      return t(lang, 'Allowed in background', 'Đang cho phép chạy nền');
                     })()}
                   />
                 )}
@@ -549,10 +549,10 @@ export function PackageInspector({
               </div>
             </section>
 
-            {/* Runtime Permissions */}
+            {/* App Permissions */}
             <section>
               <h3 className="type-caption uppercase tracking-wide text-[var(--text-muted)] mb-2">
-                {t(lang, 'Runtime Permissions', 'Quyền có thể bật/tắt')} (
+                {t(lang, 'App Permissions', 'Quyền truy cập')} (
                 {details?.runtimePermissions?.length ?? 0})
               </h3>
               {!details ? (
@@ -562,7 +562,11 @@ export function PackageInspector({
                 </div>
               ) : (details.runtimePermissions?.length ?? 0) === 0 ? (
                 <p className="type-footnote text-[var(--text-muted)]">
-                  {t(lang, 'No toggleable runtime permissions.', 'Không có quyền runtime để bật/tắt.')}
+                  {t(
+                    lang,
+                    'This app does not request any sensitive permissions you need to manage.',
+                    'Ứng dụng này không yêu cầu quyền nhạy cảm nào để bật/tắt.',
+                  )}
                 </p>
               ) : (
                 <div className="inspector-kv-list">
@@ -749,12 +753,12 @@ export function PackageInspector({
               )}
               <div className="inspector-kv-list">
                 <InspectorKvRow
-                  label={t(lang, 'Source', 'Nguồn đánh giá')}
+                  label={t(lang, 'Source', 'Nguồn thông tin')}
                   value={lang === 'vi' ? row.sourceLabelVi : row.sourceLabelEn}
                 />
                 {row.confidence && (
                   <InspectorKvRow
-                    label={t(lang, 'Confidence', 'Độ tin cậy')}
+                    label={t(lang, 'Trust Level', 'Mức tin cậy')}
                     value={confidenceLabel(row.confidence, lang)}
                   />
                 )}

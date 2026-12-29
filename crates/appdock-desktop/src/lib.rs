@@ -107,6 +107,11 @@ pub fn run() {
             commands::build_tweak_plan,
             commands::execute_tweak_plan,
             commands::batch_restrict_background,
+            commands::run_device_audit,
+            commands::start_live_ad_trap,
+            commands::stop_live_ad_trap,
+            commands::start_qr_pairing,
+            commands::cancel_qr_pairing,
         ])
         .run(tauri::generate_context!());
 

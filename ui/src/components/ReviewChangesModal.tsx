@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Check, Trash2, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { desktopApi } from '../api/tauri';
-import { actionLabel, t } from '../lib/i18n';
+import { actionLabel, formatProfileLabel, t } from '../lib/i18n';
 import { INSTANT_TRANSITION, SPRING_SHEET, TRANSITION_FAST_FADE } from '../lib/motion';
 import { useFocusTrap } from '../lib/useFocusTrap';
 import { useAppStore } from '../store/useAppStore';
@@ -153,7 +153,7 @@ export function ReviewChangesModal({
             {/* Calm Target Banner */}
             <div className="mt-3 rounded-[var(--radius-panel)] bg-[var(--bg-surface)] border border-[var(--border)] px-3.5 py-2.5">
               <div className="type-subheadline font-semibold text-[var(--text-primary)]">
-                {report.deviceModel} · {t(lang, 'Profile', 'Hồ sơ')} {report.userId}
+                {report.deviceModel} · {formatProfileLabel(report.userId, lang)}
               </div>
               <p className="type-footnote text-[var(--text-muted)] mt-0.5">
                 {t(
@@ -250,7 +250,7 @@ export function ReviewChangesModal({
               {report.executableSteps.length > 0 && (
                 <AppleDisclosure
                   className="mt-1"
-                  title={t(lang, 'Technical ADB Commands', 'Lệnh ADB kỹ thuật')}
+                  title={t(lang, 'Technical Commands', 'Xem lệnh kỹ thuật')}
                   open={adbOpen}
                   onToggle={() => setAdbOpen((v) => !v)}
                 >

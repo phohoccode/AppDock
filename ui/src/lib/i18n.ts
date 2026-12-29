@@ -1,3 +1,4 @@
+import { formatPermission } from './permissions';
 import type {
   ClassificationConfidence,
   ClassificationTier,
@@ -65,7 +66,7 @@ export function rowTierLabel(
   lang: Language,
 ): string {
   if (isCommunityRecommended(row)) {
-    return t(lang, 'Optional (UAD)', 'Tùy chọn (UAD)');
+    return t(lang, 'Community Tip', 'Gợi ý cộng đồng');
   }
   return tierLabel(row.tier, lang);
 }
@@ -78,8 +79,8 @@ export function rowTierTooltip(
   if (isCommunityRecommended(row)) {
     return t(
       lang,
-      'Suggested as Recommended by the UAD-NG community list (not verified by AppDock). Review carefully before disabling.',
-      'Gợi ý từ cộng đồng UAD-NG (chưa qua kiểm chứng riêng của AppDock). Kiểm tra kỹ trước khi tắt.',
+      'Suggested as safe to disable by the UAD-NG community. Review carefully before disabling.',
+      'Được cộng đồng UAD-NG đánh giá có thể tắt. Bạn nên kiểm tra kỹ trước khi tắt.',
     );
   }
   return undefined;
@@ -91,18 +92,18 @@ export function confidenceLabel(
 ): string {
   switch (confidence) {
     case 'enforcedSafety':
-      return t(lang, 'Enforced (Live Safety)', 'Bắt buộc (Bảo vệ trực tiếp)');
+      return t(lang, 'Automatic Protection', 'Bảo vệ tự động');
     case 'verified':
-      return t(lang, 'Verified (AppDock)', 'Đã kiểm chứng (AppDock)');
+      return t(lang, 'Verified by AppDock', 'AppDock kiểm chứng');
     case 'high':
-      return t(lang, 'High (AppDock)', 'Tin cậy cao (AppDock)');
+      return t(lang, 'High Confidence', 'Tin cậy cao');
     case 'medium':
       return t(lang, 'Medium', 'Trung bình');
     case 'community':
       return t(lang, 'Community (UAD-NG)', 'Cộng đồng (UAD-NG)');
     case 'unverified':
     default:
-      return t(lang, 'Unverified', 'Chưa kiểm chứng');
+      return t(lang, 'Not Verified Yet', 'Chưa kiểm chứng');
   }
 }
 
@@ -137,16 +138,162 @@ export function stateLabel(state: PackageInstallState, lang: Language): string {
 export function originLabel(origin: PackageOrigin, lang: Language): string {
   switch (origin) {
     case 'user':
-      return t(lang, 'User App', 'Ứng dụng người dùng');
+      return t(lang, 'Installed App', 'App bạn cài');
     case 'system':
-      return t(lang, 'System App', 'Ứng dụng hệ thống');
+      return t(lang, 'System App', 'App hệ thống');
     case 'updatedSystem':
-      return t(lang, 'System App (Updated)', 'Hệ thống (Đã cập nhật)');
+      return t(lang, 'System App (Updated)', 'App hệ thống (có cập nhật)');
   }
 }
 
 export function shortOriginLabel(origin: PackageOrigin, lang: Language): string {
-  return origin === 'user' ? t(lang, 'User', 'Người dùng') : t(lang, 'System', 'Hệ thống');
+  return origin === 'user' ? t(lang, 'Installed', 'Cài thêm') : t(lang, 'System', 'Hệ thống');
+}
+
+export function formatProfileLabel(userId: number, lang: Language): string {
+  if (userId === 0) return t(lang, 'Main User', 'Người dùng chính');
+  return t(lang, `User #${userId}`, `Người dùng #${userId}`);
+}
+
+export function formatBatteryStatus(raw: string | null | undefined, lang: Language): string {
+  if (!raw) return '';
+  switch (raw.trim().toLowerCase()) {
+    case 'charging':
+      return t(lang, 'Charging', 'Đang sạc');
+    case 'discharging':
+      return t(lang, 'On Battery', 'Đang dùng pin');
+    case 'full':
+      return t(lang, 'Full', 'Pin đầy');
+    case 'not charging':
+      return t(lang, 'Not Charging', 'Không sạc');
+    default:
+      return raw;
+  }
+}
+
+export function formatBatteryHealth(raw: string | null | undefined, lang: Language): string {
+  if (!raw) return '';
+  switch (raw.trim().toLowerCase()) {
+    case 'good':
+      return t(lang, 'Good', 'Pin tốt');
+    case 'overheat':
+      return t(lang, 'Overheating', 'Pin quá nóng');
+    case 'dead':
+      return t(lang, 'Degraded', 'Pin chai');
+    case 'over voltage':
+      return t(lang, 'Over Voltage', 'Quá áp');
+    case 'cold':
+      return t(lang, 'Cold', 'Pin lạnh');
+    default:
+      return raw;
+  }
+}
+
+export function formatPrivateDnsStatus(
+  mode: string | null | undefined,
+  specifier: string | null | undefined,
+  lang: Language,
+): string {
+  if (!mode) return t(lang, 'Default', 'Mặc định');
+  const m = mode.trim().toLowerCase();
+  if (m === 'hostname' && specifier) return specifier;
+  if (m === 'opportunistic') return t(lang, 'Automatic', 'Tự động');
+  if (m === 'off') return t(lang, 'Off', 'Đang tắt');
+  return mode;
+}
+
+export function formatProcessCategory(category: string, lang: Language): string {
+  const c = category.trim().toLowerCase();
+  if (c.includes('foreground')) return t(lang, 'In Use', 'Đang mở');
+  if (c.includes('visible')) return t(lang, 'Visible', 'Hiển thị');
+  if (c.includes('perceptible')) return t(lang, 'Active', 'Đang hoạt động');
+  if (c.includes('service')) return t(lang, 'Background', 'Chạy nền');
+  if (c.includes('persistent') || c.includes('native') || c.includes('system')) {
+    return t(lang, 'System', 'Hệ thống');
+  }
+  if (c.includes('cached') || c.includes('previous')) return t(lang, 'Cached', 'Đang chờ');
+  if (c.includes('backup')) return t(lang, 'Backup', 'Sao lưu');
+  return category;
+}
+
+export function formatTweakLabel(raw: string, lang: Language): string {
+  const s = raw.trim();
+  const dnsHost = s.match(/^SetPrivateDns[:(]\s*hostname\s*[=:]\s*([^\s)]+)\)?$/i);
+  if (dnsHost) {
+    return t(
+      lang,
+      `Enable Private DNS (${dnsHost[1]})`,
+      `Bật DNS chặn quảng cáo (${dnsHost[1]})`,
+    );
+  }
+  if (/^SetPrivateDns[:(]\s*opportunistic\)?$/i.test(s)) {
+    return t(lang, 'Set Private DNS to Automatic', 'Chuyển Private DNS sang Tự động');
+  }
+  if (/^SetPrivateDns[:(]\s*off\)?$/i.test(s)) {
+    return t(lang, 'Turn Off Private DNS', 'Tắt Private DNS');
+  }
+  const anim = s.match(/^SetAnimationScales[:(]\s*([0-9.]+)/i);
+  if (anim) {
+    const num = Number.parseFloat(anim[1]);
+    if (Number.isFinite(num)) {
+      if (num === 0) return t(lang, 'Turn Off Screen Animations (0×)', 'Tắt hiệu ứng màn hình (0×)');
+      if (Math.abs(num - 0.5) < 0.05) {
+        return t(lang, 'Faster Screen Animations (0.5×)', 'Tăng tốc hiệu ứng màn hình (0.5×)');
+      }
+      if (Math.abs(num - 1) < 0.05) {
+        return t(lang, 'Default Screen Animations (1.0×)', 'Đặt hiệu ứng màn hình về mặc định (1.0×)');
+      }
+      return t(lang, `Screen Animation Speed (${num.toFixed(1)}×)`, `Tốc độ hiệu ứng màn hình (${num.toFixed(1)}×)`);
+    }
+  }
+  if (/^SafeReboot/i.test(s)) {
+    return t(lang, 'Reboot Phone', 'Khởi động lại điện thoại');
+  }
+  return s;
+}
+
+export function formatTweakPrevState(raw: string | null | undefined, lang: Language): string | null {
+  if (!raw) return null;
+  const s = raw.trim();
+  if (!s) return null;
+  const dnsMatch = s.match(/^mode=([^,]+),\s*host=(.+)$/i);
+  if (dnsMatch) {
+    const mode = dnsMatch[1].trim();
+    const host = dnsMatch[2].trim();
+    return formatPrivateDnsStatus(mode, host === 'none' ? null : host, lang);
+  }
+  const animMatch = s.match(/^([0-9.]+)\/([0-9.]+)\/([0-9.]+)$/);
+  if (animMatch) {
+    const num = Number.parseFloat(animMatch[1]);
+    if (Number.isFinite(num)) {
+      if (num === 0) return t(lang, '0× (Off)', '0× (Đang tắt)');
+      if (Math.abs(num - 1) < 0.05) return t(lang, '1.0× (Default)', '1.0× (Mặc định)');
+      return `${num.toFixed(1)}×`;
+    }
+  }
+  if (s.toLowerCase() === 'online') return t(lang, 'Connected', 'Đang kết nối');
+  return s;
+}
+
+export function formatControlLabel(raw: string, lang: Language): string {
+  const s = raw.trim();
+  if (s === 'ClearData') {
+    return t(lang, 'Clear All App Data', 'Xóa toàn bộ dữ liệu ứng dụng');
+  }
+  if (s === 'ClearCache') {
+    return t(lang, 'Clear App Cache', 'Xóa bộ nhớ tạm');
+  }
+  const grantMatch = s.match(/^GrantPerm:(.+)$/i);
+  if (grantMatch) {
+    const perm = formatPermission(grantMatch[1].trim(), lang).label;
+    return t(lang, `Allow permission: ${perm}`, `Cấp quyền: ${perm}`);
+  }
+  const revokeMatch = s.match(/^RevokePerm:(.+)$/i);
+  if (revokeMatch) {
+    const perm = formatPermission(revokeMatch[1].trim(), lang).label;
+    return t(lang, `Turn off permission: ${perm}`, `Tắt quyền: ${perm}`);
+  }
+  return s;
 }
 
 export function actionLabel(action: string, lang: Language): string {
@@ -227,6 +374,6 @@ export const APPDOCK_REPO_URL = 'https://github.com/phohoccode/AppDock';
 export const APPDOCK_RELEASES_URL = 'https://github.com/phohoccode/AppDock/releases';
 
 export const UAD_NG_NOTICE_EN =
-  'Optional community app dictionary from Universal Android Debloater Next Generation (GPL-3.0). Adds descriptions and safety labels locally only when you agree - never disables apps on its own.';
+  'Download plain-language descriptions for 5,000+ Android apps from the UAD-NG community (GPL-3.0). Reference only — never disables or removes apps on its own.';
 export const UAD_NG_NOTICE_VI =
-  'Từ điển cộng đồng từ Universal Android Debloater Next Generation (giấy phép GPL-3.0). Chỉ tải về máy khi bạn đồng ý để bổ sung mô tả và nhãn an toàn - không tự tắt hay gỡ ứng dụng.';
+  'Tải thêm mô tả cho hơn 5.000 ứng dụng Android từ cộng đồng UAD-NG (giấy phép GPL-3.0). Chỉ dùng để giải thích ứng dụng làm gì — không bao giờ tự ý tắt hay gỡ app.';

@@ -175,7 +175,7 @@ export function FilterPopover({
                   onChange={setOriginFilter}
                   options={[
                     { value: 'all', label: t(lang, 'All', 'Tất cả') },
-                    { value: 'user', label: t(lang, 'User', 'Người dùng') },
+                    { value: 'user', label: t(lang, 'Installed', 'Cài thêm') },
                     { value: 'system', label: t(lang, 'System', 'Hệ thống') },
                   ]}
                 />

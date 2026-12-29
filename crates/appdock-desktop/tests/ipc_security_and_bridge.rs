@@ -318,6 +318,59 @@ fn handle_shell(st: &Arc<Mutex<MockAdbState>>, cmd: &str) -> Option<(String, u8,
         }
         return Some(("Failure\n".into(), 1, 0));
     }
+    if cmd.contains("===BAT===") && cmd.contains("===MEM===") {
+        return Some((
+            "===BAT===\n  level: 85\n===MEM===\nMemTotal: 8000000 kB\nMemAvailable: 2400000 kB\n===DF===\n===PROP===\n===WM===\n===SET===\n".into(),
+            0,
+            0,
+        ));
+    }
+    if cmd.contains("dumpsys meminfo") {
+        return Some((
+            "\
+Total PSS by process:
+    310,000K: android (pid 1000)
+    180,000K: com.google.android.inputmethod.latin (pid 1500)
+     95,000K: com.facebook.system (pid 2200)
+     88,000K: com.example.userapp (pid 2300)
+Total PSS by OOM adjustment:
+     95,000K: Services
+         95,000K: com.facebook.system (pid 2200)
+     88,000K: Services
+         88,000K: com.example.userapp (pid 2300)
+Total RAM: 8,000,000K
+"
+            .into(),
+            0,
+            0,
+        ));
+    }
+    if cmd.contains("dumpsys activity services") {
+        return Some((
+            "\
+  * ServiceRecord{a1 u0 com.facebook.system/.SyncService}
+  * ServiceRecord{a2 u0 com.example.userapp/.BgWorker}
+"
+            .into(),
+            0,
+            0,
+        ));
+    }
+    if cmd.contains("===ACT===") && cmd.contains("===WIN===") {
+        return Some((
+            "\
+===ACT===
+  topResumedActivity=ActivityRecord{a1 u0 com.example.userapp/.PopupAdActivity t12}
+===WIN===
+  Window #1 Window{222 u0 com.example.userapp/.AdOverlay}:
+    ty=APPLICATION_OVERLAY
+    mHasSurface=true isOnScreen=true
+"
+            .into(),
+            0,
+            0,
+        ));
+    }
     Some((String::new(), 0, 0))
 }
 
@@ -1280,5 +1333,150 @@ async fn system_tweaks_and_batch_restrict_enforce_safety_bounds_and_no_replay() 
             .succeeded
             .contains(&"com.example.userapp".to_string()),
         "user app should be restricted cleanly"
+    );
+}
+
+#[tokio::test]
+async fn smart_lag_doctor_excludes_locked_apps_live_ad_trap_emits_and_stops_and_ota_drift_fires_on_reenable()
+ {
+    let mock = Arc::new(Mutex::new(MockAdbState::new()));
+    let port = spawn_mock_adb(Arc::clone(&mock)).await;
+    let adb = Arc::new(AdbClient::new(
+        format!("127.0.0.1:{port}"),
+        None,
+        AdbLimits::default(),
+    ));
+    let store = AppDockStore::open_in_memory().unwrap();
+    let classify = ClassificationEngine::with_cleanroom_baseline().unwrap();
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let ctrl = DesktopController::spawn_for_tests(
+        adb,
+        store,
+        classify,
+        None,
+        Arc::new(RecordingSink { tx }),
+    );
+
+    ctrl.send(BackendCmd::RefreshDevices).unwrap();
+    wait_event(&mut rx, "appdock://packages-loaded").await;
+
+    // 1. Smart Lag Doctor correlates RAM + services and NEVER suggests safety-locked packages
+    let audit = ctrl
+        .run_device_audit()
+        .await
+        .expect("device audit should succeed");
+    assert_eq!(audit.mem_available_kb, Some(2_400_000));
+    assert!(audit.active_services_count >= 2);
+    assert!(
+        audit
+            .bloat_ram_hogs
+            .iter()
+            .any(|i| i.package_id == "com.facebook.system"),
+        "recommended bloatware consuming RAM should be listed in bloat_ram_hogs"
+    );
+    let all_audit_pkgs: Vec<&str> = audit
+        .bloat_ram_hogs
+        .iter()
+        .chain(audit.adware_suspects.iter())
+        .chain(audit.background_drainers.iter())
+        .map(|i| i.package_id.as_str())
+        .collect();
+    assert!(
+        !all_audit_pkgs.contains(&"android"),
+        "hard-blocklisted `android` must NEVER appear in Smart Lag Doctor recommendations"
+    );
+    assert!(
+        !all_audit_pkgs.contains(&"com.google.android.inputmethod.latin"),
+        "active IME must NEVER appear in Smart Lag Doctor recommendations"
+    );
+
+    // 2. Live Ad Trap emits real-time hit and stops cleanly on cancel
+    ctrl.start_live_ad_trap(8).await.unwrap();
+    let mut saw_hit = false;
+    let trap_deadline = Instant::now() + Duration::from_secs(4);
+    while Instant::now() < trap_deadline {
+        if let Ok(Some((ev, payload))) =
+            tokio::time::timeout(Duration::from_millis(500), rx.recv()).await
+            && ev == "appdock://ad-trap-event"
+            && payload["hit"].is_object()
+        {
+            assert_eq!(payload["hit"]["packageId"], "com.example.userapp");
+            saw_hit = true;
+            break;
+        }
+    }
+    assert!(
+        saw_hit,
+        "Live Ad Trap must emit hit for active overlay/foreground culprit"
+    );
+
+    ctrl.stop_live_ad_trap().unwrap();
+    let mut saw_stopped = false;
+    let stop_deadline = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < stop_deadline {
+        if let Ok(Some((ev, payload))) =
+            tokio::time::timeout(Duration::from_millis(400), rx.recv()).await
+            && ev == "appdock://ad-trap-event"
+            && payload["running"] == false
+        {
+            saw_stopped = true;
+            break;
+        }
+    }
+    assert!(saw_stopped, "StopLiveAdTrap must emit running=false");
+
+    // 3. OTA Bloatware Guard: disable com.facebook.system via Safety Engine, simulate OTA re-enabling it,
+    //    then RefreshDevices -> `appdock://ota-drift` MUST detect it automatically!
+    let plan = ctrl
+        .build_dry_run(DryRunRequestInput {
+            mode: "safe".into(),
+            downgrade_system_uninstall: true,
+            items: vec![ActionItemInput {
+                package_id: "com.facebook.system".into(),
+                action: "disable".into(),
+            }],
+        })
+        .await
+        .unwrap();
+    ctrl.execute_plan(ExecutePlanInput {
+        plan_id: plan.plan_id,
+        expert_mode_acknowledged: false,
+        system_uninstall_acknowledged: false,
+        user_data_loss_acknowledged: false,
+        capture_snapshot_first: false,
+    })
+    .await
+    .unwrap();
+    let fin = wait_event(&mut rx, "appdock://batch-finished").await;
+    assert_eq!(fin["succeeded"], 1);
+    let completed = fin["completedItems"].as_array().unwrap();
+    assert_eq!(completed.len(), 1);
+    assert_eq!(completed[0]["packageId"], "com.facebook.system");
+    assert_eq!(completed[0]["action"], "disable");
+
+    // 3b. ForceStop emits `appdock://package-stopped` so Running Processes updates immediately
+    ctrl.send(BackendCmd::ForceStopPackage {
+        package_id: appdock_android::PackageId::parse("com.example.userapp").unwrap(),
+    })
+    .unwrap();
+    let stopped = wait_event(&mut rx, "appdock://package-stopped").await;
+    assert_eq!(stopped["packageId"], "com.example.userapp");
+
+    // Simulate OEM OTA update flipping com.facebook.system back to Enabled behind AppDock's back
+    mock.lock()
+        .unwrap()
+        .pkgs
+        .get_mut("com.facebook.system")
+        .unwrap()
+        .state = PackageInstallState::Enabled;
+
+    ctrl.send(BackendCmd::RefreshDevices).unwrap();
+    let drift_ev = wait_event(&mut rx, "appdock://ota-drift").await;
+    let items = drift_ev["items"].as_array().unwrap();
+    assert!(
+        items
+            .iter()
+            .any(|i| i["packageId"] == "com.facebook.system"),
+        "OTA Bloatware Guard must detect com.facebook.system returning to Enabled"
     );
 }

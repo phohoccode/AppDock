@@ -5,31 +5,34 @@
 //! extraction live strictly in Rust — the React frontend is treated as untrusted.
 
 use crate::dto::{
-    ActiveTaskDto, ApkInstallStatusDto, BatchFinishedDto, BatchProgressDto, BatchRestrictErrorDto,
-    BatchRestrictInput, BatchRestrictReportDto, CatalogInfoDto, CatalogStatusDto,
-    ControlPlanRequestInput, CountsDto, CoverageDto, DeviceDto, DeviceSelectedDto,
-    DevicesUpdatedDto, DryRunReportDto, DryRunRequestInput, DynamicProtectionDto,
-    ExecuteControlPlanInput, ExecutePlanInput, ExportApkInput, ExportProfileInput,
-    HistoryLoadedDto, HistoryOperationDto, IconEventDto, NoticeDto, PackageDeltaDto,
-    PackageDetailsDto, PackageRowDto, PackagesLoadedDto, ProfileEvalDto, RiskSignalsDto,
-    ServerInfoDto, SnapshotDiffDto, SnapshotDto, StorageOverviewDto, UndoProposalDto, UserDto,
-    WirelessServiceDto, humanize_package_id, notice_from_export, notice_from_reconcile,
-    notice_from_recovery_scripts, origin_str, parse_export_format, parse_package_action,
-    parse_safety_mode, state_str,
+    ActiveTaskDto, AdTrapEventDto, AdTrapHitDto, ApkInstallStatusDto, BatchFinishedDto,
+    BatchProgressDto, BatchRestrictErrorDto, BatchRestrictInput, BatchRestrictReportDto,
+    CatalogInfoDto, CatalogStatusDto, ControlPlanRequestInput, CountsDto, CoverageDto, DeviceDto,
+    DeviceLagAuditDto, DeviceSelectedDto, DevicesUpdatedDto, DryRunReportDto, DryRunRequestInput,
+    DynamicProtectionDto, ExecuteControlPlanInput, ExecutePlanInput, ExportApkInput,
+    ExportProfileInput, HistoryLoadedDto, HistoryOperationDto, IconEventDto, LagAuditItemDto,
+    NoticeDto, OtaDriftDto, OtaDriftItemDto, PackageDeltaDto, PackageDetailsDto, PackageRowDto,
+    PackageStoppedDto, PackagesLoadedDto, ProfileEvalDto, QrPairingSessionDto, QrPairingStatusDto,
+    RiskSignalsDto, ServerInfoDto, SnapshotDiffDto, SnapshotDto, StorageOverviewDto,
+    UndoProposalDto, UserDto, WirelessServiceDto, action_str, humanize_package_id,
+    notice_from_export, notice_from_reconcile, notice_from_recovery_scripts, origin_str,
+    parse_export_format, parse_package_action, parse_safety_mode, state_str, tier_str,
 };
 use appdock_adb::{
-    AdbClient, AdbConnectionKind, AdbDeviceState, AdbTransport, discover_wireless_services,
+    AdbClient, AdbConnectionKind, AdbDeviceState, AdbTransport, QrPairingSession, QrPairingStage,
+    discover_wireless_services, wait_for_qr_pairing_and_connect,
 };
 use appdock_android::{
     DeviceFingerprint, DeviceHealthSnapshot, DeviceRiskSignals, ForegroundOverlayReport,
-    LogicalDevice, PackageId, PackageOrigin, RunningProcessRam, ScannedPackage, StandbyBucket,
-    StorageOverview, capture_device_screenshot, deduplicate_devices, discover_users,
-    inspect_package_details, probe_device_fingerprint, probe_device_health,
+    LogicalDevice, PackageId, PackageInstallState, PackageOrigin, RunningProcessRam,
+    ScannedPackage, StandbyBucket, StorageOverview, capture_device_screenshot, deduplicate_devices,
+    discover_users, inspect_package_details, probe_device_fingerprint, probe_device_health,
     probe_device_risk_signals, probe_live_foreground_and_overlays, probe_running_ram_processes,
-    probe_storage_overview, read_package_logcat, scan_packages_for_user,
+    probe_running_services, probe_storage_overview, read_package_logcat, scan_packages_for_user,
 };
 use appdock_classify::{
-    CatalogManager, ClassificationEngine, OFFICIAL_UAD_NG_JSON_URL, fetch_bounded_https,
+    CatalogManager, ClassificationEngine, ClassificationTier, OFFICIAL_UAD_NG_JSON_URL,
+    fetch_bounded_https,
 };
 use appdock_core::{
     APPDOCK_RELEASES_API_URL, AUTO_ICON_MAX_APK_USB_BYTES, AUTO_ICON_MAX_APK_WIFI_BYTES,
@@ -38,7 +41,7 @@ use appdock_core::{
     ICON_CACHE_MAX_BYTES, ICON_CACHE_MAX_ENTRIES, MANUAL_ICON_MAX_APK_BYTES, ProfileEngine,
     RecoveryEngine, SinglePackageLiveState, SnapshotEngine, StepExecutionOutcome,
     UpdateCheckResult, analyze_app_risk, build_control_preview, build_tweak_preview,
-    compute_icon_cache_key_scoped, execute_control_plan, execute_tweak_plan,
+    compute_icon_cache_key_scoped, detect_ota_drift, execute_control_plan, execute_tweak_plan,
     extract_icon_and_label_from_apk_file, extract_icon_from_split_apk_file, force_stop_package,
     launch_package, list_curated_profiles, load_cached_app_label, load_cached_icon_png_bytes,
     open_app_info_settings, parse_release_response_bytes, resolve_curated_profile_candidates,
@@ -293,6 +296,18 @@ pub enum BackendCmd {
         max_lines: u32,
         reply: oneshot::Sender<Result<String, String>>,
     },
+    RunDeviceAudit {
+        reply: oneshot::Sender<Result<DeviceLagAuditDto, String>>,
+    },
+    StartLiveAdTrap {
+        duration_secs: u32,
+        reply: oneshot::Sender<Result<(), String>>,
+    },
+    StopLiveAdTrap,
+    StartQrPairing {
+        reply: oneshot::Sender<Result<QrPairingSessionDto, String>>,
+    },
+    CancelQrPairing,
 }
 
 pub struct DesktopController {
@@ -357,6 +372,7 @@ impl DesktopController {
             sink,
             Arc::clone(&active_view_gen),
             Arc::clone(&active_batch_cancel),
+            cmd_tx.clone(),
         );
         rt.spawn(actor.run(cmd_rx));
         rt.spawn(run_device_hotplug_tracker(
@@ -402,6 +418,7 @@ impl DesktopController {
             sink,
             Arc::clone(&active_view_gen),
             Arc::clone(&active_batch_cancel),
+            cmd_tx.clone(),
         );
         tokio::spawn(actor.run(cmd_rx));
 
@@ -443,6 +460,7 @@ impl DesktopController {
             sink,
             Arc::clone(&active_view_gen),
             Arc::clone(&active_batch_cancel),
+            cmd_tx.clone(),
         );
         tokio::spawn(actor.run(cmd_rx));
         if enable_hotplug_tracker {
@@ -700,6 +718,38 @@ impl DesktopController {
         rx.await
             .map_err(|_| "Backend closed before logcat read finished".to_string())?
     }
+
+    pub async fn run_device_audit(&self) -> Result<DeviceLagAuditDto, String> {
+        let (tx, rx) = oneshot::channel();
+        self.send(BackendCmd::RunDeviceAudit { reply: tx })?;
+        rx.await
+            .map_err(|_| "Backend closed before device audit finished".to_string())?
+    }
+
+    pub async fn start_live_ad_trap(&self, duration_secs: u32) -> Result<(), String> {
+        let (tx, rx) = oneshot::channel();
+        self.send(BackendCmd::StartLiveAdTrap {
+            duration_secs,
+            reply: tx,
+        })?;
+        rx.await
+            .map_err(|_| "Backend closed before ad trap started".to_string())?
+    }
+
+    pub fn stop_live_ad_trap(&self) -> Result<(), String> {
+        self.send(BackendCmd::StopLiveAdTrap)
+    }
+
+    pub async fn start_qr_pairing(&self) -> Result<QrPairingSessionDto, String> {
+        let (tx, rx) = oneshot::channel();
+        self.send(BackendCmd::StartQrPairing { reply: tx })?;
+        rx.await
+            .map_err(|_| "Backend closed before QR pairing started".to_string())?
+    }
+
+    pub fn cancel_qr_pairing(&self) -> Result<(), String> {
+        self.send(BackendCmd::CancelQrPairing)
+    }
 }
 
 /// Persistent `host:track-devices-l` hotplug watcher that notifies [`DesktopActor`]
@@ -787,6 +837,9 @@ struct DesktopActor {
     cached_risk_signals: Option<DeviceRiskSignals>,
     view_cancel: CancellationToken,
     active_batch_cancel: Arc<StdMutex<Option<CancellationToken>>>,
+    self_tx: mpsc::UnboundedSender<BackendCmd>,
+    ad_trap_cancel: Option<CancellationToken>,
+    qr_pairing_cancel: Option<CancellationToken>,
 }
 
 impl DesktopActor {
@@ -803,6 +856,7 @@ impl DesktopActor {
         sink: Arc<dyn EventSink>,
         active_view_gen: Arc<AtomicU64>,
         active_batch_cancel: Arc<StdMutex<Option<CancellationToken>>>,
+        self_tx: mpsc::UnboundedSender<BackendCmd>,
     ) -> Self {
         Self {
             transport,
@@ -835,6 +889,9 @@ impl DesktopActor {
             cached_risk_signals: None,
             view_cancel: CancellationToken::new(),
             active_batch_cancel,
+            self_tx,
+            ad_trap_cancel: None,
+            qr_pairing_cancel: None,
         }
     }
 
@@ -1059,7 +1116,411 @@ impl DesktopActor {
                 let res = self.cmd_read_package_logcat(&package_id, max_lines).await;
                 let _ = reply.send(res);
             }
+            BackendCmd::RunDeviceAudit { reply } => {
+                let res = self.cmd_run_device_audit().await;
+                let _ = reply.send(res);
+            }
+            BackendCmd::StartLiveAdTrap {
+                duration_secs,
+                reply,
+            } => {
+                let res = self.cmd_start_live_ad_trap(duration_secs);
+                let _ = reply.send(res);
+            }
+            BackendCmd::StopLiveAdTrap => {
+                if let Some(tok) = self.ad_trap_cancel.take() {
+                    tok.cancel();
+                }
+            }
+            BackendCmd::StartQrPairing { reply } => {
+                let res = self.cmd_start_qr_pairing();
+                let _ = reply.send(res);
+            }
+            BackendCmd::CancelQrPairing => {
+                if let Some(tok) = self.qr_pairing_cancel.take() {
+                    tok.cancel();
+                }
+            }
         }
+    }
+
+    async fn cmd_run_device_audit(&mut self) -> Result<DeviceLagAuditDto, String> {
+        let Some(dev) = self.selected_device.clone() else {
+            return Err("Connect a device first.".into());
+        };
+        let cancel = self.view_cancel.clone();
+        let serial = dev.transport_serial.clone();
+        let uid = self.selected_user_id.unwrap_or(0);
+
+        let (health_res, procs_res, services_res, risk_res) = tokio::join!(
+            probe_device_health(self.transport.as_ref(), &serial, cancel.clone()),
+            probe_running_ram_processes(self.transport.as_ref(), &serial, cancel.clone()),
+            probe_running_services(self.transport.as_ref(), &serial, cancel.clone()),
+            probe_device_risk_signals(self.transport.as_ref(), &serial, uid, dev.sdk_int, cancel),
+        );
+
+        let health = health_res.map_err(|e| format!("Device health scan failed: {e}"))?;
+        self.cached_health = Some(health.clone());
+        let procs = procs_res.unwrap_or_default();
+        let services = services_res.unwrap_or_default();
+        let risk_signals = risk_res.unwrap_or_default();
+        self.cached_risk_signals = Some(risk_signals.clone());
+
+        let ram_by_pkg: HashMap<&str, &RunningProcessRam> =
+            procs.iter().map(|p| (p.package_id.as_str(), p)).collect();
+
+        let mut bloat_ram_hogs = Vec::new();
+        let mut adware_suspects = Vec::new();
+        let mut background_drainers = Vec::new();
+
+        for pkg in &self.last_packages {
+            if pkg.state != PackageInstallState::Enabled {
+                continue;
+            }
+            let pid = pkg.package_id.as_str();
+            let cls = self
+                .classify
+                .classify(&pkg.package_id, &dev, self.last_dynamic.as_ref());
+            if cls.safety_locked || cls.tier == ClassificationTier::Unsafe {
+                continue;
+            }
+
+            let proc_info = ram_by_pkg.get(pid).copied();
+            let pss_kb = proc_info.map_or(0, |p| p.pss_kb);
+            let has_service = services.contains(pid);
+            let friendly_name = self.resolve_display_name(pid);
+
+            // Group 1: Safe/Optional preinstalled/system bloat actively consuming RAM or running a service.
+            if matches!(
+                cls.tier,
+                ClassificationTier::Recommended | ClassificationTier::Optional
+            ) && (pss_kb >= 4 * 1024 || has_service)
+            {
+                let (reason_en, reason_vi) = if pss_kb > 0 && has_service {
+                    (
+                        format!(
+                            "Using {:.0} MB RAM while running in the background",
+                            pss_kb as f64 / 1024.0
+                        ),
+                        format!(
+                            "Đang ngốn {:.0} MB RAM và tự chạy nền",
+                            pss_kb as f64 / 1024.0
+                        ),
+                    )
+                } else if pss_kb > 0 {
+                    (
+                        format!("Using {:.0} MB RAM right now", pss_kb as f64 / 1024.0),
+                        format!("Đang chiếm {:.0} MB RAM", pss_kb as f64 / 1024.0),
+                    )
+                } else {
+                    (
+                        "Always running in the background".into(),
+                        "Đang tự chạy nền liên tục".into(),
+                    )
+                };
+                bloat_ram_hogs.push(LagAuditItemDto {
+                    package_id: pid.to_string(),
+                    friendly_name,
+                    tier: tier_str(cls.tier),
+                    pss_kb,
+                    has_background_service: has_service,
+                    recommended_action: "disable",
+                    reason_en,
+                    reason_vi,
+                });
+                continue;
+            }
+
+            // Group 2: User-installed hidden or high-privilege suspect apps (common popup-ad culprits).
+            let has_risk_signal = risk_signals.accessibility_packages.contains(pid)
+                || risk_signals.device_admin_packages.contains(pid);
+            if pkg.origin == PackageOrigin::User
+                && ((!pkg.has_launcher && (pss_kb > 0 || has_service)) || has_risk_signal)
+            {
+                let (reason_en, reason_vi) = if pkg.has_launcher {
+                    (
+                        "Has Accessibility or Device Admin access".into(),
+                        "Đang có quyền Trợ năng hoặc Quản trị thiết bị".into(),
+                    )
+                } else {
+                    (
+                        "Hidden icon app running in the background (common ad source)".into(),
+                        "Ứng dụng bị ẩn biểu tượng nhưng vẫn chạy nền (dễ gây quảng cáo)".into(),
+                    )
+                };
+                adware_suspects.push(LagAuditItemDto {
+                    package_id: pid.to_string(),
+                    friendly_name,
+                    tier: tier_str(cls.tier),
+                    pss_kb,
+                    has_background_service: has_service,
+                    recommended_action: "remove",
+                    reason_en,
+                    reason_vi,
+                });
+                continue;
+            }
+
+            // Group 3: Heavy user apps eating >= 30 MB in background -> recommend Restrict Background (not uninstall!).
+            let is_foreground = proc_info.is_some_and(|p| {
+                let c = p.category.to_ascii_lowercase();
+                c.contains("foreground") || c.contains("visible")
+            });
+            if pkg.origin == PackageOrigin::User
+                && !is_foreground
+                && (pss_kb >= 30 * 1024 || (has_service && pss_kb >= 15 * 1024))
+            {
+                let mb = pss_kb as f64 / 1024.0;
+                background_drainers.push(LagAuditItemDto {
+                    package_id: pid.to_string(),
+                    friendly_name,
+                    tier: tier_str(cls.tier),
+                    pss_kb,
+                    has_background_service: has_service,
+                    recommended_action: "restrict",
+                    reason_en: format!("Using {mb:.0} MB RAM in the background — restrict to save RAM while keeping the app"),
+                    reason_vi: format!("Đang chiếm {mb:.0} MB RAM dù không mở — nên chặn chạy nền để giữ lại ứng dụng"),
+                });
+            }
+        }
+
+        bloat_ram_hogs.sort_by_key(|b| std::cmp::Reverse(b.pss_kb));
+        bloat_ram_hogs.truncate(20);
+        adware_suspects.sort_by_key(|b| std::cmp::Reverse(b.pss_kb));
+        adware_suspects.truncate(12);
+        background_drainers.sort_by_key(|b| std::cmp::Reverse(b.pss_kb));
+        background_drainers.truncate(12);
+
+        let total_reclaimable_kb: u64 = bloat_ram_hogs.iter().map(|i| i.pss_kb).sum();
+
+        Ok(DeviceLagAuditDto {
+            mem_total_kb: health.mem_total_kb,
+            mem_available_kb: health.mem_available_kb,
+            active_services_count: services.len(),
+            total_reclaimable_kb,
+            bloat_ram_hogs,
+            adware_suspects,
+            background_drainers,
+        })
+    }
+
+    fn cmd_start_live_ad_trap(&mut self, duration_secs: u32) -> Result<(), String> {
+        let Some(dev) = self.selected_device.clone() else {
+            return Err("Connect a device first.".into());
+        };
+        if let Some(prev) = self.ad_trap_cancel.take() {
+            prev.cancel();
+        }
+        let secs = duration_secs.clamp(5, 60);
+        let cancel = self.view_cancel.child_token();
+        self.ad_trap_cancel = Some(cancel.clone());
+
+        let transport = Arc::clone(&self.transport);
+        let sink = Arc::clone(&self.sink);
+        let serial = dev.transport_serial.clone();
+        let labels = self.cached_labels.clone();
+        let locked_pkgs: BTreeSet<String> = self
+            .last_packages
+            .iter()
+            .filter(|p| {
+                self.classify
+                    .classify(&p.package_id, &dev, self.last_dynamic.as_ref())
+                    .safety_locked
+            })
+            .map(|p| p.package_id.as_str().to_string())
+            .collect();
+
+        tokio::spawn(async move {
+            let started = Instant::now();
+            let total = Duration::from_secs(u64::from(secs));
+            let mut last_focused: Option<String> = None;
+            let mut seen_overlays: BTreeSet<String> = BTreeSet::new();
+
+            let emit_ev = |ev: &AdTrapEventDto| {
+                if let Ok(v) = serde_json::to_value(ev) {
+                    sink.emit_json("appdock://ad-trap-event", v);
+                }
+            };
+
+            emit_ev(&AdTrapEventDto {
+                running: true,
+                remaining_secs: secs,
+                hit: None,
+            });
+
+            while !cancel.is_cancelled() && started.elapsed() < total {
+                let remaining = total
+                    .saturating_sub(started.elapsed())
+                    .as_secs()
+                    .try_into()
+                    .unwrap_or(0);
+
+                if let Ok(rep) =
+                    probe_live_foreground_and_overlays(transport.as_ref(), &serial, cancel.clone())
+                        .await
+                {
+                    let now_ts = jiff::Timestamp::now().to_string();
+                    let short_time = now_ts
+                        .split('T')
+                        .nth(1)
+                        .and_then(|t| t.get(0..8))
+                        .unwrap_or("00:00:00")
+                        .to_string();
+
+                    for ov in rep.overlay_windows {
+                        if seen_overlays.insert(ov.package_id.clone()) {
+                            let fname = labels
+                                .get(&ov.package_id)
+                                .cloned()
+                                .unwrap_or_else(|| humanize_package_id(&ov.package_id));
+                            emit_ev(&AdTrapEventDto {
+                                running: true,
+                                remaining_secs: remaining,
+                                hit: Some(AdTrapHitDto {
+                                    timestamp: short_time.clone(),
+                                    safety_locked: locked_pkgs.contains(&ov.package_id),
+                                    package_id: ov.package_id,
+                                    friendly_name: fname,
+                                    kind: "overlay",
+                                    detail: ov.window_type,
+                                }),
+                            });
+                        }
+                    }
+
+                    if let Some(fg) = rep.focused_package
+                        && last_focused.as_deref() != Some(fg.as_str())
+                    {
+                        last_focused = Some(fg.clone());
+                        let fname = labels
+                            .get(&fg)
+                            .cloned()
+                            .unwrap_or_else(|| humanize_package_id(&fg));
+                        emit_ev(&AdTrapEventDto {
+                            running: true,
+                            remaining_secs: remaining,
+                            hit: Some(AdTrapHitDto {
+                                timestamp: short_time,
+                                safety_locked: locked_pkgs.contains(&fg),
+                                package_id: fg,
+                                friendly_name: fname,
+                                kind: "foreground",
+                                detail: rep.focused_activity.unwrap_or_default(),
+                            }),
+                        });
+                    } else {
+                        emit_ev(&AdTrapEventDto {
+                            running: true,
+                            remaining_secs: remaining,
+                            hit: None,
+                        });
+                    }
+                }
+
+                tokio::select! {
+                    () = cancel.cancelled() => break,
+                    () = tokio::time::sleep(Duration::from_millis(850)) => {}
+                }
+            }
+
+            emit_ev(&AdTrapEventDto {
+                running: false,
+                remaining_secs: 0,
+                hit: None,
+            });
+        });
+
+        Ok(())
+    }
+
+    fn cmd_start_qr_pairing(&mut self) -> Result<QrPairingSessionDto, String> {
+        let Some(ref adb) = self.raw_adb else {
+            return Err("ADB client unavailable in current session.".into());
+        };
+        if let Some(prev) = self.qr_pairing_cancel.take() {
+            prev.cancel();
+        }
+        let session = QrPairingSession::generate();
+        let timeout_secs: u32 = 120;
+        let cancel = CancellationToken::new();
+        self.qr_pairing_cancel = Some(cancel.clone());
+
+        let dto = QrPairingSessionDto {
+            qr_text: session.qr_text.clone(),
+            service_name: session.service_name.clone(),
+            timeout_secs,
+        };
+
+        let adb_clone = Arc::clone(adb);
+        let sink = Arc::clone(&self.sink);
+        let self_tx = self.self_tx.clone();
+        tokio::spawn(async move {
+            let final_stage = wait_for_qr_pairing_and_connect(
+                adb_clone,
+                session,
+                Duration::from_secs(u64::from(timeout_secs)),
+                cancel,
+                move |stage| {
+                    let payload = match stage {
+                        QrPairingStage::WaitingForScan => QrPairingStatusDto {
+                            stage: "waiting",
+                            endpoint: None,
+                            message_en: "Open Developer Options → Wireless Debugging → Pair device with QR code and scan.".into(),
+                            message_vi: "Mở Tùy chọn nhà phát triển → Gỡ lỗi không dây → Ghép đôi thiết bị bằng mã QR để quét.".into(),
+                        },
+                        QrPairingStage::Pairing { endpoint } => QrPairingStatusDto {
+                            stage: "pairing",
+                            endpoint: Some(endpoint.clone()),
+                            message_en: format!("Phone detected ({endpoint}). Authenticating..."),
+                            message_vi: format!("Đã thấy điện thoại ({endpoint}). Đang ghép đôi..."),
+                        },
+                        QrPairingStage::Connecting { ip } => QrPairingStatusDto {
+                            stage: "connecting",
+                            endpoint: Some(ip.clone()),
+                            message_en: format!("Paired! Connecting to {ip}..."),
+                            message_vi: format!("Ghép đôi thành công! Đang kết nối tới {ip}..."),
+                        },
+                        QrPairingStage::Connected { endpoint } => QrPairingStatusDto {
+                            stage: "connected",
+                            endpoint: Some(endpoint.clone()),
+                            message_en: format!("Connected wirelessly ({endpoint})!"),
+                            message_vi: format!("Đã kết nối không dây thành công ({endpoint})!"),
+                        },
+                        QrPairingStage::PairedOnly { endpoint } => QrPairingStatusDto {
+                            stage: "pairedOnly",
+                            endpoint: Some(endpoint.clone()),
+                            message_en: format!("Paired ({endpoint}). Click Refresh if the phone does not appear automatically."),
+                            message_vi: format!("Đã ghép đôi ({endpoint}). Bấm Làm mới nếu thiết bị chưa tự hiện."),
+                        },
+                        QrPairingStage::Cancelled => QrPairingStatusDto {
+                            stage: "cancelled",
+                            endpoint: None,
+                            message_en: "QR pairing cancelled.".into(),
+                            message_vi: "Đã hủy ghép đôi QR.".into(),
+                        },
+                        QrPairingStage::Failed { message } => QrPairingStatusDto {
+                            stage: "failed",
+                            endpoint: None,
+                            message_en: message.clone(),
+                            message_vi: message,
+                        },
+                    };
+                    if let Ok(v) = serde_json::to_value(&payload) {
+                        sink.emit_json("appdock://qr-pairing-status", v);
+                    }
+                },
+            )
+            .await;
+
+            if matches!(
+                final_stage,
+                QrPairingStage::Connected { .. } | QrPairingStage::PairedOnly { .. }
+            ) {
+                let _ = self_tx.send(BackendCmd::RefreshDevices);
+            }
+        });
+
+        Ok(dto)
     }
 
     async fn cmd_probe_device_health(&mut self) -> Result<DeviceHealthSnapshot, String> {
@@ -1152,7 +1613,38 @@ impl DesktopActor {
             return Err("No active device connected.".into());
         };
         let cur_sess = self.session_gen.load(Ordering::SeqCst);
-        let label = plan.action().as_journal_label();
+        let (done_en, done_vi) = match plan.action() {
+            SystemTweakAction::SetPrivateDns {
+                mode: appdock_safety::PrivateDnsMode::Hostname,
+                hostname: Some(host),
+            } => (
+                format!("Private DNS set to {host}."),
+                format!("Đã bật DNS chặn quảng cáo ({host})."),
+            ),
+            SystemTweakAction::SetPrivateDns {
+                mode: appdock_safety::PrivateDnsMode::Opportunistic,
+                ..
+            } => (
+                "Private DNS switched to Automatic.".to_string(),
+                "Đã chuyển Private DNS sang Tự động.".to_string(),
+            ),
+            SystemTweakAction::SetPrivateDns { .. } => (
+                "Private DNS turned off.".to_string(),
+                "Đã tắt Private DNS.".to_string(),
+            ),
+            SystemTweakAction::SetAnimationScales { window, .. } => (
+                format!("Screen animation speed set to {window:.1}×."),
+                format!("Đã đổi tốc độ hiệu ứng màn hình sang {window:.1}×."),
+            ),
+            SystemTweakAction::SafeReboot { .. } => (
+                "Reboot command sent to your phone.".to_string(),
+                "Đã gửi lệnh khởi động lại điện thoại.".to_string(),
+            ),
+            _ => (
+                "System setting updated.".to_string(),
+                "Đã áp dụng tinh chỉnh hệ thống.".to_string(),
+            ),
+        };
         execute_tweak_plan(
             self.transport.as_ref(),
             &mut self.store,
@@ -1164,13 +1656,7 @@ impl DesktopActor {
         )
         .await
         .map_err(|e| e.to_string())?;
-        self.emit(
-            "appdock://notice",
-            &NoticeDto::success(
-                format!("Applied system tweak: {label}."),
-                format!("Đã áp dụng tinh chỉnh hệ thống ({label})."),
-            ),
-        );
+        self.emit("appdock://notice", &NoticeDto::success(done_en, done_vi));
         self.cmd_refresh_history();
         Ok(())
     }
@@ -1401,15 +1887,15 @@ impl DesktopActor {
             let name = display_name_for(&f.package_id);
             if f.reason == "MANAGE_APP_OPS_MODES|STANDBY_EXEMPTED" {
                 format!(
-                    "{name}: OEM blocked ADB AppOps (enable \"Disable permission monitoring\" in Developer Options) and Android kept this app system-exempted (Exempted)."
+                    "{name}: Your phone blocked background limits (enable \"Disable permission monitoring\" in Developer Options), and Android gives this app system priority."
                 )
             } else if f.reason.starts_with("MANAGE_APP_OPS_MODES") {
                 format!(
-                    "{name}: Phone blocked ADB AppOps (enable \"Disable permission monitoring\" in Developer Options) and Standby Bucket was not changed."
+                    "{name}: Your phone blocked background limits. Open Developer Options and enable \"Disable permission monitoring\"."
                 )
             } else if f.reason.contains("STANDBY_EXEMPTED") {
                 format!(
-                    "{name}: System-exempted app (Exempted standby bucket); Android refused to restrict it."
+                    "{name}: Android gives this app system priority and won't limit its background activity."
                 )
             } else {
                 format!("{name}: {}", f.reason)
@@ -1420,15 +1906,15 @@ impl DesktopActor {
             let name = display_name_for(&f.package_id);
             if f.reason == "MANAGE_APP_OPS_MODES|STANDBY_EXEMPTED" {
                 format!(
-                    "{name}: Máy chặn quyền ADB AppOps (hãy bật \"Tắt giám sát quyền\" trong Tùy chọn nhà phát triển) và ứng dụng này đang thuộc diện Hệ thống miễn trừ (Exempted)."
+                    "{name}: Điện thoại đang chặn quyền hạn chế chạy nền (hãy bật \"Tắt giám sát quyền\" trong Tùy chọn nhà phát triển), đồng thời ứng dụng này được Android ưu tiên miễn trừ."
                 )
             } else if f.reason.starts_with("MANAGE_APP_OPS_MODES") {
                 format!(
-                    "{name}: Máy chặn quyền ADB AppOps (hãy bật \"Tắt giám sát quyền\" trong Tùy chọn nhà phát triển) và không thể đổi mức chờ Standby."
+                    "{name}: Điện thoại đang chặn quyền hạn chế chạy nền. Hãy mở Tùy chọn nhà phát triển → bật \"Tắt giám sát quyền\" rồi thử lại."
                 )
             } else if f.reason.contains("STANDBY_EXEMPTED") {
                 format!(
-                    "{name}: Ứng dụng được hệ thống miễn trừ (Standby Exempted), Android từ chối hạ xuống mức Hạn chế."
+                    "{name}: Ứng dụng này được Android ưu tiên hệ thống nên không thể hạn chế chạy nền."
                 )
             } else {
                 format!("{name}: {}", f.reason)
@@ -1721,7 +2207,28 @@ impl DesktopActor {
         let sess = self.session_gen.load(Ordering::SeqCst);
         let pid = plan.package_id().clone();
         let display = self.resolve_display_name(pid.as_str());
-        let label = plan.action().as_journal_label();
+        let (done_en, done_vi) = match plan.action() {
+            ControlAction::ClearCache => (
+                format!("Cleared cache for {display}."),
+                format!("Đã xóa bộ nhớ tạm của {display}."),
+            ),
+            ControlAction::ClearData => (
+                format!("Cleared all data for {display}."),
+                format!("Đã xóa toàn bộ dữ liệu của {display}."),
+            ),
+            ControlAction::GrantRuntimePermission { .. } => (
+                format!("Allowed permission for {display}."),
+                format!("Đã cấp quyền cho {display}."),
+            ),
+            ControlAction::RevokeRuntimePermission { .. } => (
+                format!("Turned off permission for {display}."),
+                format!("Đã tắt quyền của {display}."),
+            ),
+            _ => (
+                format!("Updated {display}."),
+                format!("Đã cập nhật {display} thành công."),
+            ),
+        };
         let res = execute_control_plan(
             self.transport.as_ref(),
             &mut self.store,
@@ -1733,13 +2240,7 @@ impl DesktopActor {
         )
         .await
         .map_err(|e| e.to_string())?;
-        self.emit(
-            "appdock://notice",
-            &NoticeDto::success(
-                format!("Updated {display} ({label} -> {res})."),
-                format!("Đã cập nhật {display} thành công."),
-            ),
-        );
+        self.emit("appdock://notice", &NoticeDto::success(done_en, done_vi));
         self.cmd_inspect_package(pid);
         self.cmd_refresh_history();
         Ok(res)
@@ -2079,6 +2580,33 @@ impl DesktopActor {
                 coverage: CoverageDto::from(&coverage),
                 elapsed_ms: u64::try_from(t0.elapsed().as_millis()).unwrap_or(u64::MAX),
                 round_trips: scan.round_trips,
+            },
+        );
+
+        // OTA Bloatware Drift Guard: detect previously disabled/removed packages that are now Enabled again.
+        let drift_raw =
+            detect_ota_drift(&self.store, &dev.physical_serial, user_id, &scan.packages);
+        let drift_items: Vec<OtaDriftItemDto> = drift_raw
+            .into_iter()
+            .filter_map(|it| {
+                let pid = PackageId::parse(&it.package_id).ok()?;
+                let cls = self.classify.classify(&pid, &dev, Some(&dynamic));
+                if cls.safety_locked {
+                    return None;
+                }
+                Some(OtaDriftItemDto {
+                    friendly_name: self.resolve_display_name(&it.package_id),
+                    package_id: it.package_id,
+                    previous_action: it.previous_action,
+                    acted_at: it.acted_at,
+                })
+            })
+            .collect();
+        self.emit(
+            "appdock://ota-drift",
+            &OtaDriftDto {
+                view_gen,
+                items: drift_items,
             },
         );
 
@@ -2640,7 +3168,7 @@ impl DesktopActor {
         .await
         .map_err(|e| format!("Dry Run failed: {e}"))?;
 
-        let dto = DryRunReportDto::from(&out.report);
+        let dto = DryRunReportDto::from_with_labels(&out.report, &self.cached_labels);
         // Keep the sealed ValidatedExecutionPlan strictly inside Rust!
         self.pending_plans
             .insert(out.plan.plan_id().to_string(), out.plan);
@@ -2699,6 +3227,7 @@ impl DesktopActor {
                             succeeded: 0,
                             failed: total_steps,
                             unresolved_journal_count: unresolved,
+                            completed_items: Vec::new(),
                             failures: Vec::new(),
                         },
                     );
@@ -2718,6 +3247,17 @@ impl DesktopActor {
         let pre_session_gen = self.session_gen.load(Ordering::SeqCst);
         let sess_gen = Arc::clone(&self.session_gen);
         let prog_sink = Arc::clone(&self.sink);
+        let progress_labels = self.cached_labels.clone();
+        let actions_by_pkg: HashMap<String, &'static str> = plan
+            .steps()
+            .iter()
+            .map(|s| {
+                (
+                    s.package_id.as_str().to_string(),
+                    action_str(s.effective_action),
+                )
+            })
+            .collect();
         let exec_res = BatchExecutor::execute_with_progress(
             self.transport.as_ref(),
             &mut self.store,
@@ -2731,7 +3271,10 @@ impl DesktopActor {
             move || sess_gen.load(Ordering::SeqCst),
             batch_cancel,
             move |upd| {
-                if let Ok(val) = serde_json::to_value(BatchProgressDto::from_update(&upd)) {
+                if let Ok(val) = serde_json::to_value(BatchProgressDto::from_update_with_labels(
+                    &upd,
+                    &progress_labels,
+                )) {
                     prog_sink.emit_json("appdock://batch-progress", val);
                 }
             },
@@ -2780,10 +3323,11 @@ impl DesktopActor {
                         }
                     }
                 }
-                let finished = BatchFinishedDto::from_report_with_labels(
+                let finished = BatchFinishedDto::from_report_with_actions(
                     &report,
                     unresolved,
                     &self.cached_labels,
+                    &actions_by_pkg,
                 );
                 self.emit("appdock://batch-finished", &finished);
                 self.cmd_refresh_history();
@@ -2799,6 +3343,7 @@ impl DesktopActor {
                         succeeded: 0,
                         failed: total_steps,
                         unresolved_journal_count: unresolved,
+                        completed_items: Vec::new(),
                         failures: Vec::new(),
                     },
                 );
@@ -3231,13 +3776,23 @@ impl DesktopActor {
         )
         .await
         {
-            Ok(()) => self.emit(
-                "appdock://notice",
-                &NoticeDto::success(
-                    format!("Stopped {display}."),
-                    format!("Đã buộc dừng {display}."),
-                ),
-            ),
+            Ok(()) => {
+                let view_gen = self.active_view_gen.load(Ordering::SeqCst);
+                self.emit(
+                    "appdock://package-stopped",
+                    &PackageStoppedDto {
+                        view_gen,
+                        package_id: package_id.as_str().to_string(),
+                    },
+                );
+                self.emit(
+                    "appdock://notice",
+                    &NoticeDto::success(
+                        format!("Stopped {display}."),
+                        format!("Đã buộc dừng {display}."),
+                    ),
+                );
+            }
             Err(e) => self.emit(
                 "appdock://notice",
                 &NoticeDto::error(

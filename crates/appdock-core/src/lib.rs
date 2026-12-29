@@ -16,6 +16,7 @@ pub mod dex_helper;
 pub mod error;
 pub mod executor;
 pub mod icons;
+pub mod ota_guard;
 pub mod planner;
 pub mod profile;
 pub mod recovery;
@@ -60,6 +61,7 @@ pub use icons::{
     extract_icon_from_apk_file, extract_icon_from_split_apk_file, load_cached_app_label,
     load_cached_icon_png, load_cached_icon_png_bytes,
 };
+pub use ota_guard::{OtaDriftItem, detect_ota_drift};
 pub use planner::{DryRunOutput, DryRunPlanner, DryRunReport, DryRunStepPreview};
 pub use profile::{
     DebloatProfile, ProfileEngine, ProfileEntry, ProfileEvaluation, ProfilePortabilityWarning,

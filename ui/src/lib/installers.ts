@@ -85,27 +85,27 @@ export function recoveryCapabilityText(
   if (safetyLocked) {
     return t(
       lang,
-      'Locked by Safety Engine - modifications are blocked to protect device stability.',
-      'Được khóa bởi hệ thống an toàn - chặn mọi thay đổi để tránh lỗi máy.',
+      'Essential system component — locked automatically to keep your phone stable.',
+      'Ứng dụng quan trọng của máy — AppDock tự khóa để tránh gây lỗi hoặc treo máy.',
     );
   }
   if (origin === 'user') {
     return t(
       lang,
-      'Disabling can be reversed anytime. Removing permanently deletes app data unless reinstalled.',
-      'Tắt ứng dụng có thể bật lại ngay. Gỡ bỏ sẽ xóa vĩnh viễn dữ liệu bên trong ứng dụng.',
+      'Disabling can be reversed anytime. Removing permanently deletes app data (logins, messages, files).',
+      'Tắt có thể bật lại ngay. Gỡ bỏ sẽ xóa vĩnh viễn toàn bộ dữ liệu bên trong ứng dụng.',
     );
   }
   if (state === 'uninstalledForUser') {
     return t(
       lang,
-      'System app - can be restored for this user profile without factory reset.',
-      'Ứng dụng hệ thống - có thể khôi phục lại cho hồ sơ này mà không cần đặt lại máy.',
+      'System app — can be restored anytime without resetting your phone.',
+      'Ứng dụng hệ thống — có thể khôi phục lại bất cứ lúc nào mà không cần đặt lại máy.',
     );
   }
   return t(
     lang,
-    'System app - disabling or removing for user can be restored via Recovery (app data is not backed up).',
-    'Ứng dụng hệ thống - tắt hoặc gỡ đều có thể khôi phục lại trong mục Khôi phục (không sao lưu dữ liệu bên trong).',
+    'Can be turned back on or restored anytime in Recovery (app data is not backed up).',
+    'Có thể bật lại hoặc khôi phục bất cứ lúc nào trong mục Khôi phục (không sao lưu dữ liệu bên trong).',
   );
 }

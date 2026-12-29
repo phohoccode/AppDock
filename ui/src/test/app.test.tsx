@@ -4,6 +4,17 @@ import userEvent from '@testing-library/user-event';
 import { App } from '../App';
 import { createInitialStoreState, useAppStore } from '../store/useAppStore';
 import { desktopApi } from '../api/tauri';
+import {
+  formatBatteryHealth,
+  formatBatteryStatus,
+  formatControlLabel,
+  formatPrivateDnsStatus,
+  formatProcessCategory,
+  formatProfileLabel,
+  formatTweakLabel,
+  formatTweakPrevState,
+} from '../lib/i18n';
+import { encodeQrMatrix } from '../lib/qrcode';
 import { formatPermissionList } from '../lib/permissions';
 import { normalizeSearchText } from '../pages/AppsPage';
 import type { DryRunReportDto, PackageRowDto } from '../types/ipc';
@@ -862,9 +873,9 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
 
     render(<App />);
 
-    expect(screen.getByText('App Knowledge Database')).toBeInTheDocument();
+    expect(screen.getByText('App Descriptions & Safety Guide')).toBeInTheDocument();
     expect(
-      screen.getByText(/Reference only - never disables or removes apps automatically/i),
+      screen.getByText(/Reference only — never disables or removes apps automatically/i),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Update' })).toBeInTheDocument();
 
@@ -1268,7 +1279,7 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     expect(within(pop).getByText(/Safety Classification/i)).toBeInTheDocument();
     expect(within(pop).queryByText(/Risk Indicators/i)).not.toBeInTheDocument();
 
-    await user.click(within(pop).getByRole('tab', { name: 'User' }));
+    await user.click(within(pop).getByRole('tab', { name: 'Installed' }));
     await user.click(within(pop).getByRole('button', { name: 'Active' }));
     expect(screen.getByLabelText(/2 active filters/i)).toBeInTheDocument();
     expect(screen.getByText('Demo User App')).toBeInTheDocument();
@@ -1393,7 +1404,7 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     await user.click(screen.getByRole('button', { name: 'System' }));
     const rebootBtn = screen.getByRole('button', { name: /^Reboot$/i });
     const refreshHealthBtn = screen.getByRole('button', { name: /Refresh Health/i });
-    const customDnsInput = screen.getByRole('textbox', { name: /Custom Private DNS hostname/i });
+    const customDnsInput = screen.getByRole('textbox', { name: /Custom DNS server/i });
     const setHostBtn = screen.getByRole('button', { name: /Set Host/i });
     expect(customDnsInput.parentElement?.className).toContain('h-[var(--control-h-md)]');
     for (const btn of [rebootBtn, refreshHealthBtn, setHostBtn]) {
@@ -1471,8 +1482,8 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
 
     render(<App />);
 
-    // 1. In All tab, community-recommended app is labeled Optional (UAD), never Safe to Clean
-    expect(screen.getByText('Optional (UAD)')).toBeInTheDocument();
+    // 1. In All tab, community-recommended app is labeled Community Tip, never Safe to Clean
+    expect(screen.getByText('Community Tip')).toBeInTheDocument();
 
     // 2. Safe to Clean tab count is strictly 1 (only verified AppDock bloatware)
     const primaryTabs = screen.getByRole('tablist', { name: /Primary app views/i });
@@ -1493,14 +1504,14 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
       useAppStore.getState().clearSelection();
     });
 
-    // 3. Opting in via Include UAD-NG (+1) reveals DebugLoggerUI while keeping its Optional (UAD) badge
-    await user.click(screen.getByRole('button', { name: /Include UAD-NG \(\+1\)/i }));
+    // 3. Opting in via Show Community Tips (+1) reveals DebugLoggerUI while keeping its Community Tip badge
+    await user.click(screen.getByRole('button', { name: /Show Community Tips \(\+1\)/i }));
     expect(within(primaryTabs).getByRole('tab', { name: /Safe to Clean \(2\)/i })).toBeInTheDocument();
     expect(screen.getByText('DebugLoggerUI')).toBeInTheDocument();
-    expect(screen.getByText('Optional (UAD)')).toBeInTheDocument();
+    expect(screen.getByText('Community Tip')).toBeInTheDocument();
 
-    // 4. Switching back to AppDock Only hides it again
-    await user.click(screen.getByRole('button', { name: /AppDock Only/i }));
+    // 4. Switching back to Verified Only hides it again
+    await user.click(screen.getByRole('button', { name: /Verified Only/i }));
     expect(screen.queryByText('DebugLoggerUI')).not.toBeInTheDocument();
   });
 
@@ -1535,5 +1546,511 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     expect(openSpy).toHaveBeenCalledWith(
       'https://github.com/phohoccode/AppDock/releases/tag/v2.2.0',
     );
+  });
+
+  it('encodes valid ISO/IEC 18004 QR matrix with finder patterns for Android Wireless Debugging payload', () => {
+    const payload = 'WIFI:T:ADB;S:appdock-1a2b3c;P:A9K2M4X8;;';
+    const matrix = encodeQrMatrix(payload);
+    const n = matrix.length;
+    expect(n).toBeGreaterThanOrEqual(29);
+    expect(matrix.every((row) => row.length === n)).toBe(true);
+
+    // Top-left 7x7 finder outer border must all be dark, center 3x3 dark, ring at offset 1 light
+    for (let i = 0; i < 7; i++) {
+      expect(matrix[0][i]).toBe(true);
+      expect(matrix[6][i]).toBe(true);
+      expect(matrix[i][0]).toBe(true);
+      expect(matrix[i][6]).toBe(true);
+      // Top-right finder border
+      expect(matrix[0][n - 7 + i]).toBe(true);
+      // Bottom-left finder border
+      expect(matrix[n - 7][i]).toBe(true);
+    }
+    expect(matrix[1][1]).toBe(false);
+    expect(matrix[3][3]).toBe(true);
+  });
+
+  it('runs Smart Lag & Bloatware Doctor in SystemPage, routes bloatware to Safety Engine, and shows Before -> After delta', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(desktopApi, 'probeDeviceHealth').mockResolvedValue({
+      batteryLevel: 80,
+      batteryTempC: 31,
+      batteryVoltageMv: 4100,
+      batteryStatus: 'Discharging',
+      batteryHealth: 'Good',
+      memTotalKb: 8_000_000,
+      memAvailableKb: 2_000_000,
+      dataTotalKb: 120_000_000,
+      dataFreeKb: 50_000_000,
+      securityPatch: null,
+      abi: 'arm64-v8a',
+      hardware: 'qcom',
+      wmPhysicalSize: '1080x2400',
+      wmOverrideSize: null,
+      wmPhysicalDensity: 480,
+      wmOverrideDensity: null,
+      privateDnsMode: 'off',
+      privateDnsSpecifier: null,
+      windowAnimationScale: 1,
+      transitionAnimationScale: 1,
+      animatorDurationScale: 1,
+    });
+    const auditSpy = vi
+      .spyOn(desktopApi, 'runDeviceAudit')
+      .mockResolvedValueOnce({
+        memTotalKb: 8_000_000,
+        memAvailableKb: 2_000_000,
+        activeServicesCount: 18,
+        totalReclaimableKb: 96 * 1024,
+        bloatRamHogs: [
+          {
+            packageId: 'com.facebook.system',
+            friendlyName: 'Meta App Installer',
+            tier: 'recommended',
+            pssKb: 96 * 1024,
+            hasBackgroundService: true,
+            recommendedAction: 'disable',
+            reasonEn: 'Recommended bloatware using 96 MB RAM & active background service',
+            reasonVi: 'Bloatware nên dọn chiếm 96 MB RAM & chạy dịch vụ nền',
+          },
+        ],
+        adwareSuspects: [],
+        backgroundDrainers: [],
+      })
+      .mockResolvedValueOnce({
+        memTotalKb: 8_000_000,
+        memAvailableKb: 2_250_000,
+        activeServicesCount: 14,
+        totalReclaimableKb: 0,
+        bloatRamHogs: [],
+        adwareSuspects: [],
+        backgroundDrainers: [],
+      });
+    const dryRunSpy = vi.spyOn(desktopApi, 'buildDryRun').mockResolvedValue({
+      planId: 'doctor-plan-1',
+      deviceModel: 'OPPO Reno6 5G',
+      userId: 0,
+      executableSteps: [],
+      blockedItems: [],
+      warnings: [],
+      requiresExpertAck: false,
+      requiresSystemUninstallAck: false,
+      requiresUserDataLossAck: false,
+    });
+
+    useAppStore.setState({ activeTab: 'system' });
+    render(<App />);
+
+    await user.click(screen.getByRole('button', { name: /Diagnose Phone/i }));
+    await waitFor(() => expect(auditSpy).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText('Meta App Installer')).toBeInTheDocument();
+
+    // Recommended bloat hog is pre-checked -> Review & Disable routes through buildDryRun
+    await user.click(screen.getByRole('button', { name: /Review & Disable \(1\)/i }));
+    await waitFor(() => {
+      expect(dryRunSpy).toHaveBeenCalledWith({
+        mode: 'safe',
+        downgradeSystemUninstall: true,
+        items: [{ packageId: 'com.facebook.system', action: 'disable' }],
+      });
+    });
+
+    // Re-check Impact shows Before -> After RAM & Service delta
+    await user.click(screen.getByRole('button', { name: /Re-check Impact/i }));
+    await waitFor(() => expect(auditSpy).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText(/\+244 MB/i)).toBeInTheDocument();
+    expect(screen.getByText(/18 → 14 \(-4\)/i)).toBeInTheDocument();
+  });
+
+  it('starts and stops Live Ad Trap in SystemPage and respects safetyLocked guards on timeline hits', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(desktopApi, 'probeDeviceHealth').mockResolvedValue({
+      batteryLevel: 90,
+      batteryTempC: 30,
+      batteryVoltageMv: 4200,
+      batteryStatus: 'Charging',
+      batteryHealth: 'Good',
+      memTotalKb: 8_000_000,
+      memAvailableKb: 3_000_000,
+      dataTotalKb: 100_000_000,
+      dataFreeKb: 40_000_000,
+      securityPatch: null,
+      abi: null,
+      hardware: null,
+      wmPhysicalSize: null,
+      wmOverrideSize: null,
+      wmPhysicalDensity: null,
+      wmOverrideDensity: null,
+      privateDnsMode: null,
+      privateDnsSpecifier: null,
+      windowAnimationScale: null,
+      transitionAnimationScale: null,
+      animatorDurationScale: null,
+    });
+    const startSpy = vi.spyOn(desktopApi, 'startLiveAdTrap').mockResolvedValue();
+    const stopSpy = vi.spyOn(desktopApi, 'stopLiveAdTrap').mockResolvedValue();
+
+    useAppStore.setState({ activeTab: 'system' });
+    render(<App />);
+
+    await user.click(screen.getByRole('button', { name: /Watch for Ads \(30s\)/i }));
+    expect(startSpy).toHaveBeenCalledWith(30);
+
+    act(() => {
+      useAppStore.getState().onAdTrapEvent({
+        running: true,
+        remainingSecs: 24,
+        hit: {
+          timestamp: '14:22:05',
+          packageId: 'com.sneaky.adapp',
+          friendlyName: 'Sneaky Ad App',
+          kind: 'overlay',
+          detail: 'APPLICATION_OVERLAY',
+          safetyLocked: false,
+        },
+      });
+      useAppStore.getState().onAdTrapEvent({
+        running: true,
+        remainingSecs: 23,
+        hit: {
+          timestamp: '14:22:06',
+          packageId: 'android',
+          friendlyName: 'Android System',
+          kind: 'foreground',
+          detail: 'android/.SystemUi',
+          safetyLocked: true,
+        },
+      });
+    });
+
+    expect(await screen.findByText('Sneaky Ad App')).toBeInTheDocument();
+    expect(screen.getByText('Android System')).toBeInTheDocument();
+    // Only Sneaky Ad App gets Disable/Remove buttons; safetyLocked Android System does not
+    expect(screen.getAllByRole('button', { name: 'Disable' })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: 'Remove' })).toHaveLength(1);
+
+    await user.click(screen.getByRole('button', { name: /Stop \(23s\)/i }));
+    expect(stopSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows OTA Bloatware Guard strip in AppsPage, routes Review & Re-disable through Safety Engine, and supports dismiss', async () => {
+    const user = userEvent.setup();
+    const dryRunSpy = vi.spyOn(desktopApi, 'buildDryRun').mockResolvedValue({
+      planId: 'ota-plan-1',
+      deviceModel: 'OPPO Reno6 5G',
+      userId: 0,
+      executableSteps: [],
+      blockedItems: [],
+      warnings: [],
+      requiresExpertAck: false,
+      requiresSystemUninstallAck: false,
+      requiresUserDataLossAck: false,
+    });
+
+    act(() => {
+      useAppStore.getState().onOtaDrift({
+        viewGen: 1,
+        items: [
+          {
+            packageId: 'com.facebook.system',
+            friendlyName: 'Meta App Installer',
+            previousAction: 'Disable',
+            actedAt: '2026-12-28T10:00:00Z',
+          },
+        ],
+      });
+    });
+
+    render(<App />);
+
+    const otaBanner = screen.getByRole('region', { name: /Re-enabled Apps Alert/i });
+    expect(within(otaBanner).getByText(/1 previously disabled app\(s\) turned back on/i)).toBeInTheDocument();
+
+    await user.click(within(otaBanner).getByRole('button', { name: /Review & Re-disable/i }));
+    await waitFor(() => {
+      expect(dryRunSpy).toHaveBeenCalledWith({
+        mode: 'safe',
+        downgradeSystemUninstall: true,
+        items: [{ packageId: 'com.facebook.system', action: 'disable' }],
+      });
+    });
+
+    await user.click(within(otaBanner).getByRole('button', { name: /Dismiss OTA alert/i }));
+    expect(screen.queryByRole('region', { name: /Re-enabled Apps Alert/i })).not.toBeInTheDocument();
+  });
+
+  it('opens QrPairingModal from SettingsPage, renders QR SVG, updates live status, and cancels on Escape', async () => {
+    const user = userEvent.setup();
+    const startQrSpy = vi.spyOn(desktopApi, 'startQrPairing').mockResolvedValue({
+      qrText: 'WIFI:T:ADB;S:appdock-abc123;P:Z9X8C7V6;;',
+      serviceName: 'appdock-abc123',
+      timeoutSecs: 120,
+    });
+    const cancelQrSpy = vi.spyOn(desktopApi, 'cancelQrPairing').mockResolvedValue();
+
+    useAppStore.setState({ activeTab: 'settings' });
+    render(<App />);
+
+    await user.click(screen.getByRole('button', { name: /Pair with QR Code/i }));
+    await waitFor(() => expect(startQrSpy).toHaveBeenCalledTimes(1));
+
+    const dialog = await screen.findByRole('dialog', { name: /Pair over Wi-Fi \(QR Code\)/i });
+    expect(within(dialog).getByRole('img', { name: /Android Wireless Debugging QR Code/i })).toBeInTheDocument();
+
+    act(() => {
+      useAppStore.getState().onQrPairingStatus({
+        stage: 'pairing',
+        endpoint: '192.168.1.50:37123',
+        messageEn: 'Pairing with 192.168.1.50:37123...',
+        messageVi: 'Đang ghép đôi với 192.168.1.50:37123...',
+      });
+    });
+    expect(await within(dialog).findByText(/Pairing with 192\.168\.1\.50:37123/i)).toBeInTheDocument();
+
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(cancelQrSpy).toHaveBeenCalledTimes(1));
+    expect(useAppStore.getState().qrPairingOpen).toBe(false);
+  });
+
+  it('immediately removes disabled apps from Smart Lag Doctor & shows celebratory Completion Dialog with itemized apps', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(desktopApi, 'probeDeviceHealth').mockResolvedValue({
+      batteryLevel: 85,
+      batteryTempC: 31,
+      batteryVoltageMv: 4180,
+      batteryStatus: 'Discharging',
+      batteryHealth: 'Good',
+      memTotalKb: 8_000_000,
+      memAvailableKb: 3_000_000,
+      dataTotalKb: 120_000_000,
+      dataFreeKb: 50_000_000,
+      securityPatch: null,
+      abi: 'arm64-v8a',
+      hardware: 'qcom',
+      wmPhysicalSize: '1080x2400',
+      wmOverrideSize: null,
+      wmPhysicalDensity: 480,
+      wmOverrideDensity: null,
+      privateDnsMode: 'hostname',
+      privateDnsSpecifier: 'dns.adguard-dns.com',
+      windowAnimationScale: 0.5,
+      transitionAnimationScale: 0.5,
+      animatorDurationScale: 0.5,
+    });
+    vi.spyOn(desktopApi, 'runDeviceAudit').mockResolvedValue({
+      memTotalKb: 8_000_000,
+      memAvailableKb: 3_000_000,
+      activeServicesCount: 15,
+      totalReclaimableKb: 96 * 1024,
+      bloatRamHogs: [
+        {
+          packageId: 'com.facebook.system',
+          friendlyName: 'Meta App Installer',
+          tier: 'recommended',
+          pssKb: 96 * 1024,
+          hasBackgroundService: true,
+          recommendedAction: 'disable',
+          reasonEn: 'Recommended bloatware using 96 MB RAM',
+          reasonVi: 'Bloatware chiếm 96 MB RAM',
+        },
+      ],
+      adwareSuspects: [],
+      backgroundDrainers: [],
+    });
+
+    useAppStore.setState({
+      activeTab: 'system',
+      activeUndoProposal: {
+        opId: 'stale-op',
+        reversibleItems: [{ packageId: 'com.facebook.system', action: 'enable' }],
+        nonReversibleNotes: [],
+      },
+    });
+    render(<App />);
+
+    // Active DNS & Animation Speed presets reflect live deviceHealth state
+    expect(await screen.findByText('dns.adguard-dns.com')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'AdGuard DNS' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(screen.getByRole('button', { name: /0\.5× Faster/i })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+
+    await user.click(screen.getByRole('button', { name: /Diagnose Phone/i }));
+    expect(await screen.findByText('Meta App Installer')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Review & Disable \(1\)/i })).toBeInTheDocument();
+
+    // Simulate backend verified delta + batch completion
+    act(() => {
+      useAppStore.getState().onPackageDelta({
+        viewGen: 1,
+        packageId: 'com.facebook.system',
+        present: true,
+        origin: 'system',
+        state: 'disabled',
+      });
+      useAppStore.getState().onBatchFinished({
+        opId: 'op-disable-1',
+        status: 'completed',
+        total: 1,
+        succeeded: 1,
+        failed: 0,
+        completedItems: [
+          {
+            packageId: 'com.facebook.system',
+            friendlyName: 'Meta App Installer',
+            action: 'disable',
+          },
+        ],
+        failures: [],
+      });
+    });
+
+    // Completion dialog appears listing the disabled app & estimated RAM freed
+    const doneDialog = await screen.findByRole('dialog', {
+      name: /Disabled 1 app successfully/i,
+    });
+    expect(within(doneDialog).getByText('Meta App Installer')).toBeInTheDocument();
+    expect(within(doneDialog).getByText(/Est\. ~96 MB RAM freed/i)).toBeInTheDocument();
+    expect(within(doneDialog).getByRole('button', { name: /Re-check Impact/i })).toBeInTheDocument();
+    expect(within(doneDialog).getByRole('button', { name: /Undo/i })).toBeInTheDocument();
+
+    // Stale Undo proposal was automatically cleared and bloatRamHogs is now empty
+    expect(useAppStore.getState().activeUndoProposal).toBeNull();
+    expect(useAppStore.getState().deviceAudit?.bloatRamHogs).toHaveLength(0);
+
+    await user.click(within(doneDialog).getByRole('button', { name: 'Done' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: /Disabled 1 app successfully/i })).not.toBeInTheDocument(),
+    );
+    expect(screen.getByText(/Your phone looks clean/i)).toBeInTheDocument();
+  });
+
+  it('formats raw Android tweak, control, process, DNS, and battery strings into plain Vietnamese and English', () => {
+    expect(formatTweakLabel('SetPrivateDns:hostname=dns.adguard-dns.com', 'vi')).toBe(
+      'Bật DNS chặn quảng cáo (dns.adguard-dns.com)',
+    );
+    expect(formatTweakLabel('SetAnimationScales:0.50/0.50/0.50', 'vi')).toBe(
+      'Tăng tốc hiệu ứng màn hình (0.5×)',
+    );
+    expect(formatTweakLabel('SafeReboot:reboot', 'en')).toBe('Reboot Phone');
+    expect(formatTweakPrevState('mode=opportunistic, host=none', 'vi')).toBe('Tự động');
+    expect(formatTweakPrevState('1.00/1.00/1.00', 'vi')).toBe('1.0× (Mặc định)');
+
+    expect(formatControlLabel('ClearData', 'vi')).toBe('Xóa toàn bộ dữ liệu ứng dụng');
+    expect(formatControlLabel('GrantPerm:android.permission.CAMERA', 'vi')).toContain('Cấp quyền:');
+    expect(formatControlLabel('RevokePerm:android.permission.POST_NOTIFICATIONS', 'en')).toContain(
+      'Turn off permission:',
+    );
+
+    expect(formatProcessCategory('Foreground', 'vi')).toBe('Đang mở');
+    expect(formatProcessCategory('Services', 'vi')).toBe('Chạy nền');
+    expect(formatBatteryStatus('Discharging', 'vi')).toBe('Đang dùng pin');
+    expect(formatBatteryHealth('Good', 'vi')).toBe('Pin tốt');
+    expect(formatPrivateDnsStatus('opportunistic', null, 'vi')).toBe('Tự động');
+    expect(formatProfileLabel(0, 'vi')).toBe('Người dùng chính');
+  });
+
+  it('syncs Force Stop, cross-tab Restrict Background, Live Ad Trap state, and APK Install completion card', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(desktopApi, 'probeDeviceHealth').mockResolvedValue({
+      batteryLevel: 80,
+      batteryTempC: 30,
+      batteryVoltageMv: 4100,
+      batteryStatus: 'Charging',
+      batteryHealth: 'Good',
+      memTotalKb: 8_000_000,
+      memAvailableKb: 3_000_000,
+      dataTotalKb: 100_000_000,
+      dataFreeKb: 40_000_000,
+      securityPatch: null,
+      abi: null,
+      hardware: null,
+      wmPhysicalSize: null,
+      wmOverrideSize: null,
+      wmPhysicalDensity: null,
+      wmOverrideDensity: null,
+      privateDnsMode: null,
+      privateDnsSpecifier: null,
+      windowAnimationScale: null,
+      transitionAnimationScale: null,
+      animatorDurationScale: null,
+    });
+
+    useAppStore.setState({
+      activeTab: 'system',
+      runningProcesses: [
+        { packageId: 'com.example.demo', pid: 1234, pssKb: 80_000, category: 'Services' },
+      ],
+      adTrapHits: [
+        {
+          timestamp: '22:05:00',
+          packageId: 'com.facebook.system',
+          friendlyName: 'Meta App Installer',
+          kind: 'overlay',
+          detail: 'APPLICATION_OVERLAY',
+          safetyLocked: false,
+        },
+      ],
+    });
+
+    render(<App />);
+
+    // 1. Force Stop event removes process immediately from Running Processes
+    expect(screen.getByText('Demo User App')).toBeInTheDocument();
+    act(() => {
+      useAppStore.getState().onPackageStopped({ viewGen: 1, packageId: 'com.example.demo' });
+    });
+    await waitFor(() => expect(screen.queryByText(/PID 1234/i)).not.toBeInTheDocument());
+
+    // 2. Live Ad Trap updates culprit row to Disabled pill when package-delta arrives
+    expect(screen.getByRole('button', { name: 'Disable' })).toBeInTheDocument();
+    act(() => {
+      useAppStore.getState().onPackageDelta({
+        viewGen: 1,
+        packageId: 'com.facebook.system',
+        present: true,
+        origin: 'system',
+        state: 'disabled',
+      });
+    });
+    expect(screen.queryByRole('button', { name: 'Disable' })).not.toBeInTheDocument();
+    expect(screen.getByText('Disabled')).toBeInTheDocument();
+
+    // 3. Multi-app Restrict Background persists across tabs & opens Completion Card
+    act(() => {
+      useAppStore.getState().recordRestrictBackgroundResult(
+        {
+          succeeded: ['com.example.demo', 'com.facebook.system'],
+          blocked: [],
+          failed: [],
+        },
+        { showCompletionModal: true },
+      );
+    });
+    const restrictDialog = await screen.findByRole('dialog', {
+      name: /Restricted background activity for 2 app/i,
+    });
+    await user.click(within(restrictDialog).getByRole('button', { name: 'Done' }));
+    expect(useAppStore.getState().restrictedPackages['com.example.demo']).toBe(true);
+
+    // 4. APK install success transitions ProgressModal into celebratory completion card
+    act(() => {
+      useAppStore.getState().onApkInstall({
+        running: false,
+        label: 'awesome-app.apk',
+        splitCount: 1,
+        outcome: 'succeeded',
+        detail: null,
+      });
+    });
+    const apkDialog = await screen.findByRole('dialog', {
+      name: /APK Installed Successfully/i,
+    });
+    expect(within(apkDialog).getByText('awesome-app.apk')).toBeInTheDocument();
+    await user.click(within(apkDialog).getByRole('button', { name: 'Done' }));
   });
 });

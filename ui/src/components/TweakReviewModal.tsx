@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Check, Cpu, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { desktopApi } from '../api/tauri';
-import { t } from '../lib/i18n';
+import { formatTweakLabel, formatTweakPrevState, t } from '../lib/i18n';
 import { INSTANT_TRANSITION, SPRING_SHEET, TRANSITION_FAST_FADE } from '../lib/motion';
 import { useFocusTrap } from '../lib/useFocusTrap';
 import { useAppStore } from '../store/useAppStore';
@@ -59,6 +59,8 @@ export function TweakReviewModal() {
 
   const isReboot = Boolean(plan?.actionLabel.startsWith('SafeReboot'));
   const warning = plan ? (lang === 'vi' ? plan.warningVi : plan.warningEn) : null;
+  const friendlyAction = plan ? formatTweakLabel(plan.actionLabel, lang) : '';
+  const friendlyPrev = plan ? formatTweakPrevState(plan.previousState, lang) : null;
 
   return (
     <AnimatePresence>
@@ -99,13 +101,13 @@ export function TweakReviewModal() {
               <div className="type-subheadline font-semibold text-[var(--text-primary)]">
                 {plan.deviceModel}
               </div>
-              <div className="font-mono-code text-[13px] text-[var(--accent)]">
-                {plan.actionLabel}
+              <div className="text-[14px] font-semibold text-[var(--accent)]">
+                {friendlyAction}
               </div>
-              {plan.previousState && (
+              {friendlyPrev && (
                 <div className="type-footnote text-[var(--text-muted)]">
-                  {t(lang, 'Previous value', 'Giá trị hiện tại')}:{' '}
-                  <span className="font-mono-code text-[12.5px]">{plan.previousState}</span>
+                  {t(lang, 'Current setting', 'Hiện tại')}:{' '}
+                  <span className="font-medium text-[var(--text-primary)]">{friendlyPrev}</span>
                 </div>
               )}
             </div>
@@ -118,7 +120,7 @@ export function TweakReviewModal() {
 
             <AppleDisclosure
               className="mt-3"
-              title={t(lang, 'Technical ADB Commands', 'Lệnh ADB sẽ thực thi')}
+              title={t(lang, 'Technical Commands', 'Xem lệnh kỹ thuật')}
               open={cmdOpen}
               onToggle={() => setCmdOpen((v) => !v)}
             >

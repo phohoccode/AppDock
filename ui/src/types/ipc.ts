@@ -339,6 +339,12 @@ export interface BatchProgressDto {
   action: string | null;
 }
 
+export interface BatchStepCompletedDto {
+  packageId: string;
+  friendlyName: string;
+  action: string;
+}
+
 export interface BatchStepFailureDto {
   packageId: string;
   friendlyName: string;
@@ -354,7 +360,13 @@ export interface BatchFinishedDto {
   succeeded: number;
   failed: number;
   unresolvedJournalCount?: number;
+  completedItems?: BatchStepCompletedDto[];
   failures?: BatchStepFailureDto[];
+}
+
+export interface PackageStoppedDto {
+  viewGen: number;
+  packageId: string;
 }
 
 export interface WirelessServiceDto {
@@ -474,4 +486,65 @@ export interface ApkInstallStatusDto {
   splitCount: number;
   outcome: 'succeeded' | 'failed' | 'uncertain' | 'cancelled' | null;
   detail: string | null;
+}
+
+export interface LagAuditItemDto {
+  packageId: string;
+  friendlyName: string;
+  tier: ClassificationTier;
+  pssKb: number;
+  hasBackgroundService: boolean;
+  recommendedAction: 'disable' | 'restrict' | 'remove';
+  reasonEn: string;
+  reasonVi: string;
+}
+
+export interface DeviceLagAuditDto {
+  memTotalKb: number | null;
+  memAvailableKb: number | null;
+  activeServicesCount: number;
+  totalReclaimableKb: number;
+  bloatRamHogs: LagAuditItemDto[];
+  adwareSuspects: LagAuditItemDto[];
+  backgroundDrainers: LagAuditItemDto[];
+}
+
+export interface AdTrapHitDto {
+  timestamp: string;
+  packageId: string;
+  friendlyName: string;
+  kind: 'overlay' | 'foreground';
+  detail: string;
+  safetyLocked: boolean;
+}
+
+export interface AdTrapEventDto {
+  running: boolean;
+  remainingSecs: number;
+  hit: AdTrapHitDto | null;
+}
+
+export interface OtaDriftItemDto {
+  packageId: string;
+  friendlyName: string;
+  previousAction: string;
+  actedAt: string;
+}
+
+export interface OtaDriftDto {
+  viewGen: number;
+  items: OtaDriftItemDto[];
+}
+
+export interface QrPairingSessionDto {
+  qrText: string;
+  serviceName: string;
+  timeoutSecs: number;
+}
+
+export interface QrPairingStatusDto {
+  stage: 'waiting' | 'pairing' | 'connecting' | 'connected' | 'pairedOnly' | 'cancelled' | 'failed';
+  endpoint: string | null;
+  messageEn: string;
+  messageVi: string;
 }

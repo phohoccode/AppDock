@@ -314,3 +314,35 @@ pub async fn batch_restrict_background(
 ) -> Result<crate::dto::BatchRestrictReportDto, String> {
     ctrl.batch_restrict_background(input).await
 }
+
+#[tauri::command]
+pub async fn run_device_audit(
+    ctrl: State<'_, DesktopController>,
+) -> Result<crate::dto::DeviceLagAuditDto, String> {
+    ctrl.run_device_audit().await
+}
+
+#[tauri::command]
+pub async fn start_live_ad_trap(
+    ctrl: State<'_, DesktopController>,
+    duration_secs: Option<u32>,
+) -> Result<(), String> {
+    ctrl.start_live_ad_trap(duration_secs.unwrap_or(30)).await
+}
+
+#[tauri::command]
+pub fn stop_live_ad_trap(ctrl: State<'_, DesktopController>) -> Result<(), String> {
+    ctrl.stop_live_ad_trap()
+}
+
+#[tauri::command]
+pub async fn start_qr_pairing(
+    ctrl: State<'_, DesktopController>,
+) -> Result<crate::dto::QrPairingSessionDto, String> {
+    ctrl.start_qr_pairing().await
+}
+
+#[tauri::command]
+pub fn cancel_qr_pairing(ctrl: State<'_, DesktopController>) -> Result<(), String> {
+    ctrl.cancel_qr_pairing()
+}

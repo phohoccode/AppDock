@@ -494,6 +494,19 @@ pub struct DryRunReportDto {
 
 impl From<&DryRunReport> for DryRunReportDto {
     fn from(r: &DryRunReport) -> Self {
+        Self::from_with_labels(r, &HashMap::new())
+    }
+}
+
+impl DryRunReportDto {
+    pub fn from_with_labels(r: &DryRunReport, cached_labels: &HashMap<String, String>) -> Self {
+        let resolve = |pid: &str| {
+            cached_labels
+                .get(pid)
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+                .map_or_else(|| humanize_package_id(pid), ToString::to_string)
+        };
         Self {
             plan_id: r.plan_id.clone(),
             device_model: r.device_model.clone(),
@@ -501,21 +514,27 @@ impl From<&DryRunReport> for DryRunReportDto {
             executable_steps: r
                 .executable_steps
                 .iter()
-                .map(|p| DryRunStepDto {
-                    package_id: p.step.package_id.as_str().to_string(),
-                    friendly_name: humanize_package_id(p.step.package_id.as_str()),
-                    effective_action: action_str(p.step.effective_action),
-                    reversibility: reversibility_str(p.step.reversibility),
-                    adb_commands: p.adb_commands.clone(),
+                .map(|p| {
+                    let pid = p.step.package_id.as_str();
+                    DryRunStepDto {
+                        package_id: pid.to_string(),
+                        friendly_name: resolve(pid),
+                        effective_action: action_str(p.step.effective_action),
+                        reversibility: reversibility_str(p.step.reversibility),
+                        adb_commands: p.adb_commands.clone(),
+                    }
                 })
                 .collect(),
             blocked_items: r
                 .blocked_items
                 .iter()
-                .map(|b| BlockedItemDto {
-                    package_id: b.package_id.as_str().to_string(),
-                    friendly_name: humanize_package_id(b.package_id.as_str()),
-                    explanation: b.explanation.clone(),
+                .map(|b| {
+                    let pid = b.package_id.as_str();
+                    BlockedItemDto {
+                        package_id: pid.to_string(),
+                        friendly_name: resolve(pid),
+                        explanation: b.explanation.clone(),
+                    }
                 })
                 .collect(),
             warnings: r.warnings.iter().map(format_warning_bilingual).collect(),
@@ -558,11 +577,24 @@ impl BatchProgressDto {
     }
 
     pub fn from_update(u: &BatchProgressUpdate) -> Self {
+        Self::from_update_with_labels(u, &HashMap::new())
+    }
+
+    pub fn from_update_with_labels(
+        u: &BatchProgressUpdate,
+        cached_labels: &HashMap<String, String>,
+    ) -> Self {
         let completed = if matches!(u.phase, BatchStepPhase::Finished(_)) {
             u.step_index
         } else {
             u.step_index.saturating_sub(1)
         };
+        let pid = u.package_id.as_str();
+        let friendly = cached_labels
+            .get(pid)
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .map_or_else(|| humanize_package_id(pid), ToString::to_string);
         Self {
             kind: "step",
             preparing_snapshot: false,
@@ -571,8 +603,8 @@ impl BatchProgressDto {
             completed_steps: completed,
             succeeded: u.succeeded_so_far,
             failed: u.failed_so_far,
-            package_id: Some(u.package_id.as_str().to_string()),
-            friendly_name: Some(humanize_package_id(u.package_id.as_str())),
+            package_id: Some(pid.to_string()),
+            friendly_name: Some(friendly),
             action: Some(action_str(u.action)),
         }
     }
@@ -605,6 +637,14 @@ impl From<&WirelessAdbService> for WirelessServiceDto {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct BatchStepCompletedDto {
+    pub package_id: String,
+    pub friendly_name: String,
+    pub action: &'static str,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct BatchStepFailureDto {
     pub package_id: String,
     pub friendly_name: String,
@@ -622,12 +662,25 @@ pub struct BatchFinishedDto {
     pub succeeded: usize,
     pub failed: usize,
     pub unresolved_journal_count: usize,
+    pub completed_items: Vec<BatchStepCompletedDto>,
     pub failures: Vec<BatchStepFailureDto>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PackageStoppedDto {
+    pub view_gen: u64,
+    pub package_id: String,
 }
 
 impl BatchFinishedDto {
     pub fn from_report(r: &BatchExecutionReport, unresolved_journal_count: usize) -> Self {
-        Self::from_report_with_labels(r, unresolved_journal_count, &HashMap::new())
+        Self::from_report_with_actions(
+            r,
+            unresolved_journal_count,
+            &HashMap::new(),
+            &HashMap::new(),
+        )
     }
 
     pub fn from_report_with_labels(
@@ -635,35 +688,51 @@ impl BatchFinishedDto {
         unresolved_journal_count: usize,
         cached_labels: &HashMap<String, String>,
     ) -> Self {
-        let succeeded = r
-            .records
-            .iter()
-            .filter(|rec| rec.outcome == StepExecutionOutcome::Committed)
-            .count();
+        Self::from_report_with_actions(r, unresolved_journal_count, cached_labels, &HashMap::new())
+    }
+
+    pub fn from_report_with_actions(
+        r: &BatchExecutionReport,
+        unresolved_journal_count: usize,
+        cached_labels: &HashMap<String, String>,
+        actions_by_pkg: &HashMap<String, &'static str>,
+    ) -> Self {
+        let resolve = |pid: &str| {
+            cached_labels
+                .get(pid)
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+                .map_or_else(|| humanize_package_id(pid), ToString::to_string)
+        };
+        let mut completed_items = Vec::new();
         let mut failures = Vec::new();
         for rec in &r.records {
+            let pid = rec.package_id.as_str();
+            if rec.outcome == StepExecutionOutcome::Committed {
+                completed_items.push(BatchStepCompletedDto {
+                    package_id: pid.to_string(),
+                    friendly_name: resolve(pid),
+                    action: actions_by_pkg.get(pid).copied().unwrap_or("disable"),
+                });
+                continue;
+            }
             let outcome_str = match rec.outcome {
                 StepExecutionOutcome::Failed => "failed",
                 StepExecutionOutcome::Uncertain => "uncertain",
                 StepExecutionOutcome::Interrupted => "interrupted",
                 StepExecutionOutcome::Committed | StepExecutionOutcome::Skipped => continue,
             };
-            let pid = rec.package_id.as_str();
-            let friendly_name = cached_labels
-                .get(pid)
-                .map(|s| s.trim())
-                .filter(|s| !s.is_empty())
-                .map_or_else(|| humanize_package_id(pid), ToString::to_string);
             let (reason_en, reason_vi) =
                 explain_step_failure_bilingual(rec.detail.as_deref(), rec.outcome);
             failures.push(BatchStepFailureDto {
                 package_id: pid.to_string(),
-                friendly_name,
+                friendly_name: resolve(pid),
                 outcome: outcome_str,
                 reason_en,
                 reason_vi,
             });
         }
+        let succeeded = completed_items.len();
         let failed = failures.len();
         let status = match r.status {
             JournalOperationStatus::Completed => "completed",
@@ -679,6 +748,7 @@ impl BatchFinishedDto {
             succeeded,
             failed,
             unresolved_journal_count,
+            completed_items,
             failures,
         }
     }
@@ -693,39 +763,38 @@ pub fn explain_step_failure_bilingual(
 
     if raw.contains("Failure [-1000]") || raw.contains("DELETE_FAILED_INTERNAL_ERROR") {
         return (
-            "OEM ROM blocked uninstalling this system package (Failure [-1000] / DELETE_FAILED_INTERNAL_ERROR, common on OPPO/ColorOS). Try Disable instead.".into(),
-            "ROM của hãng chặn gỡ gói hệ thống này (Failure [-1000] / DELETE_FAILED_INTERNAL_ERROR, thường gặp trên OPPO/ColorOS). Hãy thử Tắt ứng dụng thay vì Gỡ bỏ.".into(),
+            "Your phone's manufacturer blocks removing this system app (common on OPPO/ColorOS). Try disabling it instead.".into(),
+            "Hãng điện thoại không cho phép gỡ hẳn ứng dụng hệ thống này (thường gặp trên máy OPPO/ColorOS). Hãy chọn \"Tắt\" thay vì \"Gỡ bỏ\".".into(),
         );
     }
     if raw.contains("DELETE_FAILED_USER_RESTRICTED") {
         return (
-            "Blocked by OEM/Knox user restriction (DELETE_FAILED_USER_RESTRICTED). Try Disable instead.".into(),
-            "Bị chặn bởi giới hạn của hãng/Knox (DELETE_FAILED_USER_RESTRICTED). Hãy thử Tắt ứng dụng thay vì Gỡ bỏ.".into(),
+            "Blocked by your phone's security policy (e.g., Knox or device restriction). Try disabling it instead.".into(),
+            "Bị chặn bởi chính sách bảo mật của máy (Knox hoặc giới hạn hãng). Hãy chọn \"Tắt\" thay vì \"Gỡ bỏ\".".into(),
         );
     }
     if raw.contains("DELETE_FAILED_DEVICE_POLICY_MANAGER") {
         return (
-            "Package is protected by Device Policy / MDM (DELETE_FAILED_DEVICE_POLICY_MANAGER)."
-                .into(),
-            "Ứng dụng đang bị bảo vệ bởi Device Policy / MDM.".into(),
+            "This app is locked by a work or school device administrator.".into(),
+            "Ứng dụng này đang được khóa bởi quản trị thiết bị (công ty hoặc trường học).".into(),
         );
     }
     if raw.contains("NOT_INSTALLED_FOR_USER") || lower.contains("not installed for") {
         return (
-            "Package is already removed or not installed on this user profile.".into(),
-            "Ứng dụng đã được gỡ trước đó hoặc không có trên hồ sơ người dùng này.".into(),
+            "This app is already removed or not installed on this phone.".into(),
+            "Ứng dụng này đã được gỡ trước đó hoặc không có trên máy.".into(),
         );
     }
     if raw.contains("MANAGE_APP_OPS_MODES") {
         return (
-            "OEM blocked ADB AppOps permission. Enable \"Disable permission monitoring\" in Developer Options.".into(),
-            "Máy chặn quyền ADB AppOps. Hãy bật \"Tắt giám sát quyền\" trong Tùy chọn nhà phát triển.".into(),
+            "Your phone blocked background restriction. Enable \"Disable permission monitoring\" in Developer Options and try again.".into(),
+            "Điện thoại đang chặn quyền hạn chế chạy nền. Hãy mở Tùy chọn nhà phát triển → bật \"Tắt giám sát quyền\" rồi thử lại.".into(),
         );
     }
     if raw.contains("STANDBY_EXEMPTED") {
         return (
-            "System-exempted app (Standby Exempted); Android refused to restrict it.".into(),
-            "Ứng dụng được hệ thống miễn trừ (Standby Exempted), Android từ chối hạn chế.".into(),
+            "Android protects this app from background limits (system priority).".into(),
+            "Android đang ưu tiên ứng dụng này nên không cho hạn chế chạy nền.".into(),
         );
     }
     if raw.contains("SecurityException")
@@ -735,8 +804,9 @@ pub fn explain_step_failure_bilingual(
         || lower.contains("not allowed to change")
     {
         return (
-            "Permission denied by Android/OEM policy (this package cannot be modified over non-root ADB).".into(),
-            "Hệ thống/ROM từ chối quyền thao tác (gói này không thể thay đổi qua ADB không root).".into(),
+            "Android does not allow modifying this locked system app from a computer.".into(),
+            "Android không cho phép thay đổi ứng dụng hệ thống bị hãng khóa chặt này từ máy tính."
+                .into(),
         );
     }
     if outcome == StepExecutionOutcome::Uncertain
@@ -747,8 +817,8 @@ pub fn explain_step_failure_bilingual(
         || lower.contains("transport")
     {
         return (
-            "Connection lost or timed out before confirmation; open Recovery to check device state.".into(),
-            "Mất kết nối hoặc hết thời gian chờ trước khi xác nhận; mở Khôi phục để kiểm tra trạng thái trên máy.".into(),
+            "Connection dropped before confirmation. Open Recovery to check the phone's current state.".into(),
+            "Bị mất kết nối trước khi xác nhận xong. Hãy mở mục Khôi phục để kiểm tra lại trạng thái trên máy.".into(),
         );
     }
     if !raw.is_empty() {
@@ -1400,10 +1470,10 @@ fn format_warning_bilingual(w: &SafetyWarning) -> WarningDto {
             let name = humanize_package_id(package_id.as_str());
             WarningDto {
                 en: format!(
-                    "Removing {name} permanently deletes its app data and cannot be restored from a saved state."
+                    "Removing {name} permanently deletes all its data (logins, messages, saved files) and cannot be undone."
                 ),
                 vi: format!(
-                    "Gỡ {name} sẽ xóa vĩnh viễn dữ liệu bên trong và không thể khôi phục từ trạng thái đã lưu."
+                    "Gỡ {name} sẽ xóa toàn bộ dữ liệu bên trong (đăng nhập, tin nhắn, tệp đã lưu) và không thể khôi phục."
                 ),
             }
         }
@@ -1629,4 +1699,81 @@ fn title_case_token(token: &str) -> String {
             out
         }
     }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LagAuditItemDto {
+    pub package_id: String,
+    pub friendly_name: String,
+    pub tier: &'static str,
+    pub pss_kb: u64,
+    pub has_background_service: bool,
+    pub recommended_action: &'static str,
+    pub reason_en: String,
+    pub reason_vi: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceLagAuditDto {
+    pub mem_total_kb: Option<u64>,
+    pub mem_available_kb: Option<u64>,
+    pub active_services_count: usize,
+    pub total_reclaimable_kb: u64,
+    pub bloat_ram_hogs: Vec<LagAuditItemDto>,
+    pub adware_suspects: Vec<LagAuditItemDto>,
+    pub background_drainers: Vec<LagAuditItemDto>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdTrapHitDto {
+    pub timestamp: String,
+    pub package_id: String,
+    pub friendly_name: String,
+    pub kind: &'static str,
+    pub detail: String,
+    pub safety_locked: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdTrapEventDto {
+    pub running: bool,
+    pub remaining_secs: u32,
+    pub hit: Option<AdTrapHitDto>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OtaDriftItemDto {
+    pub package_id: String,
+    pub friendly_name: String,
+    pub previous_action: String,
+    pub acted_at: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OtaDriftDto {
+    pub view_gen: u64,
+    pub items: Vec<OtaDriftItemDto>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QrPairingSessionDto {
+    pub qr_text: String,
+    pub service_name: String,
+    pub timeout_secs: u32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QrPairingStatusDto {
+    pub stage: &'static str,
+    pub endpoint: Option<String>,
+    pub message_en: String,
+    pub message_vi: String,
 }

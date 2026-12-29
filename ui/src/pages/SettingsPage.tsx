@@ -7,6 +7,7 @@ import {
   Loader2,
   MoreHorizontal,
   Play,
+  QrCode,
   Radar,
   Trash2,
   Wifi,
@@ -39,6 +40,7 @@ export function SettingsPage() {
   const includeCommunitySafeToClean = useAppStore((s) => s.includeCommunitySafeToClean);
   const setIncludeCommunitySafeToClean = useAppStore((s) => s.setIncludeCommunitySafeToClean);
   const setActiveUtilitySheet = useAppStore((s) => s.setActiveUtilitySheet);
+  const setQrPairingOpen = useAppStore((s) => s.setQrPairingOpen);
   const coverage = useAppStore((s) => s.coverage);
   const catalogs = useAppStore((s) => s.installedCatalogs);
   const catalogUpdating = useAppStore((s) => s.catalogUpdating);
@@ -102,6 +104,7 @@ export function SettingsPage() {
     }
     try {
       await desktopApi.connectWifi(ep);
+      setWifiEndpoint('');
     } catch (e) {
       pushToast({ level: 'error', en: String(e), vi: String(e) });
     }
@@ -120,6 +123,8 @@ export function SettingsPage() {
     }
     try {
       await desktopApi.pairWireless(ep, code);
+      setPairCode('');
+      setPairEndpoint('');
     } catch (e) {
       pushToast({ level: 'error', en: String(e), vi: String(e) });
     }
@@ -296,8 +301,8 @@ export function SettingsPage() {
                   <div className="type-footnote font-semibold text-[var(--text-muted)]">
                     {t(
                       lang,
-                      'Discovered Wireless Debugging Services (mDNS)',
-                      'Thiết bị Gỡ lỗi không dây tìm thấy qua mDNS',
+                      'Phones Found on Your Wi-Fi',
+                      'Thiết bị tìm thấy trong cùng mạng Wi-Fi',
                     )}{' '}
                     ({discoveredServices.length})
                   </div>
@@ -313,8 +318,8 @@ export function SettingsPage() {
                         <PillBadge
                           label={
                             svc.kind === 'tlsConnect'
-                              ? t(lang, 'TLS Connect', 'Sẵn sàng kết nối')
-                              : t(lang, 'Awaiting Pairing', 'Chờ ghép đôi')
+                              ? t(lang, 'Ready', 'Sẵn sàng')
+                              : t(lang, 'Needs Pairing', 'Chờ ghép đôi')
                           }
                           tone={svc.kind === 'tlsConnect' ? 'success' : 'warning'}
                         />
@@ -329,7 +334,7 @@ export function SettingsPage() {
                             void desktopApi.connectWifi(svc.endpoint);
                           }}
                         >
-                          {t(lang, 'Connect TLS', 'Kết nối TLS')}
+                          {t(lang, 'Connect Now', 'Kết nối ngay')}
                         </AppleButton>
                       ) : (
                         <AppleButton
@@ -347,8 +352,18 @@ export function SettingsPage() {
             </div>
 
             <div className="px-4 py-3 flex flex-col gap-2">
-              <div className="type-subheadline font-semibold text-[var(--text-primary)]">
-                {t(lang, 'Pair New Device (Android 11+)', 'Ghép đôi thiết bị mới (Android 11+)')}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="type-subheadline font-semibold text-[var(--text-primary)]">
+                  {t(lang, 'First-Time Pairing (Android 11+)', 'Ghép đôi lần đầu (Android 11 trở lên)')}
+                </div>
+                <AppleButton
+                  variant="secondary"
+                  size="compact"
+                  icon={<QrCode size={14} className="text-[var(--accent)]" />}
+                  onClick={() => setQrPairingOpen(true)}
+                >
+                  {t(lang, 'Pair with QR Code', 'Ghép đôi bằng mã QR')}
+                </AppleButton>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <AppleInput
@@ -379,11 +394,11 @@ export function SettingsPage() {
           </AppleCard>
         </div>
 
-        {/* 3. App Knowledge Database */}
+        {/* 3. App Descriptions & Safety Guide */}
         <div>
           <div className="flex items-center justify-between px-1 mb-1.5">
             <h2 className="type-section-label">
-              {t(lang, 'App Knowledge Database', 'Từ điển nhận diện ứng dụng')}
+              {t(lang, 'App Descriptions & Safety Guide', 'Thông tin & mô tả ứng dụng')}
             </h2>
             {catalogUpdating && (
               <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[var(--accent)]">
@@ -398,8 +413,8 @@ export function SettingsPage() {
               <p className="type-footnote text-[var(--text-muted)] leading-relaxed">
                 {t(
                   lang,
-                  'Explains what each app does and assigns safety labels (Safe to Clean, Caution, Protected) in the Apps list. Reference only - never disables or removes apps automatically.',
-                  'Giải thích chức năng từng ứng dụng và gắn nhãn an toàn (Nên dọn, Cẩn thận, Được bảo vệ) trong bảng Ứng dụng. Từ điển chỉ dùng để tra cứu - không tự ý tắt hay gỡ app.',
+                  'Explains what each app does and marks which ones are safe to disable or protected. Reference only — never disables or removes apps automatically.',
+                  'Giải thích từng ứng dụng làm gì và gắn nhãn an toàn (Nên dọn, Cẩn thận, Được bảo vệ) trong danh sách Ứng dụng. Chỉ để tra cứu — không bao giờ tự tắt hay gỡ app.',
                 )}
               </p>
 
@@ -407,7 +422,7 @@ export function SettingsPage() {
                 <div>
                   <div className="flex items-center justify-between gap-2 text-[13.5px] font-medium text-[var(--text-primary)] tabular-nums">
                     <span>
-                      {t(lang, 'Recognized on this phone', 'Độ nhận diện trên máy này')}
+                      {t(lang, 'Apps described on this phone', 'Ứng dụng đã có mô tả trên máy này')}
                     </span>
                     <span className="text-[var(--text-muted)]">
                       {coverage.classifiedPackages} / {coverage.totalPackages} (
@@ -422,11 +437,11 @@ export function SettingsPage() {
             {catalogs.map((cat) => {
               const isCleanRoom = cat.kind === 'cleanRoom';
               const title = isCleanRoom
-                ? t(lang, 'AppDock Built-in Dictionary', 'Từ điển mặc định AppDock')
-                : t(lang, 'Community Dictionary (UAD-NG)', 'Từ điển cộng đồng (UAD-NG)');
+                ? t(lang, 'AppDock Built-in Guide', 'Mô tả tích hợp sẵn (AppDock)')
+                : t(lang, 'Community Guide (UAD-NG)', 'Mô tả từ cộng đồng (UAD-NG)');
               const subtitle = isCleanRoom
-                ? `${t(lang, 'Built-in', 'Tích hợp sẵn')} · ${cat.license} · ${cat.entryCount.toLocaleString()} ${t(lang, 'reference entries', 'mục tra cứu')}`
-                : `${t(lang, 'Optional community', 'Nguồn mở bổ sung')} · ${cat.license} · ${cat.entryCount.toLocaleString()} ${t(lang, 'reference entries', 'mục tra cứu')}`;
+                ? `${t(lang, 'Built-in', 'Tích hợp sẵn')} · ${cat.license} · ${cat.entryCount.toLocaleString()} ${t(lang, 'apps', 'ứng dụng')}`
+                : `${t(lang, 'Community pack', 'Gói cộng đồng')} · ${cat.license} · ${cat.entryCount.toLocaleString()} ${t(lang, 'apps', 'ứng dụng')}`;
 
               return (
                 <div
@@ -489,13 +504,13 @@ export function SettingsPage() {
                   onChange={setIncludeCommunitySafeToClean}
                   label={t(
                     lang,
-                    'Include UAD-NG suggestions in Safe to Clean',
-                    'Gộp gợi ý cộng đồng (UAD-NG) vào mục Nên dọn',
+                    'Include Community Tips in Safe to Clean',
+                    'Gộp gợi ý cộng đồng vào mục Nên dọn',
                   )}
                   description={t(
                     lang,
-                    'By default, Safe to Clean only lists verified AppDock bloatware and telemetry. UAD-NG entries stay labeled Optional (UAD) until you opt in.',
-                    'Mặc định tab Nên dọn chỉ gồm bloatware/telemetry độ tin cậy cao của AppDock. Gợi ý từ UAD-NG được tách riêng với nhãn Tùy chọn (UAD) trừ khi bạn bật tùy chọn này.',
+                    'By default, Safe to Clean only lists verified preinstalled clutter checked by AppDock. Community suggestions stay labeled Community Tip until you turn this on.',
+                    'Mặc định mục Nên dọn chỉ hiện ứng dụng cài sẵn ít dùng đã được AppDock kiểm chứng. Gợi ý thêm từ cộng đồng UAD-NG sẽ hiển thị riêng trừ khi bạn bật tùy chọn này.',
                   )}
                 />
               </div>
@@ -550,8 +565,8 @@ export function SettingsPage() {
                 <p className="type-footnote text-[var(--text-muted)] mt-0.5">
                   {t(
                     lang,
-                    'Checks GitHub Releases only when you click. Never downloads installers automatically.',
-                    'Chỉ kiểm tra GitHub Releases khi bạn nhấn nút. Không bao giờ tự tải tệp cài đặt.',
+                    'Checks for new versions only when you click. Never downloads installers automatically.',
+                    'Chỉ kiểm tra phiên bản mới khi bạn nhấn nút và không bao giờ tự tải về máy.',
                   )}
                 </p>
               </div>
