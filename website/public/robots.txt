@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://appdock.pages.dev/sitemap-index.xml
+Sitemap: https://appdock.phodev.xyz/sitemap-index.xml

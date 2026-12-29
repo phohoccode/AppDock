@@ -27,7 +27,7 @@ const {
 const copy = getCopy(locale);
 const pageTitle = title ?? copy.meta.title;
 const pageDescription = description ?? copy.meta.description;
-const siteUrl = Astro.site?.toString().replace(/\/$/, '') ?? 'https://appdock.pages.dev';
+const siteUrl = Astro.site?.toString().replace(/\/$/, '') ?? 'https://appdock.phodev.xyz';
 const canonicalUrl = `${siteUrl}${localizedPath(locale, currentPath)}`;
 const enUrl = `${siteUrl}${localizedPath('en', currentPath)}`;
 const viUrl = `${siteUrl}${localizedPath('vi', currentPath)}`;

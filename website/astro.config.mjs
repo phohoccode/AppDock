@@ -4,7 +4,7 @@ import sitemap from '@astrojs/sitemap';
 import tailwindcss from '@tailwindcss/vite';
 import { pwaBuildStamp } from './src/pwa/buildStamp.mjs';
 
-const site = process.env.SITE_URL || 'https://appdock.pages.dev';
+const site = process.env.SITE_URL || 'https://appdock.phodev.xyz';
 
 export default defineConfig({
   site,
