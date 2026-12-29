@@ -35,6 +35,9 @@ export function SettingsPage() {
   const setLang = useAppStore((s) => s.setLang);
   const theme = useAppStore((s) => s.theme);
   const setTheme = useAppStore((s) => s.setTheme);
+  const tableDensity = useAppStore((s) => s.tableDensity);
+  const setTableDensity = useAppStore((s) => s.setTableDensity);
+  const resetLayout = useAppStore((s) => s.resetLayout);
   const reducedEffects = useAppStore((s) => s.reducedEffects);
   const setReducedEffects = useAppStore((s) => s.setReducedEffects);
   const safetyMode = useAppStore((s) => s.safetyMode);
@@ -211,6 +214,19 @@ export function SettingsPage() {
               />
             </FormRow>
             <div className="border-t border-[var(--border)] my-0.5" />
+            <FormRow label={t(lang, 'Table Density', 'Mật độ danh sách')}>
+              <SegmentedControl
+                layoutId="settings-density-pill"
+                ariaLabel={t(lang, 'Table Density', 'Mật độ danh sách')}
+                value={tableDensity}
+                onChange={setTableDensity}
+                options={[
+                  { value: 'comfortable', label: t(lang, 'Comfortable', 'Thoải mái') },
+                  { value: 'compact', label: t(lang, 'Compact', 'Gọn') },
+                ]}
+              />
+            </FormRow>
+            <div className="border-t border-[var(--border)] my-0.5" />
             <AppleSwitch
               checked={reducedEffects}
               onChange={setReducedEffects}
@@ -221,6 +237,24 @@ export function SettingsPage() {
                 'Tắt hiệu ứng lò xo và kính mờ để tối ưu cho máy cấu hình thấp.',
               )}
             />
+            <div className="border-t border-[var(--border)] my-0.5" />
+            <FormRow label={t(lang, 'Workspace Layout', 'Bố cục cửa sổ')}>
+              <AppleButton
+                variant="secondary"
+                size="compact"
+                icon={<RotateCcw size={13} className="text-[var(--text-muted)]" />}
+                onClick={() => {
+                  resetLayout();
+                  pushToast({
+                    level: 'info',
+                    en: 'Restored default sidebar, inspector width, and table columns.',
+                    vi: 'Đã khôi phục bố cục thanh bên, bảng chi tiết và các cột mặc định.',
+                  });
+                }}
+              >
+                {t(lang, 'Reset Default Layout', 'Khôi phục bố cục mặc định')}
+              </AppleButton>
+            </FormRow>
           </div>
         </AppleCard>
 

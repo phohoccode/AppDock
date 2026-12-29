@@ -10,7 +10,31 @@ export type CategoryFilter =
   | 'system'
   | 'disabled'
   | 'uninstalledForUser';
-export type SortColumn = 'packageId' | 'state' | 'tier';
+export type SortColumn =
+  | 'packageId'
+  | 'apkSize'
+  | 'type'
+  | 'version'
+  | 'lastUpdate'
+  | 'storage'
+  | 'userData'
+  | 'cache'
+  | 'state'
+  | 'tier';
+export type TableDensity = 'comfortable' | 'compact';
+export type OptionalColumnId =
+  | 'apkSize'
+  | 'type'
+  | 'version'
+  | 'installer'
+  | 'firstInstall'
+  | 'lastUpdate'
+  | 'storage'
+  | 'userData'
+  | 'cache';
+export type ResizableColumnId = OptionalColumnId | 'status' | 'safety';
+export type TableColumnVisibility = Record<OptionalColumnId, boolean>;
+export type TableColumnWidths = Record<ResizableColumnId, number>;
 export type ClassificationTier =
   | 'recommended'
   | 'optional'

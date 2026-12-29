@@ -20,19 +20,23 @@ interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   children?: ReactNode;
 }
 
-export function AppleButton({
-  variant = 'secondary',
-  size = 'default',
-  active = false,
-  icon,
-  children,
-  className = '',
-  disabled,
-  ...rest
-}: ButtonProps) {
+export const AppleButton = forwardRef<HTMLButtonElement, ButtonProps>(function AppleButton(
+  {
+    variant = 'secondary',
+    size = 'default',
+    active = false,
+    icon,
+    children,
+    className = '',
+    disabled,
+    ...rest
+  },
+  ref,
+) {
   if (variant === 'link') {
     return (
       <button
+        ref={ref}
         type="button"
         disabled={disabled}
         className={`inline-flex items-center justify-center gap-1.5 rounded-[var(--radius-badge)] px-2 py-1 text-[13px] font-semibold leading-none text-[var(--accent)] hover:bg-[var(--accent-soft)]/70 transition-colors duration-150 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.98] ${className}`}
@@ -68,12 +72,18 @@ export function AppleButton({
   }
 
   return (
-    <button type="button" disabled={disabled} className={`${base} ${style} ${className}`} {...rest}>
+    <button
+      ref={ref}
+      type="button"
+      disabled={disabled}
+      className={`${base} ${style} ${className}`}
+      {...rest}
+    >
       {icon && <span className="inline-flex items-center justify-center shrink-0">{icon}</span>}
       {children && <span className="inline-flex items-center leading-none">{children}</span>}
     </button>
   );
-}
+});
 
 /**
  * Standardized Apple Icon Button for close, dismiss, and utility icon actions.
@@ -425,10 +435,14 @@ export function SegmentedControl<T extends string>({
 export function PillBadge({
   label,
   tone = 'neutral',
+  icon,
+  title,
   className = '',
 }: {
   label: string;
   tone?: 'neutral' | 'accent' | 'success' | 'warning' | 'danger' | 'expert';
+  icon?: ReactNode;
+  title?: string;
   className?: string;
 }) {
   const palette: Record<string, string> = {
@@ -441,9 +455,11 @@ export function PillBadge({
   };
   return (
     <span
-      className={`inline-flex items-center justify-center h-[22px] px-2 rounded-[var(--radius-badge)] type-caption whitespace-nowrap shrink-0 ${palette[tone]} ${className}`}
+      title={title}
+      className={`inline-flex items-center justify-center gap-1 h-[22px] px-2 rounded-[var(--radius-badge)] type-caption whitespace-nowrap shrink-0 ${palette[tone]} ${className}`}
     >
-      {label}
+      {icon && <span className="inline-flex items-center shrink-0">{icon}</span>}
+      <span>{label}</span>
     </span>
   );
 }

@@ -1014,4 +1014,257 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     expect(await screen.findByText(/Update available: v2\.1\.0/i)).toBeInTheDocument();
     expect(screen.getByText(/Added Privacy Inspector/i)).toBeInTheDocument();
   });
+
+  it('collapses and expands Sidebar via button and Ctrl+\\ while persisting layout without clearing selection', async () => {
+    const user = userEvent.setup();
+    window.localStorage.clear();
+    useAppStore.getState().toggleSelectPackage('com.facebook.system');
+    render(<App />);
+
+    const aside = screen.getByRole('complementary', { name: /Sidebar/i });
+    expect(aside).toHaveAttribute('data-collapsed', 'false');
+
+    await user.click(screen.getByRole('button', { name: /Collapse sidebar/i }));
+    expect(aside).toHaveAttribute('data-collapsed', 'true');
+    expect(window.localStorage.getItem('appdock.ui.prefs.v2')).toContain('"sidebarCollapsed":true');
+    expect(useAppStore.getState().selectedPackages['com.facebook.system']).toBe(true);
+
+    // Ctrl+\ expands sidebar back
+    fireEvent.keyDown(window, { key: '\\', ctrlKey: true });
+    expect(aside).toHaveAttribute('data-collapsed', 'false');
+    expect(useAppStore.getState().selectedPackages['com.facebook.system']).toBe(true);
+  });
+
+  it('resizes Inspector via drag handle, resets on double-click, and preserves selection across open/close', async () => {
+    window.localStorage.clear();
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1440 });
+    useAppStore.getState().toggleSelectPackage('com.facebook.system');
+    render(<App />);
+
+    const sep = screen.getByRole('separator', { name: /Resize inspector panel/i });
+    expect(sep).toHaveAttribute('aria-valuenow', '360');
+
+    // Drag left by 60px -> width increases from 360 to 420
+    fireEvent.mouseDown(sep, { clientX: 1080 });
+    fireEvent.mouseMove(window, { clientX: 1020 });
+    fireEvent.mouseUp(window);
+
+    expect(useAppStore.getState().inspectorWidth).toBe(420);
+    expect(window.localStorage.getItem('appdock.ui.prefs.v2')).toContain('"inspectorWidth":420');
+    expect(useAppStore.getState().selectedPackages['com.facebook.system']).toBe(true);
+
+    // Double-click resets to default 360px
+    fireEvent.doubleClick(sep);
+    expect(useAppStore.getState().inspectorWidth).toBe(360);
+
+    // Close and reopen Inspector -> selection remains intact
+    fireEvent.keyDown(window, { key: 'i', ctrlKey: true });
+    expect(useAppStore.getState().inspectorOpen).toBe(false);
+    fireEvent.keyDown(window, { key: 'i', ctrlKey: true });
+    expect(useAppStore.getState().inspectorOpen).toBe(true);
+    expect(useAppStore.getState().selectedPackages['com.facebook.system']).toBe(true);
+  });
+
+  it('switches Inspector to overlay drawer on narrow windows (960px) and closes on Escape', async () => {
+    const user = userEvent.setup();
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 960 });
+    render(<App />);
+
+    // In drawer mode, docked resize separator is omitted and Inspector is fixed overlay
+    expect(screen.queryByRole('separator', { name: /Resize inspector panel/i })).not.toBeInTheDocument();
+    const inspector = screen.getByRole('complementary', { name: /Application Inspector/i });
+    expect(inspector.className).toContain('fixed');
+
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(useAppStore.getState().inspectorOpen).toBe(false));
+
+    // Restore standard desktop width for subsequent tests
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1440 });
+  });
+
+  it('customizes table columns, density, sorting, and resets cleanly via Columns popover', async () => {
+    const user = userEvent.setup();
+    window.localStorage.clear();
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1440 });
+    render(<App />);
+
+    // Default columns include APK Size
+    expect(screen.getByRole('button', { name: 'APK Size' })).toBeInTheDocument();
+
+    // Open Columns popover
+    await user.click(screen.getByRole('button', { name: /Columns/i }));
+    const pop = await screen.findByRole('dialog', { name: /Table Columns & Density/i });
+
+    // Switch density to Compact
+    await user.click(within(pop).getByRole('tab', { name: 'Compact' }));
+    expect(useAppStore.getState().tableDensity).toBe('compact');
+
+    // Toggle Version and App Type columns on
+    await user.click(within(pop).getByRole('checkbox', { name: 'Version' }));
+    await user.click(within(pop).getByRole('checkbox', { name: 'App Type' }));
+    expect(useAppStore.getState().visibleColumns.version).toBe(true);
+    expect(useAppStore.getState().visibleColumns.type).toBe(true);
+    expect(screen.getByRole('button', { name: 'Version' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Type' })).toBeInTheDocument();
+
+    // Sort by APK Size
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: 'APK Size' }));
+    expect(useAppStore.getState().sortCol).toBe('apkSize');
+
+    // Reset Columns restores defaults
+    await user.click(screen.getByRole('button', { name: /Columns/i }));
+    const pop2 = await screen.findByRole('dialog', { name: /Table Columns & Density/i });
+    await user.click(within(pop2).getByRole('button', { name: /Reset Columns/i }));
+    expect(useAppStore.getState().visibleColumns.version).toBe(false);
+    expect(useAppStore.getState().visibleColumns.apkSize).toBe(true);
+  });
+
+  it('routes Inspector More Actions destructive items through Safety Engine and shows friendly Install Source', async () => {
+    const user = userEvent.setup();
+    const dryRunSpy = vi.spyOn(desktopApi, 'buildDryRun').mockResolvedValue({
+      planId: 'plan-more-rm',
+      deviceModel: 'CPH2251',
+      userId: 0,
+      executableSteps: [],
+      blockedItems: [],
+      warnings: [],
+      requiresExpertAck: false,
+      requiresSystemUninstallAck: false,
+      requiresUserDataLossAck: false,
+    });
+
+    act(() => {
+      useAppStore.getState().onPackageDetails({
+        viewGen: 1,
+        details: {
+          packageId: 'com.facebook.system',
+          versionName: '4.2.1',
+          versionCode: 421,
+          minSdk: 26,
+          targetSdk: 34,
+          firstInstallTime: '2025-02-14 09:30:00',
+          totalApkSizeBytes: 3_400_000,
+          installerPackage: 'com.android.vending',
+          lastUpdateTime: '2026-11-20 14:15:00',
+          grantedPermissions: [],
+        },
+      });
+    });
+
+    render(<App />);
+
+    // Friendly installer name shown in Application Information group
+    expect(screen.getByText('Google Play Store')).toBeInTheDocument();
+
+    // More Actions menu houses Uninstall App... routed via buildDryRun
+    await user.click(screen.getByRole('button', { name: /More Actions/i }));
+    const menu = await screen.findByRole('menu', { name: /More app actions/i });
+    await user.click(within(menu).getByRole('menuitem', { name: /Uninstall \(Keep Data\)\.\.\./i }));
+
+    await waitFor(() => {
+      expect(dryRunSpy).toHaveBeenCalledWith({
+        mode: 'safe',
+        downgradeSystemUninstall: true,
+        items: [{ packageId: 'com.facebook.system', action: 'removeKeepData' }],
+      });
+    });
+
+    // Protected package disables destructive items in More Actions
+    act(() => {
+      useAppStore.getState().setFocusedPackage('android', true);
+    });
+    await user.click(screen.getByRole('button', { name: /More Actions/i }));
+    const lockedMenu = await screen.findByRole('menu', { name: /More app actions/i });
+    expect(within(lockedMenu).getByRole('menuitem', { name: /Uninstall App\.\.\./i })).toBeDisabled();
+    expect(within(lockedMenu).getByRole('menuitem', { name: /Clear App Data\.\.\./i })).toBeDisabled();
+  });
+
+  it('benchmarks virtualized table render, search, sort, and inspector toggle across 500, 2,000, and 5,000 packages', () => {
+    const sizes = [500, 2000, 5000] as const;
+    const metrics: Array<{
+      count: number;
+      renderMs: number;
+      searchMs: number;
+      sortMs: number;
+      inspectorToggleMs: number;
+    }> = [];
+
+    for (const count of sizes) {
+      const fixture: PackageRowDto[] = Array.from({ length: count }, (_, i) => ({
+        ...MOCK_ROWS[1],
+        packageId: `com.bench.app${i}`,
+        friendlyName: i === count - 10 ? 'Benchmark Needle App' : `Bench Utility ${i}`,
+        origin: i % 4 === 0 ? 'user' : 'system',
+        state: i % 10 === 0 ? 'disabled' : 'enabled',
+        tier: i % 5 === 0 ? 'recommended' : i % 3 === 0 ? 'advanced' : 'unknown',
+      }));
+
+      useAppStore.setState(
+        createInitialStoreState({ lang: 'en', theme: 'light', reducedEffects: true }),
+      );
+      seedConnectedDevice();
+      useAppStore.getState().onPackagesLoaded({
+        viewGen: 1,
+        userId: 0,
+        rows: fixture,
+        counts: {
+          total: count,
+          user: Math.ceil(count / 4),
+          system: count - Math.ceil(count / 4),
+          updatedSystem: 0,
+          enabled: count - Math.ceil(count / 10),
+          disabled: Math.ceil(count / 10),
+          uninstalledForUser: 0,
+        },
+        dynamic: useAppStore.getState().dynamicProtections!,
+        coverage: useAppStore.getState().coverage,
+        elapsedMs: 100,
+        roundTrips: 1,
+      });
+
+      const tRender0 = performance.now();
+      const { unmount } = render(<App />);
+      const renderMs = performance.now() - tRender0;
+
+      const tSearch0 = performance.now();
+      act(() => {
+        useAppStore.getState().setSearchQuery('Benchmark Needle');
+      });
+      const searchMs = performance.now() - tSearch0;
+
+      act(() => {
+        useAppStore.getState().setSearchQuery('');
+      });
+
+      const tSort0 = performance.now();
+      act(() => {
+        useAppStore.getState().toggleSort('tier');
+      });
+      const sortMs = performance.now() - tSort0;
+
+      const tInsp0 = performance.now();
+      act(() => {
+        useAppStore.getState().setInspectorOpen(false);
+        useAppStore.getState().setInspectorOpen(true);
+      });
+      const inspectorToggleMs = performance.now() - tInsp0;
+
+      metrics.push({
+        count,
+        renderMs: Math.round(renderMs * 10) / 10,
+        searchMs: Math.round(searchMs * 10) / 10,
+        sortMs: Math.round(sortMs * 10) / 10,
+        inspectorToggleMs: Math.round(inspectorToggleMs * 10) / 10,
+      });
+      unmount();
+    }
+
+    // Emit measured metrics so they are recorded verbatim in test output
+    console.info('BENCHMARK_TABLE_METRICS=' + JSON.stringify(metrics));
+    for (const m of metrics) {
+      expect(m.searchMs).toBeLessThan(2000);
+      expect(m.sortMs).toBeLessThan(2000);
+    }
+  });
 });

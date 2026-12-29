@@ -1,26 +1,51 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+} from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowUp,
   Ban,
+  CheckCircle2,
+  CircleDot,
   Copy,
   Download,
+  HelpCircle,
   Lock,
   Play,
   RotateCcw,
+  ShieldAlert,
   Square,
   Trash2,
 } from 'lucide-react';
 import { desktopApi } from '../api/tauri';
 import { formatBytes, shortOriginLabel, stateLabel, t, tierLabel } from '../lib/i18n';
-import { useAppStore } from '../store/useAppStore';
-import type { ActionItemInput, ClassificationTier, PackageRowDto, SortColumn } from '../types/ipc';
+import { formatInstallerName, formatShortTimestamp } from '../lib/installers';
+import {
+  clampColumnWidth,
+  DEFAULT_COLUMN_WIDTHS,
+  useAppStore,
+} from '../store/useAppStore';
+import type {
+  ActionItemInput,
+  ClassificationTier,
+  OptionalColumnId,
+  PackageRowDto,
+  ResizableColumnId,
+  SortColumn,
+} from '../types/ipc';
 import { AppIcon } from './AppIcon';
 import { AppleCheckbox, PillBadge } from './AppleControls';
 import { ContextMenu, type ContextMenuItem } from './ContextMenu';
 
-function tierTone(tier: ClassificationTier) {
+export function tierTone(tier: ClassificationTier) {
   switch (tier) {
     case 'recommended':
       return 'success' as const;
@@ -36,6 +61,55 @@ function tierTone(tier: ClassificationTier) {
       return 'neutral' as const;
   }
 }
+
+export function TierGlyph({
+  tier,
+  locked,
+  size = 11,
+}: {
+  tier: ClassificationTier;
+  locked?: boolean;
+  size?: number;
+}) {
+  if (locked || tier === 'unsafe') return <Lock size={size} strokeWidth={2.2} />;
+  switch (tier) {
+    case 'recommended':
+      return <CheckCircle2 size={size} strokeWidth={2.2} />;
+    case 'optional':
+      return <CircleDot size={size} strokeWidth={2.2} />;
+    case 'advanced':
+      return <AlertTriangle size={size} strokeWidth={2.2} />;
+    case 'expert':
+      return <ShieldAlert size={size} strokeWidth={2.2} />;
+    case 'unknown':
+      return <HelpCircle size={size} strokeWidth={2.1} />;
+  }
+}
+
+/** Priority order for hiding optional columns when the table container narrows. */
+const OPTIONAL_COLUMN_ORDER: OptionalColumnId[] = [
+  'apkSize',
+  'type',
+  'version',
+  'installer',
+  'firstInstall',
+  'lastUpdate',
+  'storage',
+  'userData',
+  'cache',
+];
+
+const OPTIONAL_HIDE_PRIORITY: OptionalColumnId[] = [
+  'firstInstall',
+  'installer',
+  'lastUpdate',
+  'version',
+  'userData',
+  'cache',
+  'type',
+  'storage',
+  'apkSize',
+];
 
 export function PackageTable({
   rows,
@@ -54,25 +128,23 @@ export function PackageTable({
   const focusedPackage = useAppStore((s) => s.focusedPackage);
   const setFocusedPackage = useAppStore((s) => s.setFocusedPackage);
   const iconStates = useAppStore((s) => s.iconStates);
+  const detailsCache = useAppStore((s) => s.detailsCache);
   const activeViewGen = useAppStore((s) => s.activeViewGen);
   const batchRunning = useAppStore((s) => s.batchProgress.running);
   const loadingPackages = useAppStore((s) => s.loadingPackages);
   const dryRunLoading = useAppStore((s) => s.dryRunLoading);
   const storageOverview = useAppStore((s) => s.storageOverview);
-  const showStorageColumn = useAppStore((s) => s.showStorageColumn);
-  const showCacheColumn = useAppStore((s) => s.showCacheColumn);
+  const visibleColumns = useAppStore((s) => s.visibleColumns);
+  const columnWidths = useAppStore((s) => s.columnWidths);
+  const setColumnWidth = useAppStore((s) => s.setColumnWidth);
+  const tableDensity = useAppStore((s) => s.tableDensity);
   const pushToast = useAppStore((s) => s.pushToast);
 
-  const gridTemplate = useMemo(() => {
-    const parts = ['40px', 'minmax(140px,1fr)'];
-    if (showStorageColumn) parts.push('82px');
-    if (showCacheColumn) parts.push('74px');
-    parts.push('82px', '108px');
-    return parts.join(' ');
-  }, [showStorageColumn, showCacheColumn]);
-
+  const tableRootRef = useRef<HTMLDivElement>(null);
   const parentRef = useRef<HTMLDivElement>(null);
   const requestedSetRef = useRef<Set<string>>(new Set());
+  const [containerWidth, setContainerWidth] = useState<number>(960);
+  const [draggingCol, setDraggingCol] = useState<ResizableColumnId | null>(null);
 
   const [ctxMenu, setCtxMenu] = useState<{
     x: number;
@@ -81,22 +153,117 @@ export function PackageTable({
     viewGen: number;
   } | null>(null);
 
+  // Track available table width for contextual responsive column hiding (zero overflow!)
+  useEffect(() => {
+    const el = tableRootRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver((entries) => {
+      const w = entries[0]?.contentRect.width;
+      if (w && w > 0) {
+        setContainerWidth((prev) => (Math.abs(prev - w) >= 12 ? Math.round(w) : prev));
+      }
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // Determine which optional columns fit comfortably without horizontal overflow
+  const activeOptionalCols = useMemo(() => {
+    const enabled = OPTIONAL_COLUMN_ORDER.filter((id) => visibleColumns[id]);
+    const minAppWidth = 230;
+    const fixedWidth = 40 + columnWidths.status + columnWidths.safety + 12;
+    const result = [...enabled];
+    const totalUsed = () =>
+      fixedWidth +
+      minAppWidth +
+      result.reduce((acc, id) => acc + columnWidths[id], 0);
+
+    for (const candidate of OPTIONAL_HIDE_PRIORITY) {
+      if (totalUsed() <= containerWidth) break;
+      const idx = result.indexOf(candidate);
+      if (idx >= 0) result.splice(idx, 1);
+    }
+    return result;
+  }, [visibleColumns, columnWidths, containerWidth]);
+
+  // Grid template driven by CSS custom properties so column dragging mutates 0 React rows!
+  const gridTemplate = useMemo(() => {
+    const parts = ['40px', 'minmax(200px,1fr)'];
+    for (const id of activeOptionalCols) {
+      parts.push(`var(--col-${id}, ${columnWidths[id]}px)`);
+    }
+    parts.push(
+      `var(--col-status, ${columnWidths.status}px)`,
+      `var(--col-safety, ${columnWidths.safety}px)`,
+    );
+    return parts.join(' ');
+  }, [activeOptionalCols, columnWidths]);
+
+  const colCssVars = useMemo(() => {
+    const style: Record<string, string> = {
+      '--col-status': `${columnWidths.status}px`,
+      '--col-safety': `${columnWidths.safety}px`,
+    };
+    for (const id of OPTIONAL_COLUMN_ORDER) {
+      style[`--col-${id}`] = `${columnWidths[id]}px`;
+    }
+    return style as React.CSSProperties;
+  }, [columnWidths]);
+
+  const startColResize = useCallback(
+    (col: ResizableColumnId, e: ReactMouseEvent<HTMLDivElement>) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const startX = e.clientX;
+      const startWidth = columnWidths[col];
+      let latestWidth = startWidth;
+      setDraggingCol(col);
+      document.body.classList.add('is-resizing-panels');
+
+      const onMove = (ev: MouseEvent) => {
+        if (!Number.isFinite(ev.clientX)) return;
+        latestWidth = clampColumnWidth(startWidth + (ev.clientX - startX));
+        tableRootRef.current?.style.setProperty(`--col-${col}`, `${latestWidth}px`);
+      };
+
+      const onUp = () => {
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+        document.body.classList.remove('is-resizing-panels');
+        setDraggingCol(null);
+        setColumnWidth(col, latestWidth);
+      };
+
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+    },
+    [columnWidths, setColumnWidth],
+  );
+
   // Reset icon queue & close context menu whenever device/user view generation changes
   useEffect(() => {
     requestedSetRef.current.clear();
     setCtxMenu(null);
   }, [activeViewGen]);
 
+  const rowHeight = tableDensity === 'compact' ? 40 : 48;
+  const iconDim = tableDensity === 'compact' ? 26 : 32;
+
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => parentRef.current,
-    estimateSize: () => 54,
+    estimateSize: () => rowHeight,
     overscan: 8,
   });
 
+  // Re-measure when density changes without losing scroll position
+  useEffect(() => {
+    virtualizer.measure();
+  }, [rowHeight, virtualizer]);
+
   const virtualItems = virtualizer.getVirtualItems();
 
-  // Lazily queue real APK icon extraction ONLY for currently visible rows (bounded <= 6 per pass)
+  // Lazily queue real APK icon & stat size extraction ONLY for visible rows (bounded <= 6 per pass)
   useEffect(() => {
     let queued = 0;
     for (const v of virtualItems) {
@@ -112,16 +279,13 @@ export function PackageTable({
 
   const sortIcon = (col: SortColumn) => {
     if (sortCol !== col) return null;
-    return sortAsc ? <ArrowUp size={13} strokeWidth={2} /> : <ArrowDown size={13} strokeWidth={2} />;
+    return sortAsc ? <ArrowUp size={12} strokeWidth={2.2} /> : <ArrowDown size={12} strokeWidth={2.2} />;
   };
 
   const totalHeight = virtualizer.getTotalSize();
 
-  const headerBtn = useMemo(
-    () =>
-      'inline-flex items-center gap-1 type-footnote font-semibold leading-none cursor-pointer transition-colors hover:text-[var(--text-primary)]',
-    [],
-  );
+  const headerBtn =
+    'inline-flex items-center gap-1 type-footnote font-semibold leading-none cursor-pointer transition-colors hover:text-[var(--text-primary)] truncate';
 
   const handleTableKeyDown = useCallback(
     (e: KeyboardEvent<HTMLDivElement>) => {
@@ -165,7 +329,6 @@ export function PackageTable({
       : null;
 
   const busy = batchRunning || loadingPackages || dryRunLoading;
-
   const anyHasLauncher = useMemo(() => rows.some((r) => Boolean(r.hasLauncher)), [rows]);
 
   const ctxItems: ContextMenuItem[] = useMemo(() => {
@@ -315,52 +478,266 @@ export function PackageTable({
     return list;
   }, [ctxRow, anyHasLauncher, busy, lang, onRequestDryRun, pushToast]);
 
+  const renderOptionalHeader = (col: OptionalColumnId) => {
+    const meta: Record<
+      OptionalColumnId,
+      { en: string; vi: string; align: 'left' | 'right'; sort?: SortColumn; tipEn?: string; tipVi?: string }
+    > = {
+      apkSize: {
+        en: 'APK Size',
+        vi: 'Tệp APK',
+        align: 'right',
+        sort: 'apkSize',
+        tipEn: 'Install APK file size (distinct from total app + user data storage)',
+        tipVi: 'Dung lượng tệp cài đặt APK (khác với tổng dữ liệu ứng dụng)',
+      },
+      type: { en: 'Type', vi: 'Loại', align: 'left', sort: 'type' },
+      version: { en: 'Version', vi: 'Phiên bản', align: 'left', sort: 'version' },
+      installer: { en: 'Source', vi: 'Nguồn cài', align: 'left' },
+      firstInstall: { en: 'Installed', vi: 'Cài đặt', align: 'right' },
+      lastUpdate: { en: 'Updated', vi: 'Cập nhật', align: 'right', sort: 'lastUpdate' },
+      storage: {
+        en: 'Storage',
+        vi: 'Dung lượng',
+        align: 'right',
+        sort: 'storage',
+        tipEn: 'Total app + user data + cache from device diskstats',
+        tipVi: 'Tổng dung lượng app + dữ liệu + bộ nhớ tạm',
+      },
+      userData: { en: 'Data', vi: 'Dữ liệu', align: 'right', sort: 'userData' },
+      cache: { en: 'Cache', vi: 'Bộ nhớ tạm', align: 'right', sort: 'cache' },
+    };
+    const cfg = meta[col];
+    const label = lang === 'vi' ? cfg.vi : cfg.en;
+    const tip = cfg.tipEn ? (lang === 'vi' ? cfg.tipVi : cfg.tipEn) : undefined;
+    const alignCls = cfg.align === 'right' ? 'justify-end text-right' : 'justify-start text-left';
+
+    return (
+      <div
+        key={col}
+        className={`relative h-full px-2 flex items-center ${alignCls} min-w-0`}
+        title={tip}
+      >
+        {cfg.sort ? (
+          <button
+            type="button"
+            onClick={() => toggleSort(cfg.sort!)}
+            className={`${headerBtn} ${
+              sortCol === cfg.sort ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'
+            }`}
+          >
+            {sortIcon(cfg.sort)}
+            <span>{label}</span>
+          </button>
+        ) : (
+          <span className="type-footnote font-semibold text-[var(--text-muted)] truncate">
+            {label}
+          </span>
+        )}
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          data-dragging={draggingCol === col ? 'true' : undefined}
+          title={t(lang, 'Drag to resize column · Double-click to reset', 'Kéo để đổi rộng cột · Nhấp đúp để đặt lại')}
+          onMouseDown={(e) => startColResize(col, e)}
+          onDoubleClick={() => setColumnWidth(col, DEFAULT_COLUMN_WIDTHS[col])}
+          className="col-resize-handle"
+        />
+      </div>
+    );
+  };
+
+  const renderOptionalCell = (col: OptionalColumnId, row: PackageRowDto) => {
+    const det = detailsCache[row.packageId];
+    const iconInfo = iconStates[row.packageId];
+    const st = det?.storageBytes ?? storageOverview?.packages[row.packageId];
+    const storageUnsupported = storageOverview?.supported === false;
+
+    switch (col) {
+      case 'apkSize': {
+        const bytes = det?.totalApkSizeBytes ?? iconInfo?.sizeBytes ?? null;
+        return (
+          <div
+            key={col}
+            className="px-2 text-right text-[12px] text-[var(--text-muted)] tabular-nums truncate"
+            title={
+              det?.totalApkSizeBytes != null
+                ? `${t(lang, 'Total APK files', 'Tổng tệp APK')}: ${formatBytes(det.totalApkSizeBytes)}`
+                : iconInfo?.sizeBytes != null
+                  ? `${t(lang, 'Base APK file', 'Tệp APK gốc')}: ${formatBytes(iconInfo.sizeBytes)}`
+                  : t(lang, 'APK size not measured yet', 'Chưa đo tệp APK')
+            }
+          >
+            {bytes != null && bytes > 0 ? formatBytes(bytes) : '—'}
+          </div>
+        );
+      }
+      case 'type':
+        return (
+          <div
+            key={col}
+            className="px-2 text-[12px] text-[var(--text-muted)] truncate"
+          >
+            {shortOriginLabel(row.origin, lang)}
+          </div>
+        );
+      case 'version':
+        return (
+          <div
+            key={col}
+            className="px-2 text-[12px] text-[var(--text-muted)] tabular-nums truncate"
+            title={det?.versionName ?? t(lang, 'Select app to load version', 'Chọn ứng dụng để tải phiên bản')}
+          >
+            {det?.versionName ?? '—'}
+          </div>
+        );
+      case 'installer': {
+        const inst = formatInstallerName(det?.installerPackage, lang);
+        return (
+          <div
+            key={col}
+            className="px-2 text-[12px] text-[var(--text-muted)] truncate"
+            title={inst ? `${inst.name} (${inst.raw})` : undefined}
+          >
+            {inst ? inst.name : '—'}
+          </div>
+        );
+      }
+      case 'firstInstall':
+        return (
+          <div
+            key={col}
+            className="px-2 text-right text-[11.5px] text-[var(--text-muted)] tabular-nums truncate"
+            title={det?.firstInstallTime ?? undefined}
+          >
+            {formatShortTimestamp(det?.firstInstallTime, lang)}
+          </div>
+        );
+      case 'lastUpdate':
+        return (
+          <div
+            key={col}
+            className="px-2 text-right text-[11.5px] text-[var(--text-muted)] tabular-nums truncate"
+            title={det?.lastUpdateTime ?? undefined}
+          >
+            {formatShortTimestamp(det?.lastUpdateTime, lang)}
+          </div>
+        );
+      case 'storage': {
+        if (storageUnsupported && !st) {
+          return (
+            <div key={col} className="px-2 text-right text-[11.5px] text-[var(--text-muted)]/70 truncate">
+              {t(lang, 'N/A', 'Không hỗ trợ')}
+            </div>
+          );
+        }
+        const total = st
+          ? (st.appBytes ?? 0) + (st.dataBytes ?? 0) + (st.cacheBytes ?? 0)
+          : 0;
+        return (
+          <div
+            key={col}
+            className="px-2 text-right text-[12px] text-[var(--text-muted)] tabular-nums truncate"
+          >
+            {total > 0 ? formatBytes(total) : '—'}
+          </div>
+        );
+      }
+      case 'userData': {
+        if (storageUnsupported && !st) {
+          return (
+            <div key={col} className="px-2 text-right text-[11.5px] text-[var(--text-muted)]/70 truncate">
+              {t(lang, 'N/A', 'Không hỗ trợ')}
+            </div>
+          );
+        }
+        const d = st?.dataBytes;
+        return (
+          <div
+            key={col}
+            className="px-2 text-right text-[12px] text-[var(--text-muted)] tabular-nums truncate"
+          >
+            {d != null && d > 0 ? formatBytes(d) : '—'}
+          </div>
+        );
+      }
+      case 'cache': {
+        if (storageUnsupported && !st) {
+          return (
+            <div key={col} className="px-2 text-right text-[11.5px] text-[var(--text-muted)]/70 truncate">
+              {t(lang, 'N/A', 'Không hỗ trợ')}
+            </div>
+          );
+        }
+        const c = st?.cacheBytes;
+        return (
+          <div
+            key={col}
+            className="px-2 text-right text-[12px] text-[var(--text-muted)] tabular-nums truncate"
+          >
+            {c != null && c > 0 ? formatBytes(c) : '—'}
+          </div>
+        );
+      }
+    }
+  };
+
   return (
     <div
+      ref={tableRootRef}
+      style={colCssVars}
       onKeyDown={handleTableKeyDown}
       className="apple-card-specular flex-1 min-h-0 flex flex-col rounded-[var(--radius-card)] border overflow-hidden"
     >
-      {/* Sticky Header */}
+      {/* Sticky Column Header */}
       <div
         style={{ gridTemplateColumns: gridTemplate }}
-        className="h-[36px] shrink-0 grid items-center px-1 border-b border-[var(--border)] bg-[var(--bg-card)] select-none"
+        className="h-[34px] shrink-0 grid items-center px-1 border-b border-[var(--border)] bg-[var(--bg-card)] select-none"
       >
         <div />
-        <div className="px-2">
+        <div className="px-2 flex items-center min-w-0">
           <button
             type="button"
             onClick={() => toggleSort('packageId')}
-            className={`${headerBtn} ${sortCol === 'packageId' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}`}
+            className={`${headerBtn} ${
+              sortCol === 'packageId' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'
+            }`}
           >
             {sortIcon('packageId')}
-            <span>{t(lang, 'App', 'Ứng dụng')}</span>
+            <span>{t(lang, 'Application', 'Ứng dụng')}</span>
           </button>
         </div>
-        {showStorageColumn && (
-          <div className="px-2 type-footnote font-semibold text-[var(--text-muted)] text-right">
-            {t(lang, 'Storage', 'Dung lượng')}
-          </div>
-        )}
-        {showCacheColumn && (
-          <div className="px-2 type-footnote font-semibold text-[var(--text-muted)] text-right">
-            {t(lang, 'Cache', 'Tạm')}
-          </div>
-        )}
-        <div className="px-2">
+
+        {activeOptionalCols.map((col) => renderOptionalHeader(col))}
+
+        <div className="relative h-full px-2 flex items-center min-w-0">
           <button
             type="button"
             onClick={() => toggleSort('state')}
-            className={`${headerBtn} ${sortCol === 'state' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}`}
+            className={`${headerBtn} ${
+              sortCol === 'state' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'
+            }`}
           >
             {sortIcon('state')}
             <span>{t(lang, 'Status', 'Trạng thái')}</span>
           </button>
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            data-dragging={draggingCol === 'status' ? 'true' : undefined}
+            onMouseDown={(e) => startColResize('status', e)}
+            onDoubleClick={() => setColumnWidth('status', DEFAULT_COLUMN_WIDTHS.status)}
+            className="col-resize-handle"
+          />
         </div>
-        <div className="px-2">
+
+        <div className="relative h-full px-2 flex items-center min-w-0">
           <button
             type="button"
             onClick={() => toggleSort('tier')}
-            className={`${headerBtn} ${sortCol === 'tier' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}`}
+            className={`${headerBtn} ${
+              sortCol === 'tier' ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'
+            }`}
           >
             {sortIcon('tier')}
             <span>{t(lang, 'Safety', 'Đánh giá')}</span>
@@ -374,7 +751,7 @@ export function PackageTable({
         role="grid"
         aria-label={t(lang, 'Installed applications', 'Danh sách ứng dụng')}
         tabIndex={0}
-        className="scroll-viewport flex-1 min-h-0 overflow-y-auto focus:outline-none"
+        className="scroll-viewport flex-1 min-h-0 overflow-y-auto overflow-x-hidden focus:outline-none"
       >
         {rows.length === 0 ? (
           <div className="h-full flex items-center justify-center p-8 type-body text-[var(--text-muted)]">
@@ -448,7 +825,7 @@ export function PackageTable({
                         }
                         className="w-6 h-6 rounded-[var(--radius-badge)] bg-[var(--danger-soft)] text-[var(--danger)] inline-flex items-center justify-center"
                       >
-                        <Lock size={13} strokeWidth={2} />
+                        <Lock size={12.5} strokeWidth={2} />
                       </span>
                     ) : (
                       <AppleCheckbox
@@ -460,61 +837,51 @@ export function PackageTable({
                     )}
                   </div>
 
-                  {/* App Icon + Friendly Name + Package ID */}
+                  {/* App Icon + Friendly Name + Monospace Package ID */}
                   <div className="px-2 flex items-center gap-2.5 min-w-0">
                     <AppIcon
                       packageId={row.packageId}
                       friendlyName={row.friendlyName}
                       origin={row.origin}
                       cacheKey={iconInfo?.status === 'ready' ? iconInfo.cacheKey : undefined}
-                      size={30}
+                      size={iconDim}
                     />
                     <div className="min-w-0 flex flex-col justify-center">
                       <span
-                        className={`text-[13.5px] font-semibold leading-tight truncate ${
+                        title={row.friendlyName}
+                        className={`${
+                          tableDensity === 'compact' ? 'text-[13px]' : 'text-[13.5px]'
+                        } font-semibold leading-tight truncate ${
                           isFocused ? 'text-[var(--accent)]' : 'text-[var(--text-primary)]'
                         }`}
                       >
                         {row.friendlyName}
                       </span>
-                      <span className="text-[11.5px] text-[var(--text-muted)] leading-tight truncate mt-0.5">
-                        <span className="font-mono-code text-[11px]">{row.packageId}</span> ·{' '}
-                        {shortOriginLabel(row.origin, lang)}
+                      <span
+                        title={row.packageId}
+                        className="text-[11px] text-[var(--text-muted)] leading-tight truncate mt-0.5"
+                      >
+                        <span className="font-mono-code text-[11px]">{row.packageId}</span>
+                        {!activeOptionalCols.includes('type') && (
+                          <> · {shortOriginLabel(row.origin, lang)}</>
+                        )}
                       </span>
                     </div>
                   </div>
 
-                  {showStorageColumn && (
-                    <div className="px-2 text-right type-footnote text-[var(--text-muted)] tabular-nums truncate">
-                      {(() => {
-                        const st = storageOverview?.packages[row.packageId];
-                        if (!st) return '—';
-                        const total =
-                          (st.appBytes ?? 0) + (st.dataBytes ?? 0) + (st.cacheBytes ?? 0);
-                        return total > 0 ? formatBytes(total) : '—';
-                      })()}
-                    </div>
-                  )}
-
-                  {showCacheColumn && (
-                    <div className="px-2 text-right type-footnote text-[var(--text-muted)] tabular-nums truncate">
-                      {(() => {
-                        const c = storageOverview?.packages[row.packageId]?.cacheBytes;
-                        return c != null && c > 0 ? formatBytes(c) : '—';
-                      })()}
-                    </div>
-                  )}
+                  {activeOptionalCols.map((col) => renderOptionalCell(col, row))}
 
                   {/* Status Badge */}
-                  <div className="px-2 flex items-center">
+                  <div className="px-2 flex items-center min-w-0">
                     <PillBadge label={stateLabel(row.state, lang)} tone={stateTone} />
                   </div>
 
-                  {/* Safety Tier Badge */}
-                  <div className="px-2 flex items-center">
+                  {/* Safety Tier Badge (icon + color + text — never color-only!) */}
+                  <div className="px-2 flex items-center min-w-0">
                     <PillBadge
                       label={tierLabel(row.tier, lang)}
                       tone={row.safetyLocked ? 'danger' : tierTone(row.tier)}
+                      icon={<TierGlyph tier={row.tier} locked={row.safetyLocked} />}
                     />
                   </div>
                 </div>

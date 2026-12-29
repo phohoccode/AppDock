@@ -23,12 +23,14 @@ import type {
   Language,
   NavTab,
   NoticeDto,
+  OptionalColumnId,
   PackageDeltaDto,
   PackageDetailsDto,
   PackageDetailsErrorDto,
   PackageRowDto,
   PackagesLoadedDto,
   ProfileEvalDto,
+  ResizableColumnId,
   RiskSignalsDto,
   SafetyMode,
   ServerInfoDto,
@@ -36,6 +38,9 @@ import type {
   SnapshotDto,
   SortColumn,
   StorageOverviewDto,
+  TableColumnVisibility,
+  TableColumnWidths,
+  TableDensity,
   ThemeMode,
   UndoProposalDto,
   UpdateCheckResultDto,
@@ -117,10 +122,56 @@ const EMPTY_BATCH: BatchProgressUi = {
 
 const PREFS_STORAGE_KEY = 'appdock.ui.prefs.v2';
 
+export const DEFAULT_INSPECTOR_WIDTH = 360;
+export const MIN_INSPECTOR_WIDTH = 300;
+export const MAX_INSPECTOR_WIDTH = 480;
+
+export const DEFAULT_TABLE_COLUMNS: TableColumnVisibility = {
+  apkSize: true,
+  type: false,
+  version: false,
+  installer: false,
+  firstInstall: false,
+  lastUpdate: false,
+  storage: false,
+  userData: false,
+  cache: false,
+};
+
+export const DEFAULT_COLUMN_WIDTHS: TableColumnWidths = {
+  apkSize: 88,
+  type: 96,
+  version: 88,
+  installer: 128,
+  firstInstall: 102,
+  lastUpdate: 102,
+  storage: 92,
+  userData: 88,
+  cache: 80,
+  status: 88,
+  safety: 126,
+};
+
+export function clampInspectorWidth(w: number): number {
+  if (!Number.isFinite(w)) return DEFAULT_INSPECTOR_WIDTH;
+  return Math.max(MIN_INSPECTOR_WIDTH, Math.min(MAX_INSPECTOR_WIDTH, Math.round(w)));
+}
+
+export function clampColumnWidth(w: number): number {
+  if (!Number.isFinite(w)) return 96;
+  return Math.max(64, Math.min(240, Math.round(w)));
+}
+
 interface PersistedPrefs {
   lang: Language;
   theme: ThemeMode;
   reducedEffects: boolean;
+  sidebarCollapsed: boolean;
+  inspectorOpen: boolean;
+  inspectorWidth: number;
+  tableDensity: TableDensity;
+  visibleColumns: TableColumnVisibility;
+  columnWidths: TableColumnWidths;
 }
 
 function loadPersistedPrefs(): PersistedPrefs {
@@ -128,12 +179,35 @@ function loadPersistedPrefs(): PersistedPrefs {
     lang: 'en',
     theme: 'system',
     reducedEffects: false,
+    sidebarCollapsed: false,
+    inspectorOpen: true,
+    inspectorWidth: DEFAULT_INSPECTOR_WIDTH,
+    tableDensity: 'comfortable',
+    visibleColumns: { ...DEFAULT_TABLE_COLUMNS },
+    columnWidths: { ...DEFAULT_COLUMN_WIDTHS },
   };
   if (typeof window === 'undefined') return defaults;
   try {
     const raw = window.localStorage.getItem(PREFS_STORAGE_KEY);
     if (!raw) return defaults;
     const parsed = JSON.parse(raw) as Partial<PersistedPrefs>;
+    const mergedCols: TableColumnVisibility = { ...defaults.visibleColumns };
+    if (parsed.visibleColumns && typeof parsed.visibleColumns === 'object') {
+      for (const k of Object.keys(DEFAULT_TABLE_COLUMNS) as OptionalColumnId[]) {
+        if (typeof parsed.visibleColumns[k] === 'boolean') {
+          mergedCols[k] = parsed.visibleColumns[k];
+        }
+      }
+    }
+    const mergedWidths: TableColumnWidths = { ...defaults.columnWidths };
+    if (parsed.columnWidths && typeof parsed.columnWidths === 'object') {
+      for (const k of Object.keys(DEFAULT_COLUMN_WIDTHS) as ResizableColumnId[]) {
+        const val = parsed.columnWidths[k];
+        if (typeof val === 'number' && Number.isFinite(val)) {
+          mergedWidths[k] = clampColumnWidth(val);
+        }
+      }
+    }
     return {
       lang: parsed.lang === 'vi' || parsed.lang === 'en' ? parsed.lang : defaults.lang,
       theme:
@@ -144,6 +218,24 @@ function loadPersistedPrefs(): PersistedPrefs {
         typeof parsed.reducedEffects === 'boolean'
           ? parsed.reducedEffects
           : defaults.reducedEffects,
+      sidebarCollapsed:
+        typeof parsed.sidebarCollapsed === 'boolean'
+          ? parsed.sidebarCollapsed
+          : defaults.sidebarCollapsed,
+      inspectorOpen:
+        typeof parsed.inspectorOpen === 'boolean'
+          ? parsed.inspectorOpen
+          : defaults.inspectorOpen,
+      inspectorWidth:
+        typeof parsed.inspectorWidth === 'number' && Number.isFinite(parsed.inspectorWidth)
+          ? clampInspectorWidth(parsed.inspectorWidth)
+          : defaults.inspectorWidth,
+      tableDensity:
+        parsed.tableDensity === 'compact' || parsed.tableDensity === 'comfortable'
+          ? parsed.tableDensity
+          : defaults.tableDensity,
+      visibleColumns: mergedCols,
+      columnWidths: mergedWidths,
     };
   } catch {
     return defaults;
@@ -157,6 +249,20 @@ function savePersistedPrefs(prefs: PersistedPrefs) {
   } catch {
     // Ignore storage quota or private-mode failures cleanly
   }
+}
+
+function extractPrefs(s: AppStoreState, patch?: Partial<PersistedPrefs>): PersistedPrefs {
+  return {
+    lang: patch?.lang ?? s.lang,
+    theme: patch?.theme ?? s.theme,
+    reducedEffects: patch?.reducedEffects ?? s.reducedEffects,
+    sidebarCollapsed: patch?.sidebarCollapsed ?? s.sidebarCollapsed,
+    inspectorOpen: patch?.inspectorOpen ?? s.inspectorOpen,
+    inspectorWidth: patch?.inspectorWidth ?? s.inspectorWidth,
+    tableDensity: patch?.tableDensity ?? s.tableDensity,
+    visibleColumns: patch?.visibleColumns ?? s.visibleColumns,
+    columnWidths: patch?.columnWidths ?? s.columnWidths,
+  };
 }
 
 const INITIAL_PREFS = loadPersistedPrefs();
@@ -219,7 +325,12 @@ export interface AppStoreState {
   // Selection, Inspector & Icons
   selectedPackages: Record<string, true>;
   focusedPackage: string | null;
+  sidebarCollapsed: boolean;
   inspectorOpen: boolean;
+  inspectorWidth: number;
+  tableDensity: TableDensity;
+  visibleColumns: TableColumnVisibility;
+  columnWidths: TableColumnWidths;
   detailsCache: Record<string, PackageDetailsDto>;
   detailsErrors: Record<string, string>;
   inspectingPackages: Record<string, true>;
@@ -279,7 +390,14 @@ export interface AppStoreState {
   selectAllSafeRecommended: (visibleIds: string[]) => void;
   clearSelection: () => void;
   setFocusedPackage: (pid: string | null, openInspector?: boolean) => void;
+  setSidebarCollapsed: (v: boolean) => void;
   setInspectorOpen: (v: boolean) => void;
+  setInspectorWidth: (w: number) => void;
+  setTableDensity: (d: TableDensity) => void;
+  toggleTableColumn: (col: OptionalColumnId) => void;
+  setColumnWidth: (col: ResizableColumnId, w: number) => void;
+  resetColumns: () => void;
+  resetLayout: () => void;
   markInspecting: (pid: string) => void;
   clearDetailsError: (pid: string) => void;
   clearIconStateFor: (pid: string) => void;
@@ -368,7 +486,16 @@ export function createInitialStoreState(overrides?: Partial<PersistedPrefs>) {
 
     selectedPackages: {} as Record<string, true>,
     focusedPackage: null as string | null,
-    inspectorOpen: true,
+    sidebarCollapsed: overrides?.sidebarCollapsed ?? INITIAL_PREFS.sidebarCollapsed,
+    inspectorOpen: overrides?.inspectorOpen ?? INITIAL_PREFS.inspectorOpen,
+    inspectorWidth: overrides?.inspectorWidth ?? INITIAL_PREFS.inspectorWidth,
+    tableDensity: overrides?.tableDensity ?? INITIAL_PREFS.tableDensity,
+    visibleColumns: overrides?.visibleColumns
+      ? { ...DEFAULT_TABLE_COLUMNS, ...overrides.visibleColumns }
+      : { ...INITIAL_PREFS.visibleColumns },
+    columnWidths: overrides?.columnWidths
+      ? { ...DEFAULT_COLUMN_WIDTHS, ...overrides.columnWidths }
+      : { ...INITIAL_PREFS.columnWidths },
     detailsCache: {} as Record<string, PackageDetailsDto>,
     detailsErrors: {} as Record<string, string>,
     inspectingPackages: {} as Record<string, true>,
@@ -403,10 +530,10 @@ export function createInitialStoreState(overrides?: Partial<PersistedPrefs>) {
     curatedProfiles: [] as CuratedProfileSummaryDto[],
     controlPlanPreview: null as ControlPlanPreviewDto | null,
     updateCheckResult: null as UpdateCheckResultDto | null,
-    showStorageColumn: false,
-    showCacheColumn: false,
-    showVersionColumn: false,
-    showInstallerColumn: false,
+    showStorageColumn: overrides?.visibleColumns?.storage ?? INITIAL_PREFS.visibleColumns.storage,
+    showCacheColumn: overrides?.visibleColumns?.cache ?? INITIAL_PREFS.visibleColumns.cache,
+    showVersionColumn: overrides?.visibleColumns?.version ?? INITIAL_PREFS.visibleColumns.version,
+    showInstallerColumn: overrides?.visibleColumns?.installer ?? INITIAL_PREFS.visibleColumns.installer,
 
     toasts: [] as ToastItem[],
   };
@@ -417,17 +544,17 @@ export const useAppStore = create<AppStoreState>((set) => ({
 
   setLang: (lang) =>
     set((s) => {
-      savePersistedPrefs({ lang, theme: s.theme, reducedEffects: s.reducedEffects });
+      savePersistedPrefs(extractPrefs(s, { lang }));
       return { lang };
     }),
   setTheme: (theme) =>
     set((s) => {
-      savePersistedPrefs({ lang: s.lang, theme, reducedEffects: s.reducedEffects });
+      savePersistedPrefs(extractPrefs(s, { theme }));
       return { theme };
     }),
   setReducedEffects: (reducedEffects) =>
     set((s) => {
-      savePersistedPrefs({ lang: s.lang, theme: s.theme, reducedEffects });
+      savePersistedPrefs(extractPrefs(s, { reducedEffects }));
       return { reducedEffects };
     }),
   setWindowFocused: (windowFocused) => set({ windowFocused }),
@@ -465,11 +592,93 @@ export const useAppStore = create<AppStoreState>((set) => ({
     }),
   clearSelection: () => set({ selectedPackages: {} }),
   setFocusedPackage: (focusedPackage, openInspector) =>
-    set((s) => ({
-      focusedPackage,
-      inspectorOpen: openInspector !== undefined ? openInspector : s.inspectorOpen,
-    })),
-  setInspectorOpen: (inspectorOpen) => set({ inspectorOpen }),
+    set((s) => {
+      const nextOpen = openInspector !== undefined ? openInspector : s.inspectorOpen;
+      if (nextOpen !== s.inspectorOpen) {
+        savePersistedPrefs(extractPrefs(s, { inspectorOpen: nextOpen }));
+      }
+      return { focusedPackage, inspectorOpen: nextOpen };
+    }),
+  setSidebarCollapsed: (sidebarCollapsed) =>
+    set((s) => {
+      savePersistedPrefs(extractPrefs(s, { sidebarCollapsed }));
+      return { sidebarCollapsed };
+    }),
+  setInspectorOpen: (inspectorOpen) =>
+    set((s) => {
+      savePersistedPrefs(extractPrefs(s, { inspectorOpen }));
+      return { inspectorOpen };
+    }),
+  setInspectorWidth: (w) =>
+    set((s) => {
+      const inspectorWidth = clampInspectorWidth(w);
+      savePersistedPrefs(extractPrefs(s, { inspectorWidth }));
+      return { inspectorWidth };
+    }),
+  setTableDensity: (tableDensity) =>
+    set((s) => {
+      savePersistedPrefs(extractPrefs(s, { tableDensity }));
+      return { tableDensity };
+    }),
+  toggleTableColumn: (col) =>
+    set((s) => {
+      const visibleColumns: TableColumnVisibility = {
+        ...s.visibleColumns,
+        [col]: !s.visibleColumns[col],
+      };
+      savePersistedPrefs(extractPrefs(s, { visibleColumns }));
+      return {
+        visibleColumns,
+        showStorageColumn: visibleColumns.storage,
+        showCacheColumn: visibleColumns.cache,
+        showVersionColumn: visibleColumns.version,
+        showInstallerColumn: visibleColumns.installer,
+      };
+    }),
+  setColumnWidth: (col, w) =>
+    set((s) => {
+      const columnWidths: TableColumnWidths = {
+        ...s.columnWidths,
+        [col]: clampColumnWidth(w),
+      };
+      savePersistedPrefs(extractPrefs(s, { columnWidths }));
+      return { columnWidths };
+    }),
+  resetColumns: () =>
+    set((s) => {
+      const visibleColumns = { ...DEFAULT_TABLE_COLUMNS };
+      const columnWidths = { ...DEFAULT_COLUMN_WIDTHS };
+      savePersistedPrefs(extractPrefs(s, { visibleColumns, columnWidths }));
+      return {
+        visibleColumns,
+        columnWidths,
+        showStorageColumn: visibleColumns.storage,
+        showCacheColumn: visibleColumns.cache,
+        showVersionColumn: visibleColumns.version,
+        showInstallerColumn: visibleColumns.installer,
+      };
+    }),
+  resetLayout: () =>
+    set((s) => {
+      const visibleColumns = { ...DEFAULT_TABLE_COLUMNS };
+      const columnWidths = { ...DEFAULT_COLUMN_WIDTHS };
+      const patch: Partial<PersistedPrefs> = {
+        sidebarCollapsed: false,
+        inspectorOpen: true,
+        inspectorWidth: DEFAULT_INSPECTOR_WIDTH,
+        tableDensity: 'comfortable',
+        visibleColumns,
+        columnWidths,
+      };
+      savePersistedPrefs(extractPrefs(s, patch));
+      return {
+        ...patch,
+        showStorageColumn: visibleColumns.storage,
+        showCacheColumn: visibleColumns.cache,
+        showVersionColumn: visibleColumns.version,
+        showInstallerColumn: visibleColumns.installer,
+      };
+    }),
   markInspecting: (pid) =>
     set((s) => {
       const nextErr = { ...s.detailsErrors };
@@ -514,10 +723,18 @@ export const useAppStore = create<AppStoreState>((set) => ({
   setUpdateCheckResult: (updateCheckResult) => set({ updateCheckResult }),
   toggleColumnVisibility: (col) =>
     set((s) => {
-      if (col === 'storage') return { showStorageColumn: !s.showStorageColumn };
-      if (col === 'cache') return { showCacheColumn: !s.showCacheColumn };
-      if (col === 'version') return { showVersionColumn: !s.showVersionColumn };
-      return { showInstallerColumn: !s.showInstallerColumn };
+      const visibleColumns: TableColumnVisibility = {
+        ...s.visibleColumns,
+        [col]: !s.visibleColumns[col],
+      };
+      savePersistedPrefs(extractPrefs(s, { visibleColumns }));
+      return {
+        visibleColumns,
+        showStorageColumn: visibleColumns.storage,
+        showCacheColumn: visibleColumns.cache,
+        showVersionColumn: visibleColumns.version,
+        showInstallerColumn: visibleColumns.installer,
+      };
     }),
   pushToast: (notice) =>
     set((s) => {

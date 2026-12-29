@@ -364,6 +364,96 @@ body,
   }
 }
 
+/* ============================================================================
+ * Refined Apple HIG Spacing, Resize Handles & Key-Value Inspector Rows
+ * ========================================================================== */
+.resize-handle {
+  position: relative;
+  width: 6px;
+  margin-left: -3px;
+  margin-right: -3px;
+  cursor: col-resize;
+  z-index: 20;
+  flex-shrink: 0;
+  touch-action: none;
+}
+
+.resize-handle::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  transform: translateX(-50%);
+  background-color: transparent;
+  transition: background-color 140ms ease;
+}
+
+.resize-handle:hover::after,
+.resize-handle[data-dragging="true"]::after {
+  background-color: var(--accent);
+}
+
+.col-resize-handle {
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  right: 0;
+  width: 6px;
+  cursor: col-resize;
+  touch-action: none;
+  z-index: 5;
+}
+
+.col-resize-handle::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  right: 2px;
+  width: 1.5px;
+  border-radius: 1px;
+  background-color: transparent;
+  transition: background-color 120ms ease;
+}
+
+.col-resize-handle:hover::after,
+.col-resize-handle[data-dragging="true"]::after {
+  background-color: var(--accent);
+}
+
+.inspector-kv-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.inspector-kv-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  border-bottom: 0.5px solid var(--border);
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+
+.inspector-kv-row:last-child {
+  border-bottom: none;
+  padding-bottom: 2px;
+}
+
+.inspector-kv-row:first-child {
+  padding-top: 2px;
+}
+
+.is-resizing-panels,
+.is-resizing-panels * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+
 /* Native macOS-like inactive window titlebar dimming */
 .window-inactive .titlebar-chrome {
   opacity: 0.74;

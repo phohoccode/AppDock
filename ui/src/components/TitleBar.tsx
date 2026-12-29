@@ -9,6 +9,7 @@ import {
   RefreshCw,
   Smartphone,
   Square,
+  Usb,
   User,
   Wifi,
   X,
@@ -184,7 +185,15 @@ export function TitleBar() {
                 activeDevice ? 'bg-[var(--success)]' : 'bg-[var(--text-muted)]/45'
               }`}
             />
-            <Smartphone size={14} strokeWidth={1.85} className="text-[var(--text-muted)] shrink-0" />
+            {activeDevice ? (
+              activeDevice.connection === 'usb' ? (
+                <Usb size={14} strokeWidth={1.9} className="text-[var(--text-muted)] shrink-0" />
+              ) : (
+                <Wifi size={14} strokeWidth={1.9} className="text-[var(--accent)] shrink-0" />
+              )
+            ) : (
+              <Smartphone size={14} strokeWidth={1.85} className="text-[var(--text-muted)] shrink-0" />
+            )}
             <span className="truncate leading-[1.35]">{deviceLabel}</span>
             <ChevronDown size={13} className="text-[var(--text-muted)] shrink-0 ml-0.5" />
           </button>
@@ -345,7 +354,7 @@ export function TitleBar() {
           aria-keyshortcuts="Control+R"
           onClick={() => void handleRefresh()}
         >
-          {t(lang, 'Refresh', 'Làm mới')}
+          <span className="hidden md:inline">{t(lang, 'Refresh', 'Làm mới')}</span>
         </AppleButton>
       </div>
 

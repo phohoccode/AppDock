@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+} from 'react';
 import {
   Bookmark,
   Check,
@@ -16,7 +23,11 @@ import { AnimatePresence, motion } from 'motion/react';
 import { desktopApi } from '../api/tauri';
 import { t, tierLabel, UAD_NG_NOTICE_EN, UAD_NG_NOTICE_VI } from '../lib/i18n';
 import { INSTANT_TRANSITION, SPRING_GENTLE } from '../lib/motion';
-import { useAppStore } from '../store/useAppStore';
+import {
+  clampInspectorWidth,
+  DEFAULT_INSPECTOR_WIDTH,
+  useAppStore,
+} from '../store/useAppStore';
 import type { ActionItemInput, CategoryFilter, ClassificationTier } from '../types/ipc';
 import {
   AppleButton,
@@ -25,6 +36,7 @@ import {
   AppleSearchField,
   SegmentedControl,
 } from '../components/AppleControls';
+import { ColumnsPopover } from '../components/ColumnsPopover';
 import { PackageInspector } from '../components/PackageInspector';
 import { PackageTable } from '../components/PackageTable';
 import { SelectionBar } from '../components/SelectionBar';
@@ -52,6 +64,14 @@ const STATE_RANK = {
   disabled: 1,
   uninstalledForUser: 2,
 };
+
+const ORIGIN_RANK = {
+  user: 0,
+  updatedSystem: 1,
+  system: 2,
+};
+
+const DRAWER_BREAKPOINT_PX = 1040;
 
 /**
  * Normalizes Vietnamese diacritics (`đ`/`Đ` + NFD combining marks) and punctuation/hyphens
@@ -86,9 +106,10 @@ export function AppsPage({
   const storageOverview = useAppStore((s) => s.storageOverview);
   const setStorageOverview = useAppStore((s) => s.setStorageOverview);
   const setRiskSignals = useAppStore((s) => s.setRiskSignals);
-  const showStorageColumn = useAppStore((s) => s.showStorageColumn);
-  const showCacheColumn = useAppStore((s) => s.showCacheColumn);
-  const toggleColumnVisibility = useAppStore((s) => s.toggleColumnVisibility);
+  const detailsCache = useAppStore((s) => s.detailsCache);
+  const iconStates = useAppStore((s) => s.iconStates);
+  const visibleColumns = useAppStore((s) => s.visibleColumns);
+  const toggleTableColumn = useAppStore((s) => s.toggleTableColumn);
   const searchQuery = useAppStore((s) => s.searchQuery);
   const setSearchQuery = useAppStore((s) => s.setSearchQuery);
   const categoryFilter = useAppStore((s) => s.categoryFilter);
@@ -101,6 +122,8 @@ export function AppsPage({
   const sortAsc = useAppStore((s) => s.sortAsc);
   const inspectorOpen = useAppStore((s) => s.inspectorOpen);
   const setInspectorOpen = useAppStore((s) => s.setInspectorOpen);
+  const inspectorWidth = useAppStore((s) => s.inspectorWidth);
+  const setInspectorWidth = useAppStore((s) => s.setInspectorWidth);
   const selectAllSafeRecommended = useAppStore((s) => s.selectAllSafeRecommended);
   const reduced = useAppStore((s) => s.reducedEffects);
   const coverage = useAppStore((s) => s.coverage);
@@ -111,7 +134,63 @@ export function AppsPage({
   const pushToast = useAppStore((s) => s.pushToast);
 
   const [gplConsent, setGplConsent] = useState(false);
+  const [draggingInspector, setDraggingInspector] = useState(false);
+  const [viewportWidth, setViewportWidth] = useState<number>(() =>
+    typeof window !== 'undefined' ? window.innerWidth : 1280,
+  );
+
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const inspectorAsideRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    const onResize = () => setViewportWidth(window.innerWidth);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  const isNarrowDrawer = viewportWidth < DRAWER_BREAKPOINT_PX;
+
+  // Compute safe docked inspector width so Main Workspace always retains >= 460px
+  const effectiveInspectorWidth = useMemo(() => {
+    if (isNarrowDrawer) return Math.min(inspectorWidth, Math.max(300, viewportWidth - 40));
+    const maxAllowed = Math.max(300, Math.min(480, viewportWidth - 192 - 460));
+    return Math.min(inspectorWidth, maxAllowed);
+  }, [inspectorWidth, viewportWidth, isNarrowDrawer]);
+
+  // Zero-React-re-render drag for resizing the Inspector smoothly
+  const handleStartInspectorResize = useCallback(
+    (e: ReactMouseEvent<HTMLDivElement>) => {
+      e.preventDefault();
+      const startX = e.clientX;
+      const startWidth = effectiveInspectorWidth;
+      const maxAllowed = Math.max(300, Math.min(480, window.innerWidth - 192 - 460));
+      let latest = startWidth;
+
+      setDraggingInspector(true);
+      document.body.classList.add('is-resizing-panels');
+
+      const onMove = (ev: MouseEvent) => {
+        if (!Number.isFinite(ev.clientX)) return;
+        const delta = startX - ev.clientX;
+        latest = Math.min(maxAllowed, clampInspectorWidth(startWidth + delta));
+        if (inspectorAsideRef.current) {
+          inspectorAsideRef.current.style.width = `${latest}px`;
+        }
+      };
+
+      const onUp = () => {
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+        document.body.classList.remove('is-resizing-panels');
+        setDraggingInspector(false);
+        setInspectorWidth(latest);
+      };
+
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+    },
+    [effectiveInspectorWidth, setInspectorWidth],
+  );
 
   const hasExternalUad = installedCatalogs.some((c) => c.kind === 'externalUadNg');
   const showUadOnboarding =
@@ -132,7 +211,7 @@ export function AppsPage({
     }
   };
 
-  const handleScanStorageAndRisk = async () => {
+  const handleScanStorageAndRisk = useCallback(async () => {
     setLoadingStorage(true);
     try {
       const [ov, sig] = await Promise.all([
@@ -141,7 +220,7 @@ export function AppsPage({
       ]);
       setStorageOverview(ov);
       setRiskSignals(sig);
-      if (!showStorageColumn) toggleColumnVisibility('storage');
+      if (!visibleColumns.storage) toggleTableColumn('storage');
       pushToast({
         level: 'success',
         en: ov.supported
@@ -156,7 +235,7 @@ export function AppsPage({
     } finally {
       setLoadingStorage(false);
     }
-  };
+  }, [setLoadingStorage, setStorageOverview, setRiskSignals, visibleColumns.storage, toggleTableColumn, pushToast]);
 
   // Listen for native Ctrl+K / Ctrl+F search focus shortcut
   useEffect(() => {
@@ -226,17 +305,83 @@ export function AppsPage({
       return false;
     });
 
+    const getApkBytes = (pid: string) =>
+      detailsCache[pid]?.totalApkSizeBytes ?? iconStates[pid]?.sizeBytes ?? -1;
+    const getStorageTotal = (pid: string) => {
+      const st = detailsCache[pid]?.storageBytes ?? storageOverview?.packages[pid];
+      if (!st) return -1;
+      return (st.appBytes ?? 0) + (st.dataBytes ?? 0) + (st.cacheBytes ?? 0);
+    };
+    const getUserData = (pid: string) =>
+      detailsCache[pid]?.storageBytes?.dataBytes ?? storageOverview?.packages[pid]?.dataBytes ?? -1;
+    const getCache = (pid: string) =>
+      detailsCache[pid]?.storageBytes?.cacheBytes ?? storageOverview?.packages[pid]?.cacheBytes ?? -1;
+
     list.sort((a, b) => {
       let ord = 0;
-      if (sortCol === 'packageId') ord = a.friendlyName.localeCompare(b.friendlyName, lang === 'vi' ? 'vi' : 'en') || a.packageId.localeCompare(b.packageId);
-      else if (sortCol === 'state')
-        ord = STATE_RANK[a.state] - STATE_RANK[b.state] || a.packageId.localeCompare(b.packageId);
-      else ord = TIER_RANK[a.tier] - TIER_RANK[b.tier] || a.packageId.localeCompare(b.packageId);
+      switch (sortCol) {
+        case 'packageId':
+          ord =
+            a.friendlyName.localeCompare(b.friendlyName, lang === 'vi' ? 'vi' : 'en') ||
+            a.packageId.localeCompare(b.packageId);
+          break;
+        case 'apkSize':
+          ord = getApkBytes(a.packageId) - getApkBytes(b.packageId) || a.packageId.localeCompare(b.packageId);
+          break;
+        case 'storage':
+          ord =
+            getStorageTotal(a.packageId) - getStorageTotal(b.packageId) ||
+            a.packageId.localeCompare(b.packageId);
+          break;
+        case 'userData':
+          ord =
+            getUserData(a.packageId) - getUserData(b.packageId) ||
+            a.packageId.localeCompare(b.packageId);
+          break;
+        case 'cache':
+          ord =
+            getCache(a.packageId) - getCache(b.packageId) ||
+            a.packageId.localeCompare(b.packageId);
+          break;
+        case 'type':
+          ord =
+            ORIGIN_RANK[a.origin] - ORIGIN_RANK[b.origin] ||
+            a.packageId.localeCompare(b.packageId);
+          break;
+        case 'version':
+          ord = (detailsCache[a.packageId]?.versionName ?? '').localeCompare(
+            detailsCache[b.packageId]?.versionName ?? '',
+          );
+          break;
+        case 'lastUpdate':
+          ord = (detailsCache[a.packageId]?.lastUpdateTime ?? '').localeCompare(
+            detailsCache[b.packageId]?.lastUpdateTime ?? '',
+          );
+          break;
+        case 'state':
+          ord = STATE_RANK[a.state] - STATE_RANK[b.state] || a.packageId.localeCompare(b.packageId);
+          break;
+        case 'tier':
+          ord = TIER_RANK[a.tier] - TIER_RANK[b.tier] || a.packageId.localeCompare(b.packageId);
+          break;
+      }
       return sortAsc ? ord : -ord;
     });
 
     return list;
-  }, [rows, searchIndex, searchQuery, categoryFilter, tierFilters, sortCol, sortAsc, lang]);
+  }, [
+    rows,
+    searchIndex,
+    searchQuery,
+    categoryFilter,
+    tierFilters,
+    sortCol,
+    sortAsc,
+    lang,
+    detailsCache,
+    iconStates,
+    storageOverview,
+  ]);
 
   const segVal: CategoryFilter =
     categoryFilter === 'uninstalledForUser' ? 'all' : categoryFilter;
@@ -250,10 +395,10 @@ export function AppsPage({
       : t(lang, 'Home Screen', 'Màn hình chính');
 
   return (
-    <div className="flex-1 min-w-0 h-full flex overflow-hidden">
-      {/* Main Table Column */}
+    <div className="relative flex-1 min-w-0 h-full flex overflow-hidden">
+      {/* Main Workspace Column */}
       <div className="flex-1 min-w-0 h-full flex flex-col px-5 py-4 overflow-hidden">
-        {/* Page Header */}
+        {/* Toolbar Row 1: Page Title + Stats + Utility Controls */}
         <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
           <div className="flex items-baseline gap-2.5 min-w-0">
             <h1 className="type-large-title text-[var(--text-primary)]">
@@ -267,6 +412,7 @@ export function AppsPage({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <ColumnsPopover onLoadStorage={() => void handleScanStorageAndRisk()} />
             <AppleButton
               variant="secondary"
               disabled={!activeDevice || loadingPackages}
@@ -278,7 +424,7 @@ export function AppsPage({
               )}
               onClick={() => void desktopApi.captureSnapshot('Saved state')}
             >
-              {t(lang, 'Save State', 'Lưu trạng thái')}
+              <span className="hidden lg:inline">{t(lang, 'Save State', 'Lưu trạng thái')}</span>
             </AppleButton>
             <AppleButton
               variant="secondary"
@@ -297,13 +443,15 @@ export function AppsPage({
               aria-keyshortcuts="Control+I"
               onClick={() => setInspectorOpen(!inspectorOpen)}
             >
-              {inspectorOpen ? t(lang, 'Hide Info', 'Ẩn chi tiết') : t(lang, 'Show Info', 'Xem chi tiết')}
+              <span className="hidden md:inline">
+                {inspectorOpen ? t(lang, 'Hide Info', 'Ẩn chi tiết') : t(lang, 'Show Info', 'Xem chi tiết')}
+              </span>
             </AppleButton>
           </div>
         </div>
 
-        {/* Segmented Control + Search + Filters */}
-        <div className="mt-3 flex flex-wrap items-center gap-2.5 shrink-0">
+        {/* Toolbar Row 2: Category Segmented Control + Expanding Search + Filters */}
+        <div className="mt-3 flex flex-wrap items-center gap-2 shrink-0">
           <SegmentedControl
             layoutId="apps-category-pill"
             ariaLabel={t(lang, 'Filter apps by category', 'Lọc ứng dụng theo nhóm')}
@@ -319,7 +467,6 @@ export function AppsPage({
             ]}
           />
 
-          {/* Search input (Apple recessed field + 3px halo + Ctrl K hint) */}
           <AppleSearchField
             ref={searchInputRef}
             value={searchQuery}
@@ -328,36 +475,40 @@ export function AppsPage({
             ariaLabel={t(lang, 'Search apps', 'Tìm ứng dụng')}
             clearAriaLabel={t(lang, 'Clear search', 'Xóa tìm kiếm')}
             shortcutHint="Ctrl K"
-            className="flex-1 min-w-[180px] max-w-[276px]"
+            className="flex-1 min-w-[180px]"
           />
 
-          <AppleButton
-            variant="toggle"
-            active={showAdvancedFilters}
-            icon={<SlidersHorizontal size={14} />}
-            onClick={() => setShowAdvancedFilters(!showAdvancedFilters)}
-          >
-            {t(lang, 'Filters', 'Bộ lọc')}
-          </AppleButton>
-
-          {categoryFilter === 'safeToClean' && safeToCleanCount > 0 && (
+          <div className="flex items-center gap-2 shrink-0">
             <AppleButton
-              variant="primary"
-              icon={<Check size={14} />}
-              onClick={() =>
-                selectAllSafeRecommended(
-                  filteredRows
-                    .filter((r) => !r.safetyLocked && r.tier === 'recommended' && r.state === 'enabled')
-                    .map((r) => r.packageId),
-                )
-              }
+              variant="toggle"
+              active={showAdvancedFilters}
+              icon={<SlidersHorizontal size={14} />}
+              onClick={() => setShowAdvancedFilters(!showAdvancedFilters)}
             >
-              {t(lang, 'Select All Safe', 'Chọn tất cả mục an toàn')}
+              {t(lang, 'Filters', 'Bộ lọc')}
             </AppleButton>
-          )}
+
+            {categoryFilter === 'safeToClean' && safeToCleanCount > 0 && (
+              <AppleButton
+                variant="primary"
+                icon={<Check size={14} />}
+                onClick={() =>
+                  selectAllSafeRecommended(
+                    filteredRows
+                      .filter(
+                        (r) => !r.safetyLocked && r.tier === 'recommended' && r.state === 'enabled',
+                      )
+                      .map((r) => r.packageId),
+                  )
+                }
+              >
+                {t(lang, 'Select All Safe', 'Chọn tất cả mục an toàn')}
+              </AppleButton>
+            )}
+          </div>
         </div>
 
-        {/* Collapsible Safety Tier Filter Bar (GPU opacity/transform only, no height thrash) */}
+        {/* Collapsible Safety Tier Filter Bar */}
         <AnimatePresence>
           {showAdvancedFilters && (
             <motion.div
@@ -407,20 +558,6 @@ export function AppsPage({
                     ? t(lang, 'Refresh Storage & Risk', 'Đo lại dung lượng & quyền')
                     : t(lang, 'Load Storage & Risk', 'Đo dung lượng & rủi ro')}
               </AppleButton>
-              <AppleCheckbox
-                size="sm"
-                checked={showStorageColumn}
-                onChange={() => toggleColumnVisibility('storage')}
-                label={t(lang, 'Storage col', 'Cột dung lượng')}
-                className="text-[var(--text-primary)]"
-              />
-              <AppleCheckbox
-                size="sm"
-                checked={showCacheColumn}
-                onChange={() => toggleColumnVisibility('cache')}
-                label={t(lang, 'Cache col', 'Cột bộ nhớ tạm')}
-                className="text-[var(--text-primary)]"
-              />
             </motion.div>
           )}
         </AnimatePresence>
@@ -443,10 +580,7 @@ export function AppsPage({
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="flex items-start gap-2.5 min-w-0">
-                  <Database
-                    size={16}
-                    className="text-[var(--accent)] shrink-0 mt-0.5"
-                  />
+                  <Database size={16} className="text-[var(--accent)] shrink-0 mt-0.5" />
                   <div className="min-w-0">
                     <div className="text-[13.5px] font-semibold text-[var(--text-primary)]">
                       {t(
@@ -558,9 +692,53 @@ export function AppsPage({
         </div>
       </div>
 
-      {/* Right Inspector (GPU transform slide-in/out without width thrashing) */}
+      {/* Subtle Inspector Resize Handle (docked mode only — zero re-render drag) */}
+      {inspectorOpen && !isNarrowDrawer && (
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label={t(lang, 'Resize inspector panel', 'Thay đổi chiều rộng bảng chi tiết')}
+          aria-valuenow={effectiveInspectorWidth}
+          aria-valuemin={300}
+          aria-valuemax={480}
+          data-dragging={draggingInspector ? 'true' : undefined}
+          title={t(
+            lang,
+            'Drag to resize Inspector · Double-click to reset',
+            'Kéo để đổi chiều rộng chi tiết · Nhấp đúp để đặt lại mặc định',
+          )}
+          onMouseDown={handleStartInspectorResize}
+          onDoubleClick={() => setInspectorWidth(DEFAULT_INSPECTOR_WIDTH)}
+          className="resize-handle"
+        />
+      )}
+
+      {/* Narrow Window Overlay Scrim when Inspector acts as Drawer */}
+      <AnimatePresence>
+        {inspectorOpen && isNarrowDrawer && (
+          <motion.div
+            key="inspector-drawer-scrim"
+            initial={reduced ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={reduced ? undefined : { opacity: 0 }}
+            transition={reduced ? INSTANT_TRANSITION : SPRING_GENTLE}
+            onClick={() => setInspectorOpen(false)}
+            className="apple-scrim fixed inset-0 top-[52px] z-30"
+          />
+        )}
+      </AnimatePresence>
+
+      {/* Right Inspector (Docked Resizable Panel or Narrow Responsive Drawer) */}
       <AnimatePresence initial={false}>
-        {inspectorOpen && <PackageInspector key="inspector" onRequestDryRun={onRequestDryRun} />}
+        {inspectorOpen && (
+          <PackageInspector
+            key="inspector"
+            asideRef={inspectorAsideRef}
+            width={effectiveInspectorWidth}
+            isDrawer={isNarrowDrawer}
+            onRequestDryRun={onRequestDryRun}
+          />
+        )}
       </AnimatePresence>
     </div>
   );

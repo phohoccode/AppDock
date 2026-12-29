@@ -1,6 +1,8 @@
 import {
   Layers,
   LayoutGrid,
+  PanelLeftClose,
+  PanelLeftOpen,
   RotateCcw,
   Settings,
   ShieldAlert,
@@ -13,6 +15,7 @@ import { t } from '../lib/i18n';
 import { INSTANT_TRANSITION, SPRING_SNAPPY } from '../lib/motion';
 import { useAppStore } from '../store/useAppStore';
 import type { NavTab } from '../types/ipc';
+import { AppleIconButton } from './AppleControls';
 
 export function Sidebar() {
   const lang = useAppStore((s) => s.lang);
@@ -22,6 +25,8 @@ export function Sidebar() {
   const totalApps = useAppStore((s) => s.counts.total);
   const dynamic = useAppStore((s) => s.dynamicProtections);
   const reduced = useAppStore((s) => s.reducedEffects);
+  const collapsed = useAppStore((s) => s.sidebarCollapsed);
+  const setCollapsed = useAppStore((s) => s.setSidebarCollapsed);
 
   const items: Array<{ id: NavTab; icon: typeof LayoutGrid; label: string; shortcut: string }> = [
     { id: 'apps', icon: LayoutGrid, label: t(lang, 'Apps', 'Ứng dụng'), shortcut: 'Ctrl+1' },
@@ -37,14 +42,64 @@ export function Sidebar() {
     }
   };
 
+  const deviceStatusTitle = activeDevice
+    ? `${totalApps} ${t(lang, 'apps ready', 'ứng dụng')}`
+    : t(lang, 'Waiting for device', 'Chờ thiết bị');
+
+  const safetyTitle = dynamic?.allMandatoryVerified
+    ? t(
+        lang,
+        'Protection Active — Home screen, keyboard, and essential system apps are locked.',
+        'Đang bảo vệ — Màn hình chính, bàn phím và các ứng dụng quan trọng luôn được khóa.',
+      )
+    : t(
+        lang,
+        'Strict protection is active until device checks complete.',
+        'Đang bật bảo vệ nghiêm ngặt cho tới khi kiểm tra máy xong.',
+      );
+
   return (
-    <aside className="w-[184px] lg:w-[208px] shrink-0 h-full flex flex-col justify-between px-3 py-4 bg-[var(--bg-sidebar)] border-r border-[var(--border)] select-none">
+    <aside
+      data-collapsed={collapsed ? 'true' : 'false'}
+      aria-label={t(lang, 'Sidebar', 'Thanh điều hướng')}
+      className={`${
+        collapsed ? 'w-[58px] px-2' : 'w-[192px] px-3'
+      } shrink-0 h-full flex flex-col justify-between py-3.5 bg-[var(--bg-sidebar)] border-r border-[var(--border)] select-none transition-[width] duration-150 ease-out`}
+    >
       <div>
-        <div className="px-2.5 mb-4 flex items-center gap-2.5">
-          <div className="w-6 h-6 rounded-[6px] bg-gradient-to-b from-[#1e90ff] to-[#0066d6] inline-flex items-center justify-center shadow-[0_1px_3px_rgba(0,113,227,0.35),inset_0_1px_0_rgba(255,255,255,0.35)]">
-            <LayoutGrid size={13} strokeWidth={2.2} className="text-white" />
+        {/* Brand + Collapse Toggle */}
+        <div
+          className={`mb-4 flex items-center ${
+            collapsed ? 'flex-col gap-2 justify-center' : 'justify-between px-1.5'
+          }`}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-6 h-6 rounded-[6px] bg-gradient-to-b from-[#1e90ff] to-[#0066d6] inline-flex items-center justify-center shadow-[0_1px_3px_rgba(0,113,227,0.35),inset_0_1px_0_rgba(255,255,255,0.35)] shrink-0">
+              <LayoutGrid size={13} strokeWidth={2.2} className="text-white" />
+            </div>
+            {!collapsed && (
+              <span className="type-title-2 text-[var(--text-primary)] truncate">AppDock</span>
+            )}
           </div>
-          <span className="type-title-2 text-[var(--text-primary)]">AppDock</span>
+
+          <AppleIconButton
+            size="sm"
+            aria-label={
+              collapsed
+                ? t(lang, 'Expand sidebar', 'Mở rộng thanh bên')
+                : t(lang, 'Collapse sidebar', 'Thu gọn thanh bên')
+            }
+            aria-expanded={!collapsed}
+            aria-keyshortcuts="Control+\\"
+            title={
+              collapsed
+                ? t(lang, 'Expand sidebar (Ctrl+\\)', 'Mở rộng thanh bên (Ctrl+\\)')
+                : t(lang, 'Collapse sidebar (Ctrl+\\)', 'Thu gọn thanh bên (Ctrl+\\)')
+            }
+            onClick={() => setCollapsed(!collapsed)}
+          >
+            {collapsed ? <PanelLeftOpen size={14} /> : <PanelLeftClose size={14} />}
+          </AppleIconButton>
         </div>
 
         <nav aria-label="Main navigation" className="flex flex-col gap-1">
@@ -56,10 +111,13 @@ export function Sidebar() {
                 key={item.id}
                 type="button"
                 aria-current={selected ? 'page' : undefined}
+                aria-label={item.label}
                 aria-keyshortcuts={item.shortcut.replace('Ctrl', 'Control')}
                 title={`${item.label} (${item.shortcut})`}
                 onClick={() => handleNav(item.id)}
-                className={`relative h-[38px] w-full px-3 rounded-[var(--radius-inner)] flex items-center gap-2.5 text-[14px] font-semibold cursor-pointer transition-colors ${
+                className={`relative h-[36px] w-full ${
+                  collapsed ? 'px-0 justify-center' : 'px-2.5 gap-2.5'
+                } rounded-[var(--radius-inner)] flex items-center text-[13.5px] font-semibold cursor-pointer transition-colors ${
                   selected
                     ? 'text-[var(--accent)]'
                     : 'text-[var(--text-primary)] hover:bg-[var(--bg-control)]/70'
@@ -73,13 +131,15 @@ export function Sidebar() {
                   />
                 )}
                 <Icon
-                  size={15}
+                  size={16}
                   strokeWidth={1.9}
                   className={`relative z-10 shrink-0 ${
                     selected ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]'
                   }`}
                 />
-                <span className="relative z-10 leading-[1.35]">{item.label}</span>
+                {!collapsed && (
+                  <span className="relative z-10 leading-[1.35] truncate">{item.label}</span>
+                )}
               </button>
             );
           })}
@@ -87,49 +147,46 @@ export function Sidebar() {
       </div>
 
       {/* Calm Footer Status */}
-      <div className="pt-3 border-t border-[var(--border)] px-2 flex flex-col gap-2">
-        <div className="flex items-center gap-2 type-footnote font-semibold text-[var(--text-muted)] tabular-nums">
+      <div
+        className={`pt-3 border-t border-[var(--border)] flex flex-col gap-2 ${
+          collapsed ? 'items-center px-0' : 'px-2'
+        }`}
+      >
+        <div
+          title={deviceStatusTitle}
+          className="flex items-center gap-2 type-footnote font-semibold text-[var(--text-muted)] tabular-nums"
+        >
           <Smartphone
-            size={14}
+            size={15}
             strokeWidth={1.9}
-            className={activeDevice ? 'text-[var(--accent)] shrink-0' : 'text-[var(--text-muted)] shrink-0'}
+            className={
+              activeDevice ? 'text-[var(--accent)] shrink-0' : 'text-[var(--text-muted)] shrink-0'
+            }
           />
-          <span className="truncate leading-[1.35]">
-            {activeDevice
-              ? `${totalApps} ${t(lang, 'apps ready', 'ứng dụng')}`
-              : t(lang, 'Waiting for device', 'Chờ thiết bị')}
-          </span>
+          {!collapsed && <span className="truncate leading-[1.35]">{deviceStatusTitle}</span>}
         </div>
 
         <div
           className="flex items-center gap-2 type-footnote font-semibold"
-          title={
-            dynamic?.allMandatoryVerified
-              ? t(
-                  lang,
-                  'AppDock automatically protects your home screen, keyboard, and essential system apps.',
-                  'AppDock tự động bảo vệ màn hình chính, bàn phím và các ứng dụng quan trọng của máy.',
-                )
-              : t(
-                  lang,
-                  'Strict protection is active until device checks complete.',
-                  'Đang bật bảo vệ nghiêm ngặt cho tới khi kiểm tra máy xong.',
-                )
-          }
+          title={safetyTitle}
         >
           {dynamic?.allMandatoryVerified ? (
             <>
-              <ShieldCheck size={14} strokeWidth={2} className="text-[var(--success)] shrink-0" />
-              <span className="text-[var(--success)] leading-[1.35] truncate">
-                {t(lang, 'Protection Active', 'Đang bảo vệ')}
-              </span>
+              <ShieldCheck size={15} strokeWidth={2} className="text-[var(--success)] shrink-0" />
+              {!collapsed && (
+                <span className="text-[var(--success)] leading-[1.35] truncate">
+                  {t(lang, 'Protection Active', 'Đang bảo vệ')}
+                </span>
+              )}
             </>
           ) : (
             <>
-              <ShieldAlert size={14} strokeWidth={2} className="text-[var(--warning)] shrink-0" />
-              <span className="text-[var(--warning)] leading-[1.35] truncate">
-                {t(lang, 'Strict Safety', 'Bảo vệ nghiêm ngặt')}
-              </span>
+              <ShieldAlert size={15} strokeWidth={2} className="text-[var(--warning)] shrink-0" />
+              {!collapsed && (
+                <span className="text-[var(--warning)] leading-[1.35] truncate">
+                  {t(lang, 'Strict Safety', 'Bảo vệ nghiêm ngặt')}
+                </span>
+              )}
             </>
           )}
         </div>

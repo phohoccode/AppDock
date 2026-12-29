@@ -171,6 +171,9 @@ export function App() {
         if (state.activeTab === 'apps') {
           state.setInspectorOpen(!state.inspectorOpen);
         }
+      } else if (key === '\\') {
+        e.preventDefault();
+        state.setSidebarCollapsed(!state.sidebarCollapsed);
       } else if (key === 'r') {
         e.preventDefault();
         if (!state.loadingPackages && !state.batchProgress.running) {

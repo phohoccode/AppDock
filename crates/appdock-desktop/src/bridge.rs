@@ -1567,7 +1567,7 @@ impl DesktopActor {
                         package_id: package_id.as_str().to_string(),
                         status: "unavailable",
                         cache_key: None,
-                        size_bytes: None,
+                        size_bytes: Some(apk_size),
                         app_label: cached_label,
                     });
                     return;
@@ -1607,7 +1607,7 @@ impl DesktopActor {
                     package_id: package_id.as_str().to_string(),
                     status: "unavailable",
                     cache_key: None,
-                    size_bytes: None,
+                    size_bytes: Some(apk_size),
                     app_label: None,
                 });
                 return;
@@ -1694,7 +1694,7 @@ impl DesktopActor {
                     package_id: package_id.as_str().to_string(),
                     status: "unavailable",
                     cache_key: None,
-                    size_bytes: None,
+                    size_bytes: Some(apk_size),
                     app_label: extracted_label,
                 });
             }
