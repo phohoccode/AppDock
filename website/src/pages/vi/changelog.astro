@@ -1,0 +1,28 @@
+---
+import BaseLayout from '@/layouts/BaseLayout.astro';
+import Navbar from '@/components/Navbar.astro';
+import ChangelogContent from '@/components/ChangelogContent.astro';
+import Footer from '@/components/Footer.astro';
+import { getCopy } from '@/i18n';
+import { getChangelogReleases } from '@/lib/changelog';
+import { getLatestReleaseInfo } from '@/lib/releases';
+
+const locale = 'vi';
+const copy = getCopy(locale);
+const releases = getChangelogReleases();
+const latest = await getLatestReleaseInfo();
+---
+
+<BaseLayout
+  locale={locale}
+  currentPath="/changelog/"
+  title="Nhật ký thay đổi — AppDock"
+  description="Lịch sử phát hành chính thức và các thay đổi đã xác minh của AppDock."
+  version={latest.version}
+>
+  <Navbar locale={locale} currentPath="/changelog/" />
+  <main id="main-content">
+    <ChangelogContent locale={locale} releases={releases} />
+  </main>
+  <Footer locale={locale} copy={copy.footer} version={latest.version} />
+</BaseLayout>

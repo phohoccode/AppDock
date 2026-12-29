@@ -1,0 +1,166 @@
+---
+import appsDark from '@/assets/screenshots/apps-dark.png';
+import appsLight from '@/assets/screenshots/apps-light.png';
+import ThemePicture from './ThemePicture.astro';
+import type { SiteCopy } from '@/i18n';
+
+interface Props {
+  copy: SiteCopy['hero'];
+}
+
+const { copy } = Astro.props;
+const headlineLines = copy.headline.split('\n');
+---
+
+<section class="hero-atmosphere relative pt-12 sm:pt-18 lg:pt-20 pb-12 sm:pb-16">
+  <div class="site-container">
+    <div class="max-w-3xl mx-auto text-center">
+      <!-- Brand Slogan Eyebrow -->
+      <div class="inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] text-[13px] font-medium text-[var(--text-secondary)]">
+        <span class="w-2 h-2 rounded-full bg-[var(--accent)] shrink-0" aria-hidden="true"></span>
+        <span>{copy.slogan}</span>
+      </div>
+
+      <!-- Hero Display Headline -->
+      <h1 class="display-hero mt-6 text-[var(--text)]">
+        {headlineLines.map((line, index) => (
+          <span class={index === 1 ? 'block text-[var(--text-secondary)]' : 'block'}>
+            {line}
+          </span>
+        ))}
+      </h1>
+
+      <!-- Supporting Copy -->
+      <p class="body-lead mt-5 max-w-2xl mx-auto">
+        {copy.supporting}
+      </p>
+
+      <!-- Primary & Secondary CTAs -->
+      <div class="mt-8 flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3.5">
+        <a
+          href="#download"
+          class="h-12 px-6 rounded-[var(--radius-control)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] text-[15px] font-semibold inline-flex items-center justify-center gap-2.5 transition-colors"
+        >
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="7 10 12 15 17 10" />
+            <line x1="12" x2="12" y1="15" y2="3" />
+          </svg>
+          <span>{copy.primaryCta}</span>
+        </a>
+
+        <a
+          href="https://github.com/phohoccode/AppDock"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="h-12 px-6 rounded-[var(--radius-control)] border border-[var(--border-strong)] bg-[var(--surface)] hover:bg-[var(--surface-subtle)] text-[var(--text)] text-[15px] font-medium inline-flex items-center justify-center gap-2.5 transition-colors"
+        >
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4" />
+            <path d="M9 18c-4.51 2-5-2-7-2" />
+          </svg>
+          <span>{copy.secondaryCta}</span>
+        </a>
+      </div>
+
+      <!-- Technical Meta Line -->
+      <p class="mt-4 text-[13px] font-mono-code text-[var(--text-muted)]">
+        {copy.metaLine}
+      </p>
+    </div>
+
+    <!-- Real AppDock Desktop Screenshot (Single ThemePicture, High-Priority LCP, Click-to-Zoom) -->
+    <div class="mt-10 sm:mt-14 max-w-[1200px] mx-auto">
+      <button
+        type="button"
+        id="hero-zoom-trigger"
+        aria-label={copy.zoomHint}
+        class="group relative block w-full text-left product-frame aspect-[16/10] cursor-zoom-in focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--accent)]"
+      >
+        <ThemePicture
+          dark={appsDark}
+          light={appsLight}
+          widths={[640, 1024, 1440, 1920]}
+          sizes="(max-width: 768px) 100vw, 1200px"
+          alt={copy.screenshotAlt}
+          loading="eager"
+          decoding="sync"
+          fetchpriority="high"
+        />
+        <span class="pointer-events-none absolute bottom-3 right-3 px-2.5 py-1 rounded-[7px] border border-[var(--border-strong)] bg-[var(--bg)]/85 backdrop-blur-sm text-[12px] font-medium text-[var(--text-secondary)] opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity">
+          {copy.zoomHint}
+        </span>
+      </button>
+
+      <!-- Compact Inline Trust Strip -->
+      <ul
+        aria-label="Verified guarantees"
+        class="mt-10 pt-7 border-t border-[var(--border)] grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-y-5 gap-x-6 lg:gap-x-0 lg:divide-x lg:divide-[var(--border)]"
+      >
+        {copy.trust.map((item) => (
+          <li class="lg:px-6 first:lg:pl-0 last:lg:pr-0">
+            <div class="text-[14.5px] font-semibold text-[var(--text)]">
+              {item.label}
+            </div>
+            <div class="mt-0.5 text-[13px] text-[var(--text-muted)]">
+              {item.detail}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
+  </div>
+
+  <!-- Lightweight Native Lightbox Dialog for Hero Screenshot (Zero React) -->
+  <dialog
+    id="hero-lightbox"
+    aria-label={copy.screenshotAlt}
+    class="fixed inset-0 m-auto max-w-[95vw] max-h-[92vh] w-auto h-auto p-0 bg-transparent border-0 backdrop:bg-black/80 backdrop:backdrop-blur-xs overflow-visible"
+  >
+    <div class="relative">
+      <button
+        type="button"
+        id="hero-lightbox-close"
+        aria-label="Close"
+        class="absolute -top-11 right-0 h-9 px-3 rounded-[8px] border border-white/20 bg-black/75 text-white text-[13px] font-medium hover:bg-black cursor-pointer"
+      >
+        Esc ✕
+      </button>
+      <div id="hero-lightbox-slot"></div>
+    </div>
+  </dialog>
+</section>
+
+<script is:inline>
+  (() => {
+    const trigger = document.getElementById('hero-zoom-trigger');
+    const dialog = document.getElementById('hero-lightbox');
+    const closeBtn = document.getElementById('hero-lightbox-close');
+    const slot = document.getElementById('hero-lightbox-slot');
+    if (!trigger || !dialog || !slot) return;
+
+    trigger.addEventListener('click', () => {
+      const pic = trigger.querySelector('picture');
+      const isDark = document.documentElement.classList.contains('dark');
+      const src = pic?.getAttribute(isDark ? 'data-dark-src' : 'data-light-src')
+        || trigger.querySelector('img')?.currentSrc
+        || trigger.querySelector('img')?.src;
+      if (src) {
+        let img = slot.querySelector('img');
+        if (!img) {
+          img = document.createElement('img');
+          img.alt = dialog.getAttribute('aria-label') || 'AppDock screenshot';
+          img.className = 'max-w-[95vw] max-h-[86vh] w-auto h-auto rounded-[12px] border border-white/15 shadow-2xl';
+          slot.appendChild(img);
+        }
+        img.src = src;
+      }
+      dialog.showModal();
+    });
+
+    closeBtn?.addEventListener('click', () => dialog.close());
+    dialog.addEventListener('click', (e) => {
+      if (e.target === dialog) dialog.close();
+    });
+  })();
+</script>

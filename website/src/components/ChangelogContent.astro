@@ -1,0 +1,92 @@
+---
+import type { Locale } from '@/i18n';
+import type { ChangelogRelease } from '@/lib/changelog';
+
+interface Props {
+  locale: Locale;
+  releases: ChangelogRelease[];
+}
+
+const { locale, releases } = Astro.props;
+const isVi = locale === 'vi';
+
+const groupTranslations: Record<string, string> = {
+  Highlights: 'Điểm nổi bật',
+  'Core & Safety Architecture': 'Kiến trúc Lõi & An toàn',
+  Added: 'Thêm mới',
+  Changed: 'Thay đổi',
+  Fixed: 'Sửa lỗi',
+  Changes: 'Thay đổi',
+};
+---
+
+<section class="site-section">
+  <div class="site-container max-w-4xl">
+    <div class="pb-10 border-b border-[var(--border)]">
+      <p class="eyebrow">{isVi ? 'Lịch sử phát hành' : 'Release History'}</p>
+      <h1 class="display-section mt-3 text-[var(--text)]">
+        {isVi ? 'Nhật ký thay đổi (Changelog)' : 'Changelog'}
+      </h1>
+      <p class="body-lead mt-4">
+        {isVi
+          ? 'Đọc trực tiếp từ tệp CHANGELOG.md trong kho mã nguồn AppDock theo chuẩn Keep a Changelog.'
+          : 'Loaded directly from CHANGELOG.md in the AppDock repository following Keep a Changelog.'}
+      </p>
+      <div class="mt-5">
+        <a
+          href="https://github.com/phohoccode/AppDock/releases"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="inline-flex items-center gap-2 text-[14px] font-medium text-[var(--accent)] hover:text-[var(--accent-hover)] transition-colors"
+        >
+          <span>{isVi ? 'Xem trang GitHub Releases' : 'View on GitHub Releases'}</span>
+          <span aria-hidden="true">↗</span>
+        </a>
+      </div>
+    </div>
+
+    <div class="mt-12 space-y-14">
+      {releases.map((rel, index) => (
+        <article class="grid grid-cols-1 md:grid-cols-12 gap-6 pb-12 border-b border-[var(--border)] last:border-b-0">
+          <!-- Version & Date -->
+          <div class="md:col-span-3">
+            <div class="inline-flex items-center gap-2">
+              <span class="text-[20px] font-mono-code font-bold text-[var(--text)]">
+                v{rel.version}
+              </span>
+              {index === 0 && (
+                <span class="px-2 py-0.5 rounded-[6px] border border-[var(--accent-border)] bg-[var(--accent-soft)] text-[11px] font-mono-code font-semibold text-[var(--accent)]">
+                  {isVi ? 'Mới nhất' : 'Latest'}
+                </span>
+              )}
+            </div>
+            <time class="mt-1.5 block text-[13px] font-mono-code text-[var(--text-muted)]">
+              {rel.date}
+            </time>
+          </div>
+
+          <!-- Grouped Changes -->
+          <div class="md:col-span-9 space-y-6">
+            {rel.groups.map((group) => (
+              <div>
+                <h2 class="text-[14px] font-semibold uppercase tracking-[0.06em] text-[var(--accent)]">
+                  {isVi ? (groupTranslations[group.heading] ?? group.heading) : group.heading}
+                </h2>
+                <ul class="mt-3 space-y-2.5">
+                  {group.items.map((item) => (
+                    <li class="text-[14.5px] leading-[1.68] text-[var(--text-muted)] pl-4 relative before:content-[''] before:w-1.5 before:h-1.5 before:rounded-full before:bg-[var(--border-strong)] before:absolute before:left-0 before:top-2.5">
+                      {item.lead && (
+                        <strong class="font-semibold text-[var(--text)]">{item.lead}: </strong>
+                      )}
+                      <span>{item.text}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+        </article>
+      ))}
+    </div>
+  </div>
+</section>

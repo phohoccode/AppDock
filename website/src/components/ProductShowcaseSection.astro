@@ -1,0 +1,99 @@
+---
+import { getImage } from 'astro:assets';
+import systemDark from '@/assets/screenshots/system-dark.png';
+import systemLight from '@/assets/screenshots/system-light.png';
+import safetyReviewDark from '@/assets/screenshots/safety-review.png';
+import safetyReviewLight from '@/assets/screenshots/safety-review-light.png';
+import recoveryDark from '@/assets/screenshots/recovery-sheet.png';
+import recoveryLight from '@/assets/screenshots/recovery-sheet-light.png';
+import settingsDark from '@/assets/screenshots/settings-dark.png';
+import settingsLight from '@/assets/screenshots/settings-light.png';
+import type { SiteCopy } from '@/i18n';
+import {
+  ProductShowcase,
+  type ShowcaseSlideMedia,
+  type ShowcaseTabId,
+} from './ProductShowcase';
+
+interface Props {
+  copy: SiteCopy['showcase'];
+}
+
+const { copy } = Astro.props;
+
+const [
+  sysDarkOpt,
+  sysLightOpt,
+  safeDarkOpt,
+  safeLightOpt,
+  recDarkOpt,
+  recLightOpt,
+  setDarkOpt,
+  setLightOpt,
+] = await Promise.all([
+  getImage({ src: systemDark, format: 'webp', width: 1600, quality: 88 }),
+  getImage({ src: systemLight, format: 'webp', width: 1600, quality: 88 }),
+  getImage({ src: safetyReviewDark, format: 'webp', width: 1600, quality: 90 }),
+  getImage({ src: safetyReviewLight, format: 'webp', width: 1600, quality: 90 }),
+  getImage({ src: recoveryDark, format: 'webp', width: 1600, quality: 90 }),
+  getImage({ src: recoveryLight, format: 'webp', width: 1600, quality: 90 }),
+  getImage({ src: settingsDark, format: 'webp', width: 1600, quality: 88 }),
+  getImage({ src: settingsLight, format: 'webp', width: 1600, quality: 88 }),
+]);
+
+const media: Record<ShowcaseTabId, ShowcaseSlideMedia> = {
+  system: {
+    id: 'system',
+    darkSrc: sysDarkOpt.src,
+    lightSrc: sysLightOpt.src,
+    width: 1600,
+    height: 1000,
+    alt: 'AppDock System screen showing Pop-up Ad Finder, caught overlay app, and Device Health tools',
+  },
+  safety: {
+    id: 'safety',
+    darkSrc: safeDarkOpt.src,
+    lightSrc: safeLightOpt.src,
+    width: 1600,
+    height: 1000,
+    alt: 'AppDock Review Changes modal showing protected skipped packages and copyable ADB commands',
+  },
+  recovery: {
+    id: 'recovery',
+    darkSrc: recDarkOpt.src,
+    lightSrc: recLightOpt.src,
+    width: 1600,
+    height: 1000,
+    alt: 'AppDock Recovery and Undo sheet listing removed system apps with one-click Restore',
+  },
+  settings: {
+    id: 'settings',
+    darkSrc: setDarkOpt.src,
+    lightSrc: setLightOpt.src,
+    width: 1600,
+    height: 1000,
+    alt: 'AppDock Settings screen showing Android 11+ Wireless Debugging pairing and Wi-Fi connection',
+  },
+};
+---
+
+<section id="showcase" class="site-section border-t border-[var(--border)]">
+  <div class="site-container">
+    <div class="max-w-2xl reveal-up">
+      <p class="eyebrow">{copy.eyebrow}</p>
+      <h2 class="display-section mt-2.5 text-[var(--text)]">{copy.heading}</h2>
+      <p class="body-lead mt-3">{copy.subheading}</p>
+    </div>
+
+    <div class="reveal-up">
+      <ProductShowcase
+        client:visible
+        tabs={copy.tabs}
+        simulatedNote={copy.simulatedNote}
+        zoomLabel={copy.zoomLabel}
+        closeZoomLabel={copy.closeZoomLabel}
+        media={media}
+      />
+    </div>
+  </div>
+</section>

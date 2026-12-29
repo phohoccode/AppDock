@@ -1,0 +1,320 @@
+---
+import { Image } from 'astro:assets';
+import logoImg from '@/assets/logo.png';
+import type { Locale } from '@/i18n';
+import { getCopy, localizedPath } from '@/i18n';
+
+interface Props {
+  locale: Locale;
+  currentPath?: string;
+}
+
+const { locale, currentPath = '/' } = Astro.props;
+const copy = getCopy(locale);
+const homeHref = localizedPath(locale, '/');
+const altLocale: Locale = locale === 'en' ? 'vi' : 'en';
+const altLangHref = localizedPath(altLocale, currentPath);
+const altLangLabel = locale === 'en' ? 'VI' : 'EN';
+const mobileAltLangLabel = locale === 'en' ? 'Tiếng Việt' : 'English';
+
+const navLinks = [
+  { href: `${homeHref}#features`, label: copy.nav.features },
+  { href: `${homeHref}#safety`, label: copy.nav.safety },
+  { href: localizedPath(locale, '/docs/'), label: copy.nav.docs },
+  { href: localizedPath(locale, '/changelog/'), label: copy.nav.changelog },
+  { href: 'https://github.com/phohoccode/AppDock', label: copy.nav.github, external: true },
+];
+
+const downloadHref = `${homeHref}#download`;
+---
+
+<header
+  class="sticky top-0 z-40 h-16 border-b border-[var(--border)] backdrop-blur-md"
+  style="background-color: var(--nav-bg);"
+>
+  <div class="site-container h-full flex items-center justify-between gap-4">
+    <!-- Brand (2x Retina 56px asset displayed at 28px) -->
+    <a
+      href={homeHref}
+      class="inline-flex items-center gap-2.5 text-[var(--text)] no-underline group shrink-0"
+    >
+      <Image
+        src={logoImg}
+        alt="AppDock logo"
+        width={56}
+        height={56}
+        loading="eager"
+        decoding="sync"
+        class="w-7 h-7 rounded-[7px] shrink-0"
+      />
+      <span class="font-display text-[17px] font-bold tracking-[-0.02em]">AppDock</span>
+    </a>
+
+    <!-- Center Desktop Links -->
+    <nav aria-label="Primary navigation" class="hidden lg:flex items-center gap-1">
+      {navLinks.map((item) => (
+        <a
+          href={item.href}
+          target={item.external ? '_blank' : undefined}
+          rel={item.external ? 'noopener noreferrer' : undefined}
+          class="h-9 px-3 rounded-[var(--radius-control)] inline-flex items-center text-[14px] font-medium text-[var(--text-muted)] hover:text-[var(--text)] hover:bg-[var(--surface-subtle)] transition-colors"
+        >
+          {item.label}
+        </a>
+      ))}
+    </nav>
+
+    <!-- Right Desktop Controls (Zero-React Static Hydration) -->
+    <div class="hidden lg:flex items-center gap-2.5 shrink-0">
+      <div
+        role="group"
+        aria-label={copy.nav.themeLabel}
+        data-theme-group
+        class="inline-flex items-center p-0.5 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface-subtle)]"
+      >
+        <button
+          type="button"
+          data-theme-btn="light"
+          aria-label={copy.nav.themeLight}
+          aria-pressed="false"
+          title={copy.nav.themeLight}
+          class="theme-btn h-7 w-7 rounded-[7px] inline-flex items-center justify-center transition-colors cursor-pointer text-[var(--text-muted)] hover:text-[var(--text)]"
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2" /><path d="M12 20v2" />
+            <path d="m4.93 4.93 1.41 1.41" /><path d="m17.66 17.66 1.41 1.41" />
+            <path d="M2 12h2" /><path d="M20 12h2" />
+            <path d="m6.34 17.66-1.41 1.41" /><path d="m19.07 4.93-1.41 1.41" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          data-theme-btn="dark"
+          aria-label={copy.nav.themeDark}
+          aria-pressed="true"
+          title={copy.nav.themeDark}
+          class="theme-btn h-7 w-7 rounded-[7px] inline-flex items-center justify-center transition-colors cursor-pointer text-[var(--text-muted)] hover:text-[var(--text)]"
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          data-theme-btn="system"
+          aria-label={copy.nav.themeSystem}
+          aria-pressed="false"
+          title={copy.nav.themeSystem}
+          class="theme-btn h-7 w-7 rounded-[7px] inline-flex items-center justify-center transition-colors cursor-pointer text-[var(--text-muted)] hover:text-[var(--text)]"
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect width="20" height="14" x="2" y="3" rx="2" />
+            <line x1="8" x2="16" y1="21" y2="21" />
+            <line x1="12" x2="12" y1="17" y2="21" />
+          </svg>
+        </button>
+      </div>
+
+      <a
+        href={altLangHref}
+        aria-label={`${copy.nav.languageLabel}: ${altLangLabel}`}
+        class="h-8 px-2.5 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface-subtle)] hover:border-[var(--border-strong)] text-[12.5px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text)] inline-flex items-center transition-colors"
+      >
+        {altLangLabel}
+      </a>
+
+      <a
+        href={downloadHref}
+        class="h-9 px-4 rounded-[var(--radius-control)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] text-[13.5px] font-semibold inline-flex items-center justify-center transition-colors"
+      >
+        {copy.nav.download}
+      </a>
+    </div>
+
+    <!-- Mobile Menu Trigger & Accessible Drawer (Zero-React) -->
+    <div class="lg:hidden">
+      <button
+        id="mobile-nav-trigger"
+        type="button"
+        aria-label={copy.nav.openMenu}
+        data-open-label={copy.nav.openMenu}
+        data-close-label={copy.nav.closeMenu}
+        aria-expanded="false"
+        aria-controls="mobile-nav-panel"
+        class="h-9 w-9 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] inline-flex items-center justify-center cursor-pointer"
+      >
+        <svg id="mobile-icon-menu" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="4" x2="20" y1="12" y2="12" />
+          <line x1="4" x2="20" y1="6" y2="6" />
+          <line x1="4" x2="20" y1="18" y2="18" />
+        </svg>
+        <svg id="mobile-icon-close" class="hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M18 6 6 18" />
+          <path d="m6 6 12 12" />
+        </svg>
+      </button>
+
+      <div
+        id="mobile-nav-panel"
+        role="dialog"
+        aria-modal="true"
+        aria-label={copy.nav.openMenu}
+        hidden
+        class="fixed inset-x-0 top-16 z-50 border-b border-[var(--border)] bg-[var(--surface)] px-5 py-5 shadow-2xl"
+      >
+        <nav aria-label="Mobile navigation" class="flex flex-col gap-1">
+          {navLinks.map((item) => (
+            <a
+              href={item.href}
+              target={item.external ? '_blank' : undefined}
+              rel={item.external ? 'noopener noreferrer' : undefined}
+              data-mobile-nav-link
+              class="h-11 px-3 rounded-[var(--radius-control)] flex items-center text-[15px] font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text)] transition-colors"
+            >
+              {item.label}
+            </a>
+          ))}
+        </nav>
+
+        <div class="mt-4 pt-4 border-t border-[var(--border)] flex items-center justify-between gap-3">
+          <div
+            role="group"
+            aria-label={copy.nav.themeLabel}
+            data-theme-group
+            class="inline-flex items-center p-0.5 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface-subtle)]"
+          >
+            <button
+              type="button"
+              data-theme-btn="light"
+              aria-label={copy.nav.themeLight}
+              aria-pressed="false"
+              class="theme-btn h-7 w-7 rounded-[7px] inline-flex items-center justify-center transition-colors cursor-pointer text-[var(--text-muted)] hover:text-[var(--text)]"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="4" />
+                <path d="M12 2v2" /><path d="M12 20v2" />
+                <path d="m4.93 4.93 1.41 1.41" /><path d="m17.66 17.66 1.41 1.41" />
+                <path d="M2 12h2" /><path d="M20 12h2" />
+                <path d="m6.34 17.66-1.41 1.41" /><path d="m19.07 4.93-1.41 1.41" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              data-theme-btn="dark"
+              aria-label={copy.nav.themeDark}
+              aria-pressed="true"
+              class="theme-btn h-7 w-7 rounded-[7px] inline-flex items-center justify-center transition-colors cursor-pointer text-[var(--text-muted)] hover:text-[var(--text)]"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              data-theme-btn="system"
+              aria-label={copy.nav.themeSystem}
+              aria-pressed="false"
+              class="theme-btn h-7 w-7 rounded-[7px] inline-flex items-center justify-center transition-colors cursor-pointer text-[var(--text-muted)] hover:text-[var(--text)]"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect width="20" height="14" x="2" y="3" rx="2" />
+                <line x1="8" x2="16" y1="21" y2="21" />
+                <line x1="12" x2="12" y1="17" y2="21" />
+              </svg>
+            </button>
+          </div>
+
+          <a
+            href={altLangHref}
+            class="h-8 px-3 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface-subtle)] text-[13px] font-semibold text-[var(--text)] inline-flex items-center"
+          >
+            {mobileAltLangLabel}
+          </a>
+        </div>
+
+        <a
+          href={downloadHref}
+          data-mobile-nav-link
+          class="mt-4 h-11 w-full rounded-[var(--radius-control)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] text-[14.5px] font-semibold inline-flex items-center justify-center gap-2 transition-colors"
+        >
+          <span>{copy.nav.download}</span>
+        </a>
+      </div>
+    </div>
+  </div>
+</header>
+
+<style>
+  .theme-btn[aria-pressed='true'] {
+    background-color: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border);
+  }
+</style>
+
+<script is:inline>
+  (() => {
+    const STORAGE_KEY = 'appdock-web-theme';
+    const applyTheme = (pref) => {
+      const sysDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      const isDark = pref === 'dark' || (pref === 'system' && sysDark);
+      document.documentElement.classList.toggle('dark', isDark);
+      document.documentElement.dataset.themePref = pref;
+      document.querySelectorAll('[data-theme-btn]').forEach((btn) => {
+        btn.setAttribute('aria-pressed', String(btn.getAttribute('data-theme-btn') === pref));
+      });
+      if (typeof window.__syncAppDockThemePictures === 'function') {
+        window.__syncAppDockThemePictures(isDark);
+      }
+    };
+
+    const currentPref = document.documentElement.dataset.themePref || 'dark';
+    applyTheme(currentPref);
+
+    document.querySelectorAll('[data-theme-btn]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const next = btn.getAttribute('data-theme-btn') || 'dark';
+        try { localStorage.setItem(STORAGE_KEY, next); } catch {}
+        applyTheme(next);
+      });
+    });
+
+    if (window.matchMedia) {
+      window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+        if ((document.documentElement.dataset.themePref || 'dark') === 'system') {
+          applyTheme('system');
+        }
+      });
+    }
+
+    const trigger = document.getElementById('mobile-nav-trigger');
+    const panel = document.getElementById('mobile-nav-panel');
+    const iconMenu = document.getElementById('mobile-icon-menu');
+    const iconClose = document.getElementById('mobile-icon-close');
+    if (trigger && panel) {
+      const setOpen = (isOpen) => {
+        panel.hidden = !isOpen;
+        trigger.setAttribute('aria-expanded', String(isOpen));
+        trigger.setAttribute(
+          'aria-label',
+          isOpen
+            ? trigger.getAttribute('data-close-label') || 'Close menu'
+            : trigger.getAttribute('data-open-label') || 'Open menu',
+        );
+        iconMenu?.classList.toggle('hidden', isOpen);
+        iconClose?.classList.toggle('hidden', !isOpen);
+      };
+      trigger.addEventListener('click', () => setOpen(panel.hidden));
+      panel.querySelectorAll('[data-mobile-nav-link]').forEach((el) => {
+        el.addEventListener('click', () => setOpen(false));
+      });
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && !panel.hidden) {
+          setOpen(false);
+          trigger.focus();
+        }
+      });
+    }
+  })();
+</script>

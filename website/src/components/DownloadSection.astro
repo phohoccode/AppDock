@@ -1,0 +1,225 @@
+---
+import type { Locale, SiteCopy } from '@/i18n';
+import { localizedPath } from '@/i18n';
+import type { ReleaseInfo } from '@/lib/releases';
+import { CopyChecksum } from './CopyChecksum';
+
+interface Props {
+  locale: Locale;
+  copy: SiteCopy['download'];
+  release: ReleaseInfo;
+}
+
+const { locale, copy, release } = Astro.props;
+const changelogHref = localizedPath(locale, '/changelog/');
+const buildCommands = `git clone https://github.com/phohoccode/AppDock.git
+cd AppDock
+npm --prefix ui ci && npm --prefix ui run build
+cargo build-desktop-rel`;
+---
+
+<section id="download" class="site-section border-t border-[var(--border)] bg-[var(--surface)]/35">
+  <div class="site-container">
+    <div class="max-w-3xl reveal-up">
+      <p class="eyebrow">{copy.eyebrow}</p>
+      <h2 class="display-section mt-3 text-[var(--text)]">{copy.heading}</h2>
+      <p class="body-lead mt-4">{copy.subheading}</p>
+    </div>
+
+    <!-- Honest Pre-Release Notice when GitHub Releases has no published ZIP yet -->
+    {!release.hasPublishedRelease && (
+      <div class="mt-8 rounded-[var(--radius-card)] border border-[var(--accent-border)] bg-[var(--accent-soft)] px-5 py-4 text-[14.5px] leading-[1.6] text-[var(--text-secondary)] reveal-up">
+        {copy.preReleaseNotice}
+      </div>
+    )}
+
+    <div class="mt-10 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start reveal-up">
+      <!-- Primary Distribution Panel (7 cols) -->
+      <div class="lg:col-span-7 space-y-5">
+        <!-- Windows Portable ZIP -->
+        <div class="surface-card p-6 sm:p-8">
+          <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
+            <div>
+              <span class="text-[12px] font-mono-code font-semibold uppercase tracking-[0.06em] text-[var(--accent)]">
+                Windows 64-bit
+              </span>
+              <h3 class="mt-1.5 text-[22px] font-semibold tracking-[-0.02em] text-[var(--text)]">
+                {copy.portableTitle}
+              </h3>
+              <p class="mt-2 text-[14.5px] leading-[1.6] text-[var(--text-muted)]">
+                {copy.portableDesc}
+              </p>
+            </div>
+
+            {release.portableZip ? (
+              <a
+                href={release.portableZip.downloadUrl}
+                class="h-11 px-5 rounded-[var(--radius-control)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] text-[14.5px] font-semibold inline-flex items-center justify-center gap-2 shrink-0 transition-colors"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="7 10 12 15 17 10" />
+                  <line x1="12" x2="12" y1="15" y2="3" />
+                </svg>
+                <span>{copy.downloadZipCta}</span>
+              </a>
+            ) : (
+              <a
+                href={release.releaseUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                class="h-11 px-5 rounded-[var(--radius-control)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)] text-[14.5px] font-semibold inline-flex items-center justify-center gap-2 shrink-0 transition-colors"
+              >
+                <span>{copy.viewReleasesCta}</span>
+                <span aria-hidden="true">↗</span>
+              </a>
+            )}
+          </div>
+
+          <!-- Verified Metadata Grid -->
+          <dl class="mt-6 pt-5 border-t border-[var(--border)] grid grid-cols-2 sm:grid-cols-3 gap-4">
+            <div>
+              <dt class="text-[12px] uppercase tracking-[0.05em] text-[var(--text-muted)]">
+                {copy.versionLabel}
+              </dt>
+              <dd class="mt-1 m-0 text-[14.5px] font-mono-code font-semibold text-[var(--text)]">
+                {release.tagName}
+              </dd>
+            </div>
+
+            <div>
+              <dt class="text-[12px] uppercase tracking-[0.05em] text-[var(--text-muted)]">
+                {copy.releaseDateLabel}
+              </dt>
+              <dd class="mt-1 m-0 text-[14.5px] font-mono-code text-[var(--text)]">
+                {release.publishedAt ?? '—'}
+              </dd>
+            </div>
+
+            <div>
+              <dt class="text-[12px] uppercase tracking-[0.05em] text-[var(--text-muted)]">
+                {copy.fileSizeLabel}
+              </dt>
+              <dd class="mt-1 m-0 text-[14.5px] font-mono-code text-[var(--text)]">
+                {release.portableZip ? release.portableZip.sizeFormatted : (locale === 'vi' ? 'Chưa phát hành' : 'Pending release')}
+              </dd>
+            </div>
+          </dl>
+
+          <!-- Real SHA-256 Checksum (only displayed when present in real SHA256SUMS.txt) -->
+          {release.portableZip?.sha256 && (
+            <div class="mt-5 pt-5 border-t border-[var(--border)]">
+              <div class="flex items-center justify-between gap-3">
+                <span class="text-[12px] uppercase tracking-[0.05em] text-[var(--text-muted)]">
+                  {copy.checksumLabel}
+                </span>
+                <CopyChecksum
+                  client:visible
+                  value={release.portableZip.sha256}
+                  copyLabel={copy.copyChecksum}
+                  copiedLabel={copy.copiedChecksum}
+                />
+              </div>
+              <code class="mt-2 block p-3 rounded-[8px] border border-[var(--border)] bg-[var(--surface-subtle)] text-[12px] font-mono-code text-[var(--text-secondary)] break-all">
+                {release.portableZip.sha256}
+              </code>
+            </div>
+          )}
+
+          <!-- Localized Plain-Language Release Highlights -->
+          {copy.releaseHighlights.length > 0 && (
+            <div class="mt-6 pt-5 border-t border-[var(--border)]">
+              <div class="flex items-center justify-between gap-4">
+                <h4 class="text-[13.5px] font-semibold text-[var(--text)]">
+                  {copy.releaseNotesTitle}
+                </h4>
+                <a
+                  href={changelogHref}
+                  class="text-[13px] font-medium text-[var(--accent)] hover:text-[var(--accent-hover)] transition-colors"
+                >
+                  {locale === 'vi' ? 'Xem toàn bộ Changelog →' : 'Full Changelog →'}
+                </a>
+              </div>
+              <ul class="mt-3 space-y-2">
+                {copy.releaseHighlights.map((note) => (
+                  <li class="text-[13.5px] leading-[1.55] text-[var(--text-muted)] pl-3.5 relative before:content-[''] before:w-1 before:h-1 before:rounded-full before:bg-[var(--accent)] before:absolute before:left-0 before:top-2.5">
+                    {note}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+
+        <!-- Windows Installer (Honestly Marked Coming Soon) -->
+        <div class="rounded-[var(--radius-card)] border border-dashed border-[var(--border-strong)] bg-[var(--surface)]/60 p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <div class="flex items-center gap-2.5">
+              <h3 class="text-[16.5px] font-semibold text-[var(--text)]">
+                {copy.installerTitle}
+              </h3>
+              <span class="px-2 py-0.5 rounded-[6px] border border-[var(--border)] bg-[var(--surface-subtle)] text-[11.5px] font-mono-code text-[var(--text-muted)]">
+                {copy.comingSoonBadge}
+              </span>
+            </div>
+            <p class="mt-1.5 text-[14px] text-[var(--text-muted)]">
+              {copy.installerDesc}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right Column: Build from Source + System Requirements (5 cols) -->
+      <div class="lg:col-span-5 space-y-5">
+        <div class="surface-card p-6">
+          <div class="flex items-center justify-between gap-3">
+            <h3 class="text-[17px] font-semibold text-[var(--text)]">
+              {copy.buildSourceTitle}
+            </h3>
+            <CopyChecksum
+              client:visible
+              value={buildCommands}
+              copyLabel={locale === 'vi' ? 'Chép lệnh' : 'Copy'}
+              copiedLabel={copy.copiedChecksum}
+            />
+          </div>
+          <p class="mt-2 text-[14px] leading-[1.58] text-[var(--text-muted)]">
+            {copy.buildSourceDesc}
+          </p>
+          <pre class="mt-4 p-4 rounded-[9px] border border-[var(--border)] bg-[var(--surface-subtle)] text-[12.5px] font-mono-code leading-[1.65] text-[var(--text-secondary)] overflow-x-auto"><code>{buildCommands}</code></pre>
+        </div>
+
+        <div class="surface-card p-6">
+          <h3 class="text-[17px] font-semibold text-[var(--text)]">
+            {copy.requirementsTitle}
+          </h3>
+          <ul class="mt-4 space-y-2.5">
+            {copy.requirements.map((req) => (
+              <li class="flex items-start gap-2.5 text-[14px] leading-[1.55] text-[var(--text-muted)]">
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  class="shrink-0 mt-1 text-[var(--accent)]"
+                  aria-hidden="true"
+                >
+                  <polyline points="20 6 9 17 4 12" />
+                </svg>
+                <span>{req}</span>
+              </li>
+            ))}
+          </ul>
+
+          <p class="mt-5 pt-4 border-t border-[var(--border)] text-[13px] leading-[1.58] text-[var(--text-muted)]">
+            {copy.otherPlatformsNote}
+          </p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>

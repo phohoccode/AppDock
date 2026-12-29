@@ -1,0 +1,152 @@
+---
+import type { Locale } from '@/i18n';
+import { getCopy } from '@/i18n';
+
+interface Props {
+  locale: Locale;
+}
+
+const { locale } = Astro.props;
+const pwa = getCopy(locale).pwa;
+---
+
+<!-- Non-intrusive PWA update toast (hidden until a new Service Worker is waiting) -->
+<div
+  id="pwa-update-toast"
+  role="status"
+  aria-live="polite"
+  hidden
+  class="fixed bottom-4 right-4 z-50 max-w-sm rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur-md shadow-xl px-4 py-3 text-[13.5px] text-[var(--text)]"
+>
+  <div class="flex items-center gap-3">
+    <span class="w-2 h-2 rounded-full bg-[var(--accent)] shrink-0" aria-hidden="true"></span>
+    <span class="flex-1 leading-[1.45]">{pwa.updateAvailable}</span>
+    <button
+      type="button"
+      id="pwa-update-reload"
+      class="h-8 px-3 rounded-full bg-[var(--accent)] text-white text-[12.5px] font-semibold hover:opacity-90 transition-opacity cursor-pointer shrink-0"
+    >
+      {pwa.updateReload}
+    </button>
+    <button
+      type="button"
+      id="pwa-update-dismiss"
+      aria-label={pwa.updateDismiss}
+      class="h-7 w-7 rounded-full inline-flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text)] hover:bg-[var(--surface-subtle)] transition-colors cursor-pointer shrink-0"
+    >
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M18 6 6 18" /><path d="m6 6 12 12" />
+      </svg>
+    </button>
+  </div>
+</div>
+
+<script is:inline>
+  (() => {
+    const isStandalone = () =>
+      window.matchMedia?.('(display-mode: standalone)').matches ||
+      // @ts-ignore iOS Safari standalone flag
+      window.navigator.standalone === true;
+
+    // 1. Subtle Install Web App button handling (only shown when browser fires beforeinstallprompt)
+    let deferredPrompt = null;
+    const installButtons = () => Array.from(document.querySelectorAll('[data-pwa-install-btn]'));
+
+    const setInstallVisible = (visible) => {
+      for (const btn of installButtons()) {
+        btn.hidden = !visible;
+      }
+    };
+
+    if (!isStandalone()) {
+      window.addEventListener('beforeinstallprompt', (event) => {
+        event.preventDefault();
+        deferredPrompt = event;
+        setInstallVisible(true);
+      });
+
+      for (const btn of installButtons()) {
+        btn.addEventListener('click', async () => {
+          if (!deferredPrompt) return;
+          btn.disabled = true;
+          try {
+            await deferredPrompt.prompt();
+            const choice = await deferredPrompt.userChoice;
+            if (choice && choice.outcome === 'accepted') {
+              setInstallVisible(false);
+            }
+          } catch {
+            // User cancelled or prompt unavailable
+          } finally {
+            deferredPrompt = null;
+            btn.disabled = false;
+            setInstallVisible(false);
+          }
+        });
+      }
+
+      window.addEventListener('appinstalled', () => {
+        deferredPrompt = null;
+        setInstallVisible(false);
+      });
+    }
+
+    // 2. Service Worker registration & non-intrusive Update Toast
+    if (!('serviceWorker' in navigator)) return;
+
+    const toast = document.getElementById('pwa-update-toast');
+    const reloadBtn = document.getElementById('pwa-update-reload');
+    const dismissBtn = document.getElementById('pwa-update-dismiss');
+    let waitingWorker = null;
+    let refreshing = false;
+
+    const showUpdateToast = (worker) => {
+      waitingWorker = worker;
+      if (toast) toast.hidden = false;
+    };
+
+    if (dismissBtn && toast) {
+      dismissBtn.addEventListener('click', () => {
+        toast.hidden = true;
+      });
+    }
+
+    if (reloadBtn) {
+      reloadBtn.addEventListener('click', () => {
+        if (waitingWorker) {
+          waitingWorker.postMessage({ type: 'SKIP_WAITING' });
+        } else {
+          window.location.reload();
+        }
+      });
+    }
+
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (refreshing) return;
+      refreshing = true;
+      window.location.reload();
+    });
+
+    window.addEventListener('load', () => {
+      navigator.serviceWorker
+        .register('/sw.js', { scope: '/', updateViaCache: 'none' })
+        .then((registration) => {
+          if (registration.waiting && navigator.serviceWorker.controller) {
+            showUpdateToast(registration.waiting);
+          }
+          registration.addEventListener('updatefound', () => {
+            const installing = registration.installing;
+            if (!installing) return;
+            installing.addEventListener('statechange', () => {
+              if (installing.state === 'installed' && navigator.serviceWorker.controller) {
+                showUpdateToast(installing);
+              }
+            });
+          });
+        })
+        .catch(() => {
+          // Ignore registration errors on unsupported origins
+        });
+    });
+  })();
+</script>

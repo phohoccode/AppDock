@@ -1,0 +1,26 @@
+---
+import BaseLayout from '@/layouts/BaseLayout.astro';
+import Navbar from '@/components/Navbar.astro';
+import DocsContent from '@/components/DocsContent.astro';
+import Footer from '@/components/Footer.astro';
+import { getCopy } from '@/i18n';
+import { getLatestReleaseInfo } from '@/lib/releases';
+
+const locale = 'en';
+const copy = getCopy(locale);
+const release = await getLatestReleaseInfo();
+---
+
+<BaseLayout
+  locale={locale}
+  currentPath="/docs/"
+  title="Documentation — AppDock"
+  description="USB Debugging, Android 11+ Wireless Debugging, Safety Engine boundaries, and appdock-cli setup documentation."
+  version={release.version}
+>
+  <Navbar locale={locale} currentPath="/docs/" />
+  <main id="main-content">
+    <DocsContent locale={locale} />
+  </main>
+  <Footer locale={locale} copy={copy.footer} version={release.version} />
+</BaseLayout>

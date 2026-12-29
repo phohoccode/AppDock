@@ -1,0 +1,26 @@
+---
+import BaseLayout from '@/layouts/BaseLayout.astro';
+import Navbar from '@/components/Navbar.astro';
+import OfflineContent from '@/components/OfflineContent.astro';
+import Footer from '@/components/Footer.astro';
+import { getCopy } from '@/i18n';
+import { getLatestReleaseInfo } from '@/lib/releases';
+
+const copy = getCopy('vi');
+const release = await getLatestReleaseInfo();
+---
+
+<BaseLayout
+  locale="vi"
+  title={`${copy.pwa.offlineHeading} — AppDock`}
+  description={copy.pwa.offlineDescription}
+  currentPath="/offline/"
+  version={release.version}
+  noindex
+>
+  <Navbar locale="vi" currentPath="/offline/" />
+  <main id="main-content">
+    <OfflineContent locale="vi" />
+  </main>
+  <Footer locale="vi" copy={copy.footer} version={release.version} />
+</BaseLayout>

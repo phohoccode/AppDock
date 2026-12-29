@@ -1,0 +1,266 @@
+---
+import type { Locale } from '@/i18n';
+
+interface Props {
+  locale: Locale;
+}
+
+const { locale } = Astro.props;
+const isVi = locale === 'vi';
+
+const toc = isVi
+  ? [
+      { id: 'usb-debugging', label: '1. Bật Gỡ lỗi USB (USB Debugging)' },
+      { id: 'wireless-debugging', label: '2. Kết nối qua Wi-Fi (Android 11+)' },
+      { id: 'adb-policy', label: '3. Công cụ kết nối Android (ADB)' },
+      { id: 'safety-boundaries', label: '4. An toàn & Giới hạn khôi phục' },
+      { id: 'cli-reference', label: '5. Dùng bằng dòng lệnh (nâng cao)' },
+      { id: 'troubleshooting', label: '6. Khắc phục sự cố thường gặp' },
+    ]
+  : [
+      { id: 'usb-debugging', label: '1. Enable USB Debugging' },
+      { id: 'wireless-debugging', label: '2. Connect over Wi-Fi (Android 11+)' },
+      { id: 'adb-policy', label: '3. Android Connection Tools (ADB)' },
+      { id: 'safety-boundaries', label: '4. Safety & Recovery Limits' },
+      { id: 'cli-reference', label: '5. Command Line (Advanced)' },
+      { id: 'troubleshooting', label: '6. Troubleshooting' },
+    ];
+---
+
+<section class="site-section">
+  <div class="site-container">
+    <!-- Page Header -->
+    <div class="max-w-3xl pb-10 border-b border-[var(--border)]">
+      <p class="eyebrow">{isVi ? 'Tài liệu hướng dẫn' : 'Documentation'}</p>
+      <h1 class="display-section mt-3 text-[var(--text)]">
+        {isVi ? 'Hướng dẫn kết nối và sử dụng AppDock.' : 'How to connect and use AppDock.'}
+      </h1>
+      <p class="body-lead mt-4">
+        {isVi
+          ? 'Các bước bật Gỡ lỗi USB, ghép đôi qua Wi-Fi trên Android 11+, những giới hạn cần lưu ý và cách xử lý lỗi thường gặp.'
+          : 'Step-by-step setup for USB Debugging, Android 11+ Wi-Fi pairing, safety limits, and common fixes.'}
+      </p>
+    </div>
+
+    <div class="mt-12 grid grid-cols-1 lg:grid-cols-12 gap-12 items-start">
+      <!-- Sticky Table of Contents -->
+      <aside aria-label={isVi ? 'Mục lục tài liệu' : 'Table of contents'} class="lg:col-span-3 lg:sticky lg:top-24">
+        <p class="text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+          {isVi ? 'Trên trang này' : 'On this page'}
+        </p>
+        <ul class="mt-3 space-y-2 border-l border-[var(--border)] pl-4">
+          {toc.map((item) => (
+            <li>
+              <a
+                href={`#${item.id}`}
+                class="block py-1 text-[13.5px] text-[var(--text-muted)] hover:text-[var(--accent)] transition-colors"
+              >
+                {item.label}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </aside>
+
+      <!-- Main Documentation Body -->
+      <article class="lg:col-span-9 space-y-16">
+        <!-- 1. USB Debugging -->
+        <section id="usb-debugging" class="scroll-mt-24">
+          <h2 class="display-sub text-[var(--text)]">
+            {isVi ? '1. Bật Gỡ lỗi USB (USB Debugging)' : '1. Enable USB Debugging'}
+          </h2>
+          <ol class="mt-5 space-y-3 text-[15px] leading-[1.7] text-[var(--text-secondary)] list-decimal pl-5">
+            {isVi ? (
+              <>
+                <li>Mở <strong>Cài đặt → Giới thiệu điện thoại</strong> và chạm 7 lần vào <strong>Số bản dựng (Build number)</strong> để mở mục Tùy chọn nhà phát triển.</li>
+                <li>Vào <strong>Cài đặt → Hệ thống / Cài đặt bổ sung → Tùy chọn nhà phát triển</strong> và bật <strong>Gỡ lỗi USB (USB debugging)</strong>.</li>
+                <li>Cắm cáp USB vào máy tính, kéo thanh thông báo trên điện thoại và chuyển chế độ USB sang <strong>Truyền tệp (File Transfer)</strong>.</li>
+                <li>Khi điện thoại hiện thông báo <em>Cho phép gỡ lỗi USB?</em>, chọn <strong>Luôn cho phép từ máy tính này</strong> rồi nhấn <strong>Cho phép</strong>.</li>
+              </>
+            ) : (
+              <>
+                <li>Open <strong>Settings → About phone</strong> and tap <strong>Build number</strong> seven times to unlock Developer Options.</li>
+                <li>Open <strong>Settings → System / Additional settings → Developer options</strong> and turn on <strong>USB debugging</strong>.</li>
+                <li>Plug your phone into your PC and switch the USB notification from <em>Charging only</em> to <strong>File Transfer</strong>.</li>
+                <li>When your phone asks <em>Allow USB debugging?</em>, check <strong>Always allow from this computer</strong> and tap <strong>Allow</strong>.</li>
+              </>
+            )}
+          </ol>
+
+          <div class="mt-6 surface-card p-5 space-y-3">
+            <h3 class="text-[14.5px] font-semibold text-[var(--text)]">
+              {isVi ? 'Lưu ý riêng theo từng hãng điện thoại' : 'Notes for Specific Phone Brands'}
+            </h3>
+            <ul class="space-y-2 text-[14px] leading-[1.65] text-[var(--text-muted)]">
+              <li>
+                <strong class="text-[var(--text-secondary)]">OPPO / Realme / OnePlus:</strong>{' '}
+                {isVi
+                  ? 'Điện thoại sẽ ẩn kết nối nếu để chế độ "Chỉ sạc". Nếu bị chặn khi cài APK hoặc chặn chạy ngầm, bật thêm mục "Tắt giám sát quyền" (Disable permission monitoring) gần cuối Tùy chọn nhà phát triển.'
+                  : 'Your phone hides the connection when set to Charging Only. If APK installs or background restrictions are blocked, enable "Disable permission monitoring" near the bottom of Developer Options.'}
+              </li>
+              <li>
+                <strong class="text-[var(--text-secondary)]">Xiaomi / Redmi / POCO:</strong>{' '}
+                {isVi
+                  ? 'Bật thêm "Cài đặt qua USB" (Install via USB) và "Gỡ lỗi USB (Cài đặt bảo mật)" nếu điện thoại chặn cài tệp APK từ máy tính.'
+                  : 'Turn on "Install via USB" and "USB debugging (Security settings)" if your phone blocks APK installs from your PC.'}
+              </li>
+            </ul>
+          </div>
+        </section>
+
+        <!-- 2. Wireless Debugging -->
+        <section id="wireless-debugging" class="scroll-mt-24 pt-10 border-t border-[var(--border)]">
+          <h2 class="display-sub text-[var(--text)]">
+            {isVi ? '2. Kết nối qua Wi-Fi (Android 11+)' : '2. Connect over Wi-Fi (Android 11+)'}
+          </h2>
+          <p class="body-copy mt-4">
+            {isVi
+              ? 'Kết nối điện thoại và máy tính vào cùng một mạng Wi-Fi. AppDock tự tìm thấy điện thoại trong mạng và cho phép ghép đôi mà không cần cắm cáp.'
+              : 'Connect your phone and PC to the same Wi-Fi network. AppDock automatically discovers your phone on the network so you can pair without a USB cable.'}
+          </p>
+          <ol class="mt-5 space-y-3 text-[15px] leading-[1.7] text-[var(--text-secondary)] list-decimal pl-5">
+            {isVi ? (
+              <>
+                <li>Trên điện thoại, vào <strong>Tùy chọn nhà phát triển → Gỡ lỗi không dây (Wireless debugging)</strong> và bật lên.</li>
+                <li>Nhấn <strong>Ghép đôi thiết bị bằng mã ghép đôi</strong> để lấy địa chỉ <code>IP:Cổng</code> cùng mã 6 chữ số.</li>
+                <li>Trong AppDock, mở <strong>Cài đặt → Kết nối không dây</strong>, nhập thông tin đó và bấm <strong>Ghép đôi</strong> (chỉ cần làm 1 lần).</li>
+                <li>Sau khi ghép đôi, chọn tên điện thoại hiện sẵn hoặc nhập địa chỉ trên màn hình Gỡ lỗi không dây để kết nối.</li>
+              </>
+            ) : (
+              <>
+                <li>On your phone, open <strong>Developer options → Wireless debugging</strong> and turn it on.</li>
+                <li>Tap <strong>Pair device with pairing code</strong> to see the pairing <code>IP:Port</code> and 6-digit code.</li>
+                <li>In AppDock, open <strong>Settings → Wireless Connection</strong>, enter the code, and click <strong>Pair</strong> (one-time setup).</li>
+                <li>Select your discovered phone or enter the Wireless Debugging <code>IP:Port</code> to connect. Even if you also plug in USB, AppDock avoids showing duplicates.</li>
+              </>
+            )}
+          </ol>
+        </section>
+
+        <!-- 3. ADB Policy -->
+        <section id="adb-policy" class="scroll-mt-24 pt-10 border-t border-[var(--border)]">
+          <h2 class="display-sub text-[var(--text)]">
+            {isVi ? '3. Công cụ kết nối Android (ADB)' : '3. Android Connection Tools (ADB)'}
+          </h2>
+          <p class="body-copy mt-4">
+            {isVi
+              ? 'AppDock dùng chung kết nối ADB đang chạy sẵn trên máy tính và không bao giờ tắt hay khởi động lại kết nối của Android Studio hay các phần mềm khác.'
+              : 'AppDock shares any existing ADB connection on your computer and never shuts down or restarts sessions used by Android Studio or other tools.'}
+          </p>
+          <p class="body-copy mt-3">
+            {isVi
+              ? 'Nếu máy chưa bật sẵn ADB, AppDock sẽ tự tìm tệp adb.exe trong máy (PATH hệ thống, thư mục Android Studio hoặc %LOCALAPPDATA%\\AppDock\\tools\\platform-tools\\) để khởi động ẩn.'
+              : 'If ADB is not running yet, AppDock finds adb.exe automatically (in your system PATH, Android Studio folder, or %LOCALAPPDATA%\\AppDock\\tools\\platform-tools\\) and starts it quietly in the background.'}
+          </p>
+        </section>
+
+        <!-- 4. Safety Boundaries -->
+        <section id="safety-boundaries" class="scroll-mt-24 pt-10 border-t border-[var(--border)]">
+          <h2 class="display-sub text-[var(--text)]">
+            {isVi ? '4. An toàn & Giới hạn khôi phục' : '4. Safety & Recovery Limits'}
+          </h2>
+          <div class="mt-5 grid grid-cols-1 md:grid-cols-2 gap-5">
+            <div class="surface-card p-5">
+              <h3 class="text-[15.5px] font-semibold text-[var(--text)]">
+                {isVi ? 'Lớp bảo vệ tích hợp sẵn' : 'Built-in Safeguards'}
+              </h3>
+              <ul class="mt-3 space-y-2 text-[14px] leading-[1.6] text-[var(--text-muted)]">
+                <li>{isVi ? 'Khóa cố định các thành phần khởi động và dịch vụ cốt lõi của hãng điện thoại.' : 'Permanently locks startup services and core manufacturer components.'}</li>
+                <li>{isVi ? 'Tự kiểm tra màn hình chính, bàn phím, trình hiển thị web và quản lý máy đang dùng; tự khóa thao tác xóa nếu không kiểm tra được.' : 'Checks your active home screen, keyboard, web viewer, and work management; locks removal automatically if any check fails.'}</li>
+                <li>{isVi ? 'Luôn hiện bảng Xem lại thay đổi và lưu lịch sử trên máy trước khi chạy.' : 'Always shows a Review Changes preview and saves local undo history before running.'}</li>
+              </ul>
+            </div>
+
+            <div class="surface-card p-5 border-l-2 border-l-[var(--warning)]">
+              <h3 class="text-[15.5px] font-semibold text-[var(--text)]">
+                {isVi ? 'Những gì không thể hoàn tác' : 'What Cannot Be Undone'}
+              </h3>
+              <ul class="mt-3 space-y-2 text-[14px] leading-[1.6] text-[var(--text-muted)]">
+                <li>{isVi ? 'Gỡ ứng dụng bạn tự cài sẽ xóa vĩnh viễn dữ liệu bên trong ứng dụng.' : 'Uninstalling an app you installed yourself permanently deletes its private data.'}</li>
+                <li>{isVi ? 'Xuất APK chỉ lưu tệp cài đặt, không sao lưu tin nhắn hay tài khoản đăng nhập.' : 'APK Export saves installer files only — it is not a full data backup.'}</li>
+                <li>{isVi ? 'Ứng dụng hệ thống đã tắt hoặc gỡ có thể bật lại bất cứ lúc nào trong Khôi phục (Ctrl+H).' : 'Built-in system apps that you disable or remove can be restored anytime via Recovery (Ctrl+H).'}</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <!-- 5. CLI Reference -->
+        <section id="cli-reference" class="scroll-mt-24 pt-10 border-t border-[var(--border)]">
+          <h2 class="display-sub text-[var(--text)]">
+            {isVi ? '5. Dùng bằng dòng lệnh (dành cho người dùng nâng cao)' : '5. Command Line Reference (Advanced)'}
+          </h2>
+          <p class="body-copy mt-4">
+            {isVi
+              ? 'Bản dòng lệnh appdock-cli dùng chung toàn bộ lớp kiểm tra an toàn như giao diện chính.'
+              : 'The companion appdock-cli uses the exact same safety checks and local undo history as the desktop app.'}
+          </p>
+          <pre class="mt-5 p-5 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-subtle)] text-[13px] font-mono-code leading-[1.7] text-[var(--text-secondary)] overflow-x-auto"><code>{`# List connected USB & Wi-Fi phones
+appdock-cli devices
+
+# Scan apps on a device
+appdock-cli scan --serial <SERIAL>
+
+# Preview changes without modifying anything
+appdock-cli plan --serial <SERIAL> --action disable com.heytap.pictorial
+
+# Apply reviewed changes with safety checks
+appdock-cli apply --serial <SERIAL> --action disable com.heytap.pictorial --yes
+
+# Export APK files to a folder
+appdock-cli export --serial <SERIAL> com.example.app --out ./exports`}</code></pre>
+        </section>
+
+        <!-- 6. Troubleshooting -->
+        <section id="troubleshooting" class="scroll-mt-24 pt-10 border-t border-[var(--border)]">
+          <h2 class="display-sub text-[var(--text)]">
+            {isVi ? '6. Khắc phục sự cố thường gặp' : '6. Troubleshooting'}
+          </h2>
+          <div class="mt-5 overflow-x-auto rounded-[var(--radius-card)] border border-[var(--border)]">
+            <table class="w-full text-left border-collapse text-[14px]">
+              <thead class="bg-[var(--surface-subtle)] border-b border-[var(--border)]">
+                <tr>
+                  <th class="py-3.5 px-4 font-semibold text-[var(--text)]">{isVi ? 'Hiện tượng' : 'Symptom'}</th>
+                  <th class="py-3.5 px-4 font-semibold text-[var(--text)]">{isVi ? 'Cách xử lý' : 'How to fix'}</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-[var(--border)] bg-[var(--surface)] text-[var(--text-muted)]">
+                <tr>
+                  <td class="py-3.5 px-4 font-mono-code text-[13px] text-[var(--text-secondary)]">ADB binary not found</td>
+                  <td class="py-3.5 px-4">
+                    {isVi
+                      ? 'Tải Android Platform Tools và thêm vào PATH hoặc chép vào %LOCALAPPDATA%\\AppDock\\tools\\platform-tools\\.'
+                      : 'Install Android Platform Tools and add it to PATH (or place it in %LOCALAPPDATA%\\AppDock\\tools\\platform-tools\\).'}
+                  </td>
+                </tr>
+                <tr>
+                  <td class="py-3.5 px-4 font-mono-code text-[13px] text-[var(--text-secondary)]">Unauthorized / No Device</td>
+                  <td class="py-3.5 px-4">
+                    {isVi
+                      ? 'Mở khóa màn hình điện thoại, chuyển USB sang Truyền tệp, bấm Cho phép trên thông báo của điện thoại rồi nhấn Làm mới.'
+                      : 'Unlock your phone, switch USB mode to File Transfer, tap Allow on the phone prompt, and click Refresh.'}
+                  </td>
+                </tr>
+                <tr>
+                  <td class="py-3.5 px-4 font-mono-code text-[13px] text-[var(--text-secondary)]">Failure [-1000] / AppOps denied</td>
+                  <td class="py-3.5 px-4">
+                    {isVi
+                      ? 'Hãng máy (như OPPO) chặn gỡ hoặc chặn chạy ngầm app này. Hãy thử Tắt thay vì Gỡ, hoặc bật "Tắt giám sát quyền" trong Tùy chọn nhà phát triển.'
+                      : 'Your phone manufacturer blocked removing or restricting this app. Try Disable instead of Remove, or enable "Disable permission monitoring" in Developer Options.'}
+                  </td>
+                </tr>
+                <tr>
+                  <td class="py-3.5 px-4 font-mono-code text-[13px] text-[var(--text-secondary)]">Needs Check (after disconnect)</td>
+                  <td class="py-3.5 px-4">
+                    {isVi
+                      ? 'Cắm lại cáp hoặc Wi-Fi, mở Khôi phục (Ctrl+H) để AppDock kiểm tra lại trạng thái thực tế trên máy.'
+                      : 'Reconnect your cable or Wi-Fi and open Recovery (Ctrl+H) so AppDock can check the real state of your phone.'}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </article>
+    </div>
+  </div>
+</section>

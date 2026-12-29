@@ -1,0 +1,81 @@
+---
+import type { SiteCopy } from '@/i18n';
+
+interface Props {
+  copy: SiteCopy['safetySection'];
+}
+
+const { copy } = Astro.props;
+---
+
+<section id="safety" class="site-section border-t border-[var(--border)] bg-[var(--surface)]/35">
+  <div class="site-container">
+    <div class="max-w-2xl reveal-up">
+      <p class="eyebrow">{copy.eyebrow}</p>
+      <h2 class="display-section mt-2.5 text-[var(--text)]">{copy.heading}</h2>
+      <p class="body-lead mt-3">{copy.subheading}</p>
+    </div>
+
+    <!-- 6-Step Architectural Pipeline Strip -->
+    <ol
+      aria-label="AppDock six-step safety pipeline"
+      class="mt-10 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] divide-y sm:divide-y-0 sm:divide-x divide-[var(--border)] overflow-hidden reveal-up"
+    >
+      {copy.pipeline.map((stage, idx) => (
+        <li class="p-4 sm:p-5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[12px] font-mono-code font-semibold text-[var(--accent)]">
+              {stage.step}
+            </span>
+            {idx < copy.pipeline.length - 1 && (
+              <span class="hidden lg:inline text-[var(--border-strong)]" aria-hidden="true">→</span>
+            )}
+          </div>
+          <h3 class="mt-2 text-[15.5px] font-semibold text-[var(--text)]">
+            {stage.title}
+          </h3>
+          <p class="mt-1.5 text-[13.5px] leading-[1.52] text-[var(--text-muted)]">
+            {stage.detail}
+          </p>
+        </li>
+      ))}
+    </ol>
+
+    <!-- 3 Protections + Honest Boundaries (2-Column Editorial Split, Zero Duplicate Screenshots) -->
+    <div class="mt-12 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start reveal-up">
+      <div class="lg:col-span-7 grid grid-cols-1 sm:grid-cols-3 gap-6">
+        {copy.pillars.map((pillar) => (
+          <div class="border-l-2 border-[var(--accent-border)] pl-4">
+            <h3 class="text-[16.5px] font-semibold text-[var(--text)]">
+              {pillar.title}
+            </h3>
+            <p class="mt-2 text-[14px] leading-[1.6] text-[var(--text-muted)]">
+              {pillar.description}
+            </p>
+          </div>
+        ))}
+      </div>
+
+      <aside
+        aria-label={copy.honestyTitle}
+        class="lg:col-span-5 rounded-[var(--radius-card)] border border-[var(--border)] border-l-2 border-l-[var(--warning)] bg-[var(--surface)] p-5 sm:p-6"
+      >
+        <div class="flex items-center gap-2 text-[14px] font-semibold text-[var(--text)]">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="shrink-0 text-[var(--warning)]" aria-hidden="true">
+            <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" />
+            <path d="M12 9v4" />
+            <path d="M12 17h.01" />
+          </svg>
+          <span>{copy.honestyTitle}</span>
+        </div>
+        <ul class="mt-3 space-y-2">
+          {copy.honestyItems.map((item) => (
+            <li class="text-[13.5px] leading-[1.58] text-[var(--text-muted)] pl-3.5 relative before:content-[''] before:w-1 before:h-1 before:rounded-full before:bg-[var(--text-muted)] before:absolute before:left-0 before:top-2.5">
+              {item}
+            </li>
+          ))}
+        </ul>
+      </aside>
+    </div>
+  </div>
+</section>

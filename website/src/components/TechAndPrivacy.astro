@@ -1,0 +1,105 @@
+---
+import type { SiteCopy } from '@/i18n';
+
+interface Props {
+  copy: SiteCopy['techPrivacy'];
+}
+
+const { copy } = Astro.props;
+
+const repoLinks = [
+  { href: 'https://github.com/phohoccode/AppDock', label: copy.links.repo },
+  { href: 'https://github.com/phohoccode/AppDock/blob/main/CONTRIBUTING.md', label: copy.links.contributing },
+  { href: 'https://github.com/phohoccode/AppDock/blob/main/SECURITY.md', label: copy.links.security },
+  { href: 'https://github.com/phohoccode/AppDock/blob/main/LICENSE-MIT', label: copy.links.license },
+];
+---
+
+<section id="privacy" class="site-section border-t border-[var(--border)] bg-[var(--surface)]/35">
+  <div class="site-container">
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start reveal-up">
+      <!-- Left: Compact Tech Specs & Open-Source Links -->
+      <div class="lg:col-span-6">
+        <p class="eyebrow">{copy.eyebrow}</p>
+        <h2 class="display-section mt-2.5 text-[var(--text)]">{copy.heading}</h2>
+        <p class="body-lead mt-3">{copy.subheading}</p>
+
+        <dl class="mt-8 grid grid-cols-2 gap-6 py-6 border-y border-[var(--border)]">
+          {copy.specs.map((spec) => (
+            <div>
+              <dd class="m-0 font-display text-[24px] sm:text-[26px] font-bold tracking-[-0.025em] text-[var(--text)]">
+                {spec.value}
+              </dd>
+              <dt class="mt-1 text-[13.5px] text-[var(--text-muted)]">
+                {spec.label}
+              </dt>
+            </div>
+          ))}
+        </dl>
+
+        <p class="mt-5 text-[12.5px] font-mono-code leading-[1.6] text-[var(--text-muted)]">
+          {copy.benchmarkNote}
+        </p>
+
+        <div class="mt-6 flex flex-wrap gap-x-6 gap-y-2.5">
+          {repoLinks.map((item) => (
+            <a
+              href={item.href}
+              target="_blank"
+              rel="noopener noreferrer"
+              class="inline-flex items-center gap-1.5 text-[14px] font-medium text-[var(--text-secondary)] hover:text-[var(--accent)] transition-colors"
+            >
+              <span>{item.label}</span>
+              <span aria-hidden="true">↗</span>
+            </a>
+          ))}
+        </div>
+      </div>
+
+      <!-- Right: Transparent Network Policy Ledger -->
+      <div class="lg:col-span-6">
+        <div class="surface-card overflow-hidden">
+          <div class="px-5 py-3.5 border-b border-[var(--border)] bg-[var(--surface-subtle)] flex items-center justify-between gap-4">
+            <h3 class="text-[14px] font-semibold text-[var(--text)]">
+              {copy.networkTitle}
+            </h3>
+            <span class="text-[12px] font-mono-code text-[var(--success)]">
+              {copy.networkBadge}
+            </span>
+          </div>
+
+          <ul class="divide-y divide-[var(--border)]">
+            {copy.networkItems.map((item, idx) => (
+              <li class="p-5 flex items-start gap-3.5">
+                <span
+                  class={`w-6 h-6 rounded-full inline-flex items-center justify-center shrink-0 mt-0.5 ${
+                    idx === 0
+                      ? 'bg-[var(--success-soft)] text-[var(--success)]'
+                      : 'bg-[var(--surface-subtle)] border border-[var(--border)] text-[var(--text-secondary)]'
+                  }`}
+                  aria-hidden="true"
+                >
+                  {idx === 0 ? (
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                      <polyline points="20 6 9 17 4 12" />
+                    </svg>
+                  ) : (
+                    <span class="text-[11px] font-mono-code font-semibold">{idx}</span>
+                  )}
+                </span>
+                <div>
+                  <h4 class="text-[15px] font-semibold text-[var(--text)]">
+                    {item.title}
+                  </h4>
+                  <p class="mt-1 text-[14px] leading-[1.58] text-[var(--text-muted)]">
+                    {item.detail}
+                  </p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>

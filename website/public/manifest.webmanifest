@@ -1,0 +1,67 @@
+{
+  "id": "/",
+  "name": "AppDock — Safe Android App Manager",
+  "short_name": "AppDock",
+  "description": "Free, open-source Windows app to manage Android apps, remove unwanted preinstalled bloatware safely, catch pop-up ads, and install or export APKs without root.",
+  "start_url": "/?source=pwa",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone"],
+  "orientation": "any",
+  "background_color": "#090B0E",
+  "theme_color": "#090B0E",
+  "lang": "en",
+  "categories": ["utilities", "developer", "productivity"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Download AppDock",
+      "short_name": "Download",
+      "description": "Jump to the Windows portable download and SHA-256 checksum",
+      "url": "/#download",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Documentation",
+      "short_name": "Docs",
+      "description": "USB & Wi-Fi ADB setup, safety model, and CLI reference",
+      "url": "/docs/",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Changelog",
+      "short_name": "Changelog",
+      "description": "View AppDock release notes and updates",
+      "url": "/changelog/",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "/og-image.png",
+      "sizes": "1200x630",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "AppDock — Local-first, safety-enforced Android app manager for Windows"
+    }
+  ]
+}

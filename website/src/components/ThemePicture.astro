@@ -1,0 +1,78 @@
+---
+import type { ImageMetadata } from 'astro';
+import { getImage } from 'astro:assets';
+
+interface Props {
+  dark: ImageMetadata;
+  light?: ImageMetadata;
+  widths: number[];
+  sizes: string;
+  alt: string;
+  loading?: 'eager' | 'lazy';
+  decoding?: 'sync' | 'async';
+  fetchpriority?: 'high' | 'auto' | 'low';
+  class?: string;
+}
+
+const {
+  dark,
+  light,
+  widths,
+  sizes,
+  alt,
+  loading = 'lazy',
+  decoding = 'async',
+  fetchpriority = 'auto',
+  class: className = 'w-full h-full object-cover object-top',
+} = Astro.props;
+
+const hasThemePair = Boolean(light && light !== dark);
+
+async function buildVariants(src: ImageMetadata) {
+  const [avifs, webps] = await Promise.all([
+    Promise.all(
+      widths.map((w) => getImage({ src, width: w, format: 'avif', quality: 78 })),
+    ),
+    Promise.all(
+      widths.map((w) => getImage({ src, width: w, format: 'webp', quality: 84 })),
+    ),
+  ]);
+  const avifSrcset = avifs.map((img, i) => `${img.src} ${widths[i]}w`).join(', ');
+  const webpSrcset = webps.map((img, i) => `${img.src} ${widths[i]}w`).join(', ');
+  const fallback = webps[webps.length - 1];
+  return {
+    avifSrcset,
+    webpSrcset,
+    src: fallback.src,
+    width: fallback.attributes.width,
+    height: fallback.attributes.height,
+  };
+}
+
+const darkSet = await buildVariants(dark);
+const lightSet = hasThemePair && light ? await buildVariants(light) : null;
+---
+
+<picture
+  data-theme-picture={hasThemePair ? 'true' : undefined}
+  data-dark-avif={hasThemePair ? darkSet.avifSrcset : undefined}
+  data-dark-webp={hasThemePair ? darkSet.webpSrcset : undefined}
+  data-dark-src={hasThemePair ? darkSet.src : undefined}
+  data-light-avif={lightSet?.avifSrcset}
+  data-light-webp={lightSet?.webpSrcset}
+  data-light-src={lightSet?.src}
+>
+  <source type="image/avif" srcset={darkSet.avifSrcset} sizes={sizes} />
+  <source type="image/webp" srcset={darkSet.webpSrcset} sizes={sizes} />
+  <img
+    src={darkSet.src}
+    width={darkSet.width}
+    height={darkSet.height}
+    sizes={sizes}
+    alt={alt}
+    loading={loading}
+    decoding={decoding}
+    fetchpriority={fetchpriority}
+    class={className}
+  />
+</picture>

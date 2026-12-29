@@ -1,0 +1,44 @@
+---
+import type { SiteCopy } from '@/i18n';
+
+interface Props {
+  copy: SiteCopy['faq'];
+}
+
+const { copy } = Astro.props;
+---
+
+<section id="faq" class="site-section border-t border-[var(--border)]">
+  <div class="site-container">
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-start">
+      <!-- Sticky Left Heading -->
+      <div class="lg:col-span-4 lg:sticky lg:top-24 reveal-up">
+        <p class="eyebrow">{copy.eyebrow}</p>
+        <h2 class="display-section mt-3 text-[var(--text)]">{copy.heading}</h2>
+      </div>
+
+      <!-- Native Accessible Zero-JS Accordion Ledger -->
+      <div class="lg:col-span-8 divide-y divide-[var(--border)] border-y border-[var(--border)] reveal-up">
+        {copy.items.map((item, idx) => (
+          <details class="group" open={idx === 0}>
+            <summary class="font-display py-5 flex items-center justify-between gap-4 text-left list-none cursor-pointer select-none text-[16.5px] sm:text-[18px] font-semibold tracking-[-0.015em] text-[var(--text)] hover:text-[var(--accent)] transition-colors [&::-webkit-details-marker]:hidden">
+              <span>{item.q}</span>
+              <span
+                class="w-7 h-7 rounded-[7px] border border-[var(--border)] bg-[var(--surface-subtle)] inline-flex items-center justify-center shrink-0 text-[var(--text-muted)] transition-transform duration-200 group-open:rotate-45"
+                aria-hidden="true"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <line x1="12" x2="12" y1="5" y2="19" />
+                  <line x1="5" x2="19" y1="12" y2="12" />
+                </svg>
+              </span>
+            </summary>
+            <div class="pb-5 pr-8 text-[15px] leading-[1.7] text-[var(--text-muted)]">
+              {item.a}
+            </div>
+          </details>
+        ))}
+      </div>
+    </div>
+  </div>
+</section>
