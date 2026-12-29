@@ -1,5 +1,5 @@
 import { useEffect, useState, type KeyboardEvent } from 'react';
-import { Expand, Info, X } from 'lucide-react';
+import { Expand, Info } from 'lucide-react';
 import type { SiteCopy } from '@/i18n';
 
 export type ShowcaseTabId = 'system' | 'safety' | 'recovery' | 'settings';
@@ -17,20 +17,23 @@ interface ProductShowcaseProps {
   tabs: SiteCopy['showcase']['tabs'];
   simulatedNote: string;
   zoomLabel: string;
-  closeZoomLabel: string;
   media: Record<ShowcaseTabId, ShowcaseSlideMedia>;
+}
+
+declare global {
+  interface Window {
+    __openAppDockLightbox?: (index: number) => void;
+  }
 }
 
 export function ProductShowcase({
   tabs,
   simulatedNote,
   zoomLabel,
-  closeZoomLabel,
   media,
 }: ProductShowcaseProps) {
   const [activeIndex, setActiveIndex] = useState(0);
   const [isDark, setIsDark] = useState(true);
-  const [zoomed, setZoomed] = useState(false);
 
   useEffect(() => {
     const sync = () => {
@@ -45,19 +48,15 @@ export function ProductShowcase({
     return () => observer.disconnect();
   }, []);
 
-  useEffect(() => {
-    if (!zoomed) return;
-    const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key === 'Escape') setZoomed(false);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [zoomed]);
-
   const currentTab = tabs[activeIndex] ?? tabs[0];
   const currentMedia = media[currentTab.id];
   const activeSrc =
     isDark || !currentMedia.lightSrc ? currentMedia.darkSrc : currentMedia.lightSrc;
+
+  const openLightbox = () => {
+    // Index 0 in the unified gallery is Hero's Apps screen; Showcase tabs map to 1..4
+    window.__openAppDockLightbox?.(activeIndex + 1);
+  };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
     if (event.key === 'ArrowRight') {
@@ -115,7 +114,7 @@ export function ProductShowcase({
         </p>
       </div>
 
-      {/* Product Screenshot Stage (Click to Zoom, Single Active Theme Image) */}
+      {/* Product Screenshot Stage (Opens Unified Top-Layer Lightbox) */}
       <div
         id={`showcase-panel-${currentTab.id}`}
         role="tabpanel"
@@ -124,7 +123,7 @@ export function ProductShowcase({
       >
         <button
           type="button"
-          onClick={() => setZoomed(true)}
+          onClick={openLightbox}
           aria-label={`${zoomLabel}: ${currentTab.label}`}
           className="group relative block w-full text-left product-frame aspect-[16/10] cursor-zoom-in focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--accent)]"
         >
@@ -151,7 +150,7 @@ export function ProductShowcase({
           </p>
           <button
             type="button"
-            onClick={() => setZoomed(true)}
+            onClick={openLightbox}
             className="h-9 px-3.5 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface)] hover:border-[var(--border-strong)] text-[13px] font-medium text-[var(--text-secondary)] hover:text-[var(--text)] inline-flex items-center gap-2 shrink-0 self-start sm:self-auto cursor-pointer transition-colors"
           >
             <Expand size={14} aria-hidden="true" />
@@ -159,39 +158,6 @@ export function ProductShowcase({
           </button>
         </div>
       </div>
-
-      {/* Accessible Fullscreen Lightbox */}
-      {zoomed && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={currentMedia.alt}
-          onClick={() => setZoomed(false)}
-          className="fixed inset-0 z-50 bg-black/82 backdrop-blur-xs p-4 sm:p-8 flex items-center justify-center"
-        >
-          <div
-            className="relative max-w-[95vw] max-h-[90vh]"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <button
-              type="button"
-              onClick={() => setZoomed(false)}
-              aria-label={closeZoomLabel}
-              className="absolute -top-11 right-0 h-9 px-3 rounded-[8px] border border-white/20 bg-black/75 text-white text-[13px] font-medium hover:bg-black inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <X size={15} aria-hidden="true" />
-              <span>Esc</span>
-            </button>
-            <img
-              src={activeSrc}
-              width={currentMedia.width}
-              height={currentMedia.height}
-              alt={currentMedia.alt}
-              className="max-w-[95vw] max-h-[85vh] w-auto h-auto rounded-[12px] border border-white/15 shadow-2xl"
-            />
-          </div>
-        </div>
-      )}
     </div>
   );
 }

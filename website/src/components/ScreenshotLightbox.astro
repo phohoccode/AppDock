@@ -1,0 +1,324 @@
+---
+import { getImage } from 'astro:assets';
+import appsDark from '@/assets/screenshots/apps-dark.png';
+import appsLight from '@/assets/screenshots/apps-light.png';
+import systemDark from '@/assets/screenshots/system-dark.png';
+import systemLight from '@/assets/screenshots/system-light.png';
+import safetyReviewDark from '@/assets/screenshots/safety-review.png';
+import safetyReviewLight from '@/assets/screenshots/safety-review-light.png';
+import recoveryDark from '@/assets/screenshots/recovery-sheet.png';
+import recoveryLight from '@/assets/screenshots/recovery-sheet-light.png';
+import settingsDark from '@/assets/screenshots/settings-dark.png';
+import settingsLight from '@/assets/screenshots/settings-light.png';
+import type { Locale, SiteCopy } from '@/i18n';
+
+interface Props {
+  locale: Locale;
+  copy: SiteCopy;
+}
+
+const { locale, copy } = Astro.props;
+const isVi = locale === 'vi';
+
+const [
+  appsDarkOpt,
+  appsLightOpt,
+  sysDarkOpt,
+  sysLightOpt,
+  safeDarkOpt,
+  safeLightOpt,
+  recDarkOpt,
+  recLightOpt,
+  setDarkOpt,
+  setLightOpt,
+] = await Promise.all([
+  getImage({ src: appsDark, format: 'webp', width: 1920, quality: 90 }),
+  getImage({ src: appsLight, format: 'webp', width: 1920, quality: 90 }),
+  getImage({ src: systemDark, format: 'webp', width: 1920, quality: 90 }),
+  getImage({ src: systemLight, format: 'webp', width: 1920, quality: 90 }),
+  getImage({ src: safetyReviewDark, format: 'webp', width: 1920, quality: 92 }),
+  getImage({ src: safetyReviewLight, format: 'webp', width: 1920, quality: 92 }),
+  getImage({ src: recoveryDark, format: 'webp', width: 1920, quality: 92 }),
+  getImage({ src: recoveryLight, format: 'webp', width: 1920, quality: 92 }),
+  getImage({ src: settingsDark, format: 'webp', width: 1920, quality: 90 }),
+  getImage({ src: settingsLight, format: 'webp', width: 1920, quality: 90 }),
+]);
+
+const tabMap = new Map(copy.showcase.tabs.map((t) => [t.id, t]));
+
+const slides = [
+  {
+    title: isVi ? 'Danh sách Ứng dụng' : 'Apps Workspace',
+    caption: copy.hero.screenshotAlt,
+    darkSrc: appsDarkOpt.src,
+    lightSrc: appsLightOpt.src,
+  },
+  {
+    title: tabMap.get('system')?.label ?? 'Ad Finder & Health',
+    caption: tabMap.get('system')?.caption ?? '',
+    darkSrc: sysDarkOpt.src,
+    lightSrc: sysLightOpt.src,
+  },
+  {
+    title: tabMap.get('safety')?.label ?? 'Review Changes',
+    caption: tabMap.get('safety')?.caption ?? '',
+    darkSrc: safeDarkOpt.src,
+    lightSrc: safeLightOpt.src,
+  },
+  {
+    title: tabMap.get('recovery')?.label ?? 'Recovery & Undo',
+    caption: tabMap.get('recovery')?.caption ?? '',
+    darkSrc: recDarkOpt.src,
+    lightSrc: recLightOpt.src,
+  },
+  {
+    title: tabMap.get('settings')?.label ?? 'Wi-Fi Connection',
+    caption: tabMap.get('settings')?.caption ?? '',
+    darkSrc: setDarkOpt.src,
+    lightSrc: setLightOpt.src,
+  },
+];
+---
+
+<!-- Unified Top-Layer Full-Viewport Lightbox (mounted directly under <body>, immune to transform stacking contexts) -->
+<dialog
+  id="appdock-lightbox"
+  data-slides={JSON.stringify(slides)}
+  aria-label={isVi ? 'Trình xem ảnh AppDock' : 'AppDock screenshot viewer'}
+  class="appdock-lightbox"
+>
+  <div
+    id="appdock-lightbox-backdrop"
+    class="w-full h-full flex flex-col justify-between p-4 sm:p-6 lg:p-8 select-none"
+  >
+    <!-- Top Bar -->
+    <div class="w-full max-w-[1440px] mx-auto flex items-center justify-between gap-4 shrink-0">
+      <div class="flex items-center gap-3 min-w-0">
+        <span
+          id="appdock-lb-counter"
+          class="px-2.5 py-1 rounded-[7px] border border-white/15 bg-white/8 text-[12px] font-mono-code font-medium text-white/80 shrink-0"
+        >
+          1 / 5
+        </span>
+        <span
+          id="appdock-lb-title"
+          class="text-[15px] sm:text-[16px] font-semibold text-white truncate"
+        ></span>
+      </div>
+
+      <button
+        type="button"
+        id="appdock-lb-close"
+        aria-label={copy.showcase.closeZoomLabel}
+        class="h-10 px-3.5 rounded-[9px] border border-white/20 bg-white/10 hover:bg-white/20 text-white text-[13.5px] font-medium inline-flex items-center gap-2 shrink-0 cursor-pointer transition-colors"
+      >
+        <span class="hidden sm:inline text-white/70 font-mono-code text-[12px]">Esc</span>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M18 6 6 18" />
+          <path d="m6 6 12 12" />
+        </svg>
+      </button>
+    </div>
+
+    <!-- Centered Image Stage with Desktop Prev/Next Controls -->
+    <div class="relative flex-1 min-h-0 w-full max-w-[1440px] mx-auto my-3 sm:my-4 flex items-center justify-center gap-3 sm:gap-5">
+      <button
+        type="button"
+        id="appdock-lb-prev"
+        aria-label={isVi ? 'Ảnh trước' : 'Previous screenshot'}
+        class="hidden md:inline-flex h-11 w-11 rounded-full border border-white/20 bg-white/10 hover:bg-white/20 text-white items-center justify-center shrink-0 cursor-pointer transition-colors"
+      >
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m15 18-6-6 6-6" />
+        </svg>
+      </button>
+
+      <div
+        id="appdock-lb-stage"
+        class="relative flex items-center justify-center max-w-full max-h-full"
+      ></div>
+
+      <button
+        type="button"
+        id="appdock-lb-next"
+        aria-label={isVi ? 'Ảnh tiếp theo' : 'Next screenshot'}
+        class="hidden md:inline-flex h-11 w-11 rounded-full border border-white/20 bg-white/10 hover:bg-white/20 text-white items-center justify-center shrink-0 cursor-pointer transition-colors"
+      >
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m9 18 6-6-6-6" />
+        </svg>
+      </button>
+    </div>
+
+    <!-- Bottom Caption & Dot Navigation -->
+    <div class="w-full max-w-3xl mx-auto flex flex-col items-center gap-3 shrink-0 text-center">
+      <p
+        id="appdock-lb-caption"
+        class="m-0 text-[13.5px] sm:text-[14.5px] leading-[1.55] text-white/80"
+      ></p>
+
+      <div class="flex items-center justify-center gap-3">
+        <button
+          type="button"
+          id="appdock-lb-prev-sm"
+          aria-label={isVi ? 'Ảnh trước' : 'Previous screenshot'}
+          class="md:hidden h-8 w-8 rounded-full border border-white/20 bg-white/10 hover:bg-white/20 text-white inline-flex items-center justify-center cursor-pointer"
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m15 18-6-6 6-6" />
+          </svg>
+        </button>
+
+        <div id="appdock-lb-dots" class="flex items-center gap-2" role="tablist" aria-label={isVi ? 'Chọn ảnh' : 'Select screenshot'}>
+          {slides.map((s, idx) => (
+            <button
+              type="button"
+              data-lb-dot={idx}
+              aria-label={`${idx + 1}. ${s.title}`}
+              class="h-2 w-2 rounded-full bg-white/30 hover:bg-white/60 transition-all cursor-pointer"
+            />
+          ))}
+        </div>
+
+        <button
+          type="button"
+          id="appdock-lb-next-sm"
+          aria-label={isVi ? 'Ảnh tiếp theo' : 'Next screenshot'}
+          class="md:hidden h-8 w-8 rounded-full border border-white/20 bg-white/10 hover:bg-white/20 text-white inline-flex items-center justify-center cursor-pointer"
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m9 18 6-6-6-6" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  </div>
+</dialog>
+
+<style>
+  .appdock-lightbox {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100dvh;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: rgba(6, 8, 12, 0.9);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    overflow: hidden;
+  }
+
+  .appdock-lightbox:not([open]) {
+    display: none;
+  }
+
+  .appdock-lightbox::backdrop {
+    background: rgba(6, 8, 12, 0.72);
+  }
+</style>
+
+<script is:inline>
+  (() => {
+    const dialog = document.getElementById('appdock-lightbox');
+    if (!dialog) return;
+
+    const slides = JSON.parse(dialog.getAttribute('data-slides') || '[]');
+    const backdrop = document.getElementById('appdock-lightbox-backdrop');
+    const stage = document.getElementById('appdock-lb-stage');
+    const titleEl = document.getElementById('appdock-lb-title');
+    const counterEl = document.getElementById('appdock-lb-counter');
+    const captionEl = document.getElementById('appdock-lb-caption');
+    const closeBtn = document.getElementById('appdock-lb-close');
+    const prevBtns = [document.getElementById('appdock-lb-prev'), document.getElementById('appdock-lb-prev-sm')];
+    const nextBtns = [document.getElementById('appdock-lb-next'), document.getElementById('appdock-lb-next-sm')];
+    const dots = Array.from(document.querySelectorAll('[data-lb-dot]'));
+
+    let current = 0;
+    let prevOverflow = '';
+
+    const render = (index) => {
+      if (!slides.length || !stage) return;
+      current = ((index % slides.length) + slides.length) % slides.length;
+      const slide = slides[current];
+      const isDark = document.documentElement.classList.contains('dark');
+      const src = isDark ? slide.darkSrc : slide.lightSrc;
+
+      let img = stage.querySelector('img');
+      if (!img) {
+        img = document.createElement('img');
+        img.className = 'block max-w-full max-h-[76dvh] w-auto h-auto rounded-[12px] border border-white/15 shadow-2xl object-contain';
+        img.decoding = 'async';
+        stage.appendChild(img);
+      }
+      img.src = src;
+      img.alt = `${slide.title} — ${slide.caption}`;
+
+      if (titleEl) titleEl.textContent = slide.title;
+      if (counterEl) counterEl.textContent = `${current + 1} / ${slides.length}`;
+      if (captionEl) captionEl.textContent = slide.caption;
+
+      dots.forEach((dot, i) => {
+        const active = i === current;
+        dot.classList.toggle('bg-[#2DD4BF]', active);
+        dot.classList.toggle('w-6', active);
+        dot.classList.toggle('bg-white/30', !active);
+        dot.classList.toggle('w-2', !active);
+        dot.setAttribute('aria-selected', String(active));
+      });
+    };
+
+    const openAt = (index = 0) => {
+      render(index);
+      prevOverflow = document.documentElement.style.overflow;
+      document.documentElement.style.overflow = 'hidden';
+      if (!dialog.open) {
+        dialog.showModal();
+      }
+      closeBtn?.focus();
+    };
+
+    const closeModal = () => {
+      if (dialog.open) dialog.close();
+    };
+
+    dialog.addEventListener('close', () => {
+      document.documentElement.style.overflow = prevOverflow;
+    });
+
+    closeBtn?.addEventListener('click', closeModal);
+    prevBtns.forEach((btn) => btn?.addEventListener('click', () => render(current - 1)));
+    nextBtns.forEach((btn) => btn?.addEventListener('click', () => render(current + 1)));
+    dots.forEach((dot, idx) => dot.addEventListener('click', () => render(idx)));
+
+    // Close when clicking empty backdrop around the centered image
+    backdrop?.addEventListener('click', (e) => {
+      const target = e.target;
+      if (target === backdrop || target === stage || target === stage?.parentElement) {
+        closeModal();
+      }
+    });
+
+    // Keyboard navigation (Left/Right/Home/End; Esc is native on <dialog>)
+    dialog.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        render(current + 1);
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        render(current - 1);
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        render(0);
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        render(slides.length - 1);
+      }
+    });
+
+    window.__openAppDockLightbox = openAt;
+  })();
+</script>

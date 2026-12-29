@@ -15,14 +15,8 @@ const headlineLines = copy.headline.split('\n');
 <section class="hero-atmosphere relative pt-12 sm:pt-18 lg:pt-20 pb-12 sm:pb-16">
   <div class="site-container">
     <div class="max-w-3xl mx-auto text-center">
-      <!-- Brand Slogan Eyebrow -->
-      <div class="inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] text-[13px] font-medium text-[var(--text-secondary)]">
-        <span class="w-2 h-2 rounded-full bg-[var(--accent)] shrink-0" aria-hidden="true"></span>
-        <span>{copy.slogan}</span>
-      </div>
-
       <!-- Hero Display Headline -->
-      <h1 class="display-hero mt-6 text-[var(--text)]">
+      <h1 class="display-hero text-[var(--text)]">
         {headlineLines.map((line, index) => (
           <span class={index === 1 ? 'block text-[var(--text-secondary)]' : 'block'}>
             {line}
@@ -69,7 +63,7 @@ const headlineLines = copy.headline.split('\n');
       </p>
     </div>
 
-    <!-- Real AppDock Desktop Screenshot (Single ThemePicture, High-Priority LCP, Click-to-Zoom) -->
+    <!-- Real AppDock Desktop Screenshot (Single ThemePicture, High-Priority LCP, Opens Unified Lightbox) -->
     <div class="mt-10 sm:mt-14 max-w-[1200px] mx-auto">
       <button
         type="button"
@@ -110,57 +104,15 @@ const headlineLines = copy.headline.split('\n');
       </ul>
     </div>
   </div>
-
-  <!-- Lightweight Native Lightbox Dialog for Hero Screenshot (Zero React) -->
-  <dialog
-    id="hero-lightbox"
-    aria-label={copy.screenshotAlt}
-    class="fixed inset-0 m-auto max-w-[95vw] max-h-[92vh] w-auto h-auto p-0 bg-transparent border-0 backdrop:bg-black/80 backdrop:backdrop-blur-xs overflow-visible"
-  >
-    <div class="relative">
-      <button
-        type="button"
-        id="hero-lightbox-close"
-        aria-label="Close"
-        class="absolute -top-11 right-0 h-9 px-3 rounded-[8px] border border-white/20 bg-black/75 text-white text-[13px] font-medium hover:bg-black cursor-pointer"
-      >
-        Esc ✕
-      </button>
-      <div id="hero-lightbox-slot"></div>
-    </div>
-  </dialog>
 </section>
 
 <script is:inline>
   (() => {
     const trigger = document.getElementById('hero-zoom-trigger');
-    const dialog = document.getElementById('hero-lightbox');
-    const closeBtn = document.getElementById('hero-lightbox-close');
-    const slot = document.getElementById('hero-lightbox-slot');
-    if (!trigger || !dialog || !slot) return;
-
-    trigger.addEventListener('click', () => {
-      const pic = trigger.querySelector('picture');
-      const isDark = document.documentElement.classList.contains('dark');
-      const src = pic?.getAttribute(isDark ? 'data-dark-src' : 'data-light-src')
-        || trigger.querySelector('img')?.currentSrc
-        || trigger.querySelector('img')?.src;
-      if (src) {
-        let img = slot.querySelector('img');
-        if (!img) {
-          img = document.createElement('img');
-          img.alt = dialog.getAttribute('aria-label') || 'AppDock screenshot';
-          img.className = 'max-w-[95vw] max-h-[86vh] w-auto h-auto rounded-[12px] border border-white/15 shadow-2xl';
-          slot.appendChild(img);
-        }
-        img.src = src;
+    trigger?.addEventListener('click', () => {
+      if (typeof window.__openAppDockLightbox === 'function') {
+        window.__openAppDockLightbox(0);
       }
-      dialog.showModal();
-    });
-
-    closeBtn?.addEventListener('click', () => dialog.close());
-    dialog.addEventListener('click', (e) => {
-      if (e.target === dialog) dialog.close();
     });
   })();
 </script>

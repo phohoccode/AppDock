@@ -26,8 +26,8 @@ export const vi: SiteCopy = {
     closeMenu: 'Đóng menu điều hướng',
   },
   hero: {
-    slogan: 'Manage smarter. Debloat safer.',
-    headline: 'Your Android.\nYour rules.',
+    slogan: '',
+    headline: 'Android của bạn.\nQuyền của bạn.',
     supporting:
       'Quản lý ứng dụng Android, dọn ứng dụng rác cài sẵn an toàn và kiểm tra tình trạng máy từ Windows — không cần root.',
     primaryCta: 'Tải cho Windows',

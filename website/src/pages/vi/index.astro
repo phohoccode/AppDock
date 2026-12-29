@@ -9,6 +9,7 @@ import HowItWorks from '@/components/HowItWorks.astro';
 import TechAndPrivacy from '@/components/TechAndPrivacy.astro';
 import DownloadSection from '@/components/DownloadSection.astro';
 import FaqSection from '@/components/FaqSection.astro';
+import ScreenshotLightbox from '@/components/ScreenshotLightbox.astro';
 import Footer from '@/components/Footer.astro';
 import { getCopy } from '@/i18n';
 import { getLatestReleaseInfo } from '@/lib/releases';
@@ -30,5 +31,6 @@ const release = await getLatestReleaseInfo();
     <DownloadSection locale={locale} copy={copy.download} release={release} />
     <FaqSection copy={copy.faq} />
   </main>
+  <ScreenshotLightbox locale={locale} copy={copy} />
   <Footer locale={locale} copy={copy.footer} version={release.version} />
 </BaseLayout>
