@@ -8,13 +8,18 @@
 pub mod apk_export;
 pub mod apk_install;
 pub mod apk_label;
+pub mod app_update;
 pub mod commands;
+pub mod controls;
+pub mod curated_profiles;
+pub mod dex_helper;
 pub mod error;
 pub mod executor;
 pub mod icons;
 pub mod planner;
 pub mod profile;
 pub mod recovery;
+pub mod risk;
 pub mod snapshot;
 
 pub use apk_export::{ApkExportFormat, ApkExportReport, ApkExporter, ExportedApkFile};
@@ -22,9 +27,25 @@ pub use apk_install::{
     ApkInstallOptions, ApkInstallOutcome, ApkInstallReport, ApkInstaller, StagedInstallBundle,
     ValidatedApkSplit,
 };
+pub use app_update::{
+    APPDOCK_RELEASES_API_URL, APPDOCK_RELEASES_PAGE_URL, UpdateCheckResult, evaluate_release_json,
+    parse_release_response_bytes, parse_semver_triplet,
+};
 pub use commands::{
     SinglePackageLiveState, build_action_commands, classify_oem_command_error, force_stop_package,
     launch_package, verify_device_physical_serial, verify_single_package_state,
+};
+pub use controls::{
+    build_control_commands, build_control_preview, execute_control_plan, open_app_info_settings,
+};
+pub use curated_profiles::{
+    CuratedProfileSummary, list_curated_profiles, resolve_curated_profile_candidates,
+};
+pub use dex_helper::{
+    DEX_HELPER_ENTRY_CLASS, DEX_HELPER_MAX_RESPONSE_BYTES, DEX_HELPER_PROTOCOL_VERSION,
+    DEX_HELPER_REMOTE_PATH, DexHelperCapability, DexHelperItem, DexHelperResponse,
+    VerifiedDexArtifact, detect_dex_helper_capability, invoke_dex_helper_batch,
+    load_verified_dex_artifact, parse_dex_helper_response,
 };
 pub use error::{CoreError, CoreResult};
 pub use executor::{
@@ -46,4 +67,5 @@ pub use recovery::{
     EmergencyRecoveryScripts, ReconciledItemOutcome, ReconciledItemReport, ReconciliationReport,
     RecoveryEngine, UndoPlanProposal, WrittenRecoveryScripts,
 };
+pub use risk::{AppRiskReport, RiskFinding, RiskLevel, analyze_app_risk};
 pub use snapshot::{SnapshotDiff, SnapshotEngine, SnapshotStateChange, UnrestorableUserApp};

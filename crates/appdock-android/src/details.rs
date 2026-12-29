@@ -4,13 +4,71 @@
 //! so metadata and icon caches invalidate cleanly on split-APK changes and app updates.
 
 use crate::error::AndroidResult;
+use crate::metadata::PackageStorageBytes;
 use crate::package_id::PackageId;
 use appdock_adb::AdbTransport;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
+/// Runtime permission state observed in `dumpsys package` for a specific Android user.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RuntimePermissionState {
+    pub name: String,
+    pub granted: bool,
+    pub flags: Vec<String>,
+    pub is_fixed: bool,
+}
+
+/// Parsed AppOps entry from `appops get --user <uid> <pkg>`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppOpEntry {
+    pub op: String,
+    pub uid_mode: Option<String>,
+    pub pkg_mode: Option<String>,
+    pub effective_mode: String,
+    pub last_access: Option<String>,
+    pub last_reject: Option<String>,
+}
+
+/// Android App Standby Bucket (`am get-standby-bucket` / `am set-standby-bucket`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum StandbyBucket {
+    Active,
+    WorkingSet,
+    Frequent,
+    Rare,
+    Restricted,
+}
+
+impl StandbyBucket {
+    pub const fn as_cli_name(self) -> &'static str {
+        match self {
+            Self::Active => "active",
+            Self::WorkingSet => "working_set",
+            Self::Frequent => "frequent",
+            Self::Rare => "rare",
+            Self::Restricted => "restricted",
+        }
+    }
+
+    pub fn from_raw(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "active" | "10" => Some(Self::Active),
+            "working_set" | "20" => Some(Self::WorkingSet),
+            "frequent" | "30" => Some(Self::Frequent),
+            "rare" | "40" => Some(Self::Rare),
+            "restricted" | "45" => Some(Self::Restricted),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct PackageDetails {
     pub package_id: PackageId,
     pub version_name: Option<String>,
@@ -29,6 +87,26 @@ pub struct PackageDetails {
     pub user_installed: Option<bool>,
     pub user_enabled_state: Option<i32>,
     pub granted_permissions: Vec<String>,
+    #[serde(default)]
+    pub declared_permissions: Vec<String>,
+    #[serde(default)]
+    pub install_permissions: Vec<String>,
+    #[serde(default)]
+    pub runtime_permissions: Vec<RuntimePermissionState>,
+    #[serde(default)]
+    pub denied_permissions: Vec<String>,
+    #[serde(default)]
+    pub app_ops: Vec<AppOpEntry>,
+    #[serde(default)]
+    pub standby_bucket: Option<StandbyBucket>,
+    #[serde(default)]
+    pub storage_bytes: Option<PackageStorageBytes>,
+    #[serde(default)]
+    pub has_vpn_service: bool,
+    #[serde(default)]
+    pub has_accessibility_service: bool,
+    #[serde(default)]
+    pub has_notification_listener: bool,
 }
 
 /// Inspects a single validated `package_id` for `user_id` using 1 read-only round-trip
@@ -50,7 +128,9 @@ pub async fn inspect_package_details<T: AdbTransport + ?Sized>(
 
     let cmd = format!(
         "echo ===PATHS===; pm path{user_flag} {pkg}; \
-         echo ===DUMPSYS===; dumpsys package {pkg}"
+         echo ===DUMPSYS===; dumpsys package {pkg}; \
+         echo ===APPOPS===; appops get{user_flag} {pkg} 2>/dev/null; \
+         echo ===STANDBY===; am get-standby-bucket{user_flag} {pkg} 2>/dev/null"
     );
     let out = transport.shell(serial, &cmd, None, cancel.clone()).await?;
     let mut details = parse_inspect_output(package_id, user_id, &out.stdout);
@@ -96,37 +176,163 @@ pub async fn inspect_package_details<T: AdbTransport + ?Sized>(
 }
 
 fn parse_inspect_output(package_id: &PackageId, user_id: u32, raw: &str) -> PackageDetails {
+    #[derive(Clone, Copy)]
+    enum Sec {
+        None,
+        Paths,
+        Dumpsys,
+        AppOps,
+        Standby,
+    }
+
     let mut paths = Vec::new();
     let mut dumpsys_body = String::new();
-    let mut in_paths = false;
-    let mut in_dumpsys = false;
+    let mut appops_body = String::new();
+    let mut standby_raw = String::new();
+    let mut sec = Sec::None;
 
     for line in raw.lines() {
         let trimmed = line.trim();
-        if trimmed == "===PATHS===" {
-            in_paths = true;
-            in_dumpsys = false;
-            continue;
+        match trimmed {
+            "===PATHS===" => {
+                sec = Sec::Paths;
+                continue;
+            }
+            "===DUMPSYS===" => {
+                sec = Sec::Dumpsys;
+                continue;
+            }
+            "===APPOPS===" => {
+                sec = Sec::AppOps;
+                continue;
+            }
+            "===STANDBY===" => {
+                sec = Sec::Standby;
+                continue;
+            }
+            _ => {}
         }
-        if trimmed == "===DUMPSYS===" {
-            in_paths = false;
-            in_dumpsys = true;
-            continue;
-        }
-        if in_paths {
-            if let Some(p) = trimmed.strip_prefix("package:") {
-                let cleaned = p.trim();
-                if !cleaned.is_empty() {
-                    paths.push(cleaned.to_string());
+        match sec {
+            Sec::None => {}
+            Sec::Paths => {
+                if let Some(p) = trimmed.strip_prefix("package:") {
+                    let cleaned = p.trim();
+                    if !cleaned.is_empty() {
+                        paths.push(cleaned.to_string());
+                    }
                 }
             }
-        } else if in_dumpsys {
-            dumpsys_body.push_str(line);
-            dumpsys_body.push('\n');
+            Sec::Dumpsys => {
+                dumpsys_body.push_str(line);
+                dumpsys_body.push('\n');
+            }
+            Sec::AppOps => {
+                appops_body.push_str(line);
+                appops_body.push('\n');
+            }
+            Sec::Standby => {
+                if standby_raw.is_empty() && !trimmed.is_empty() {
+                    standby_raw.push_str(trimmed);
+                }
+            }
         }
     }
 
-    parse_dumpsys_package(package_id, user_id, &dumpsys_body, paths)
+    let mut details = parse_dumpsys_package(package_id, user_id, &dumpsys_body, paths);
+    details.app_ops = parse_appops_output(&appops_body);
+    details.standby_bucket = parse_standby_bucket(&standby_raw);
+    details
+}
+
+/// Parses `am get-standby-bucket` stdout into a typed [`StandbyBucket`].
+pub fn parse_standby_bucket(raw: &str) -> Option<StandbyBucket> {
+    raw.lines().find_map(|l| StandbyBucket::from_raw(l.trim()))
+}
+
+/// Parses `appops get [--user U] <pkg>` output into structured [`AppOpEntry`] items.
+pub fn parse_appops_output(raw: &str) -> Vec<AppOpEntry> {
+    use std::collections::BTreeMap;
+    let mut uid_modes: BTreeMap<String, String> = BTreeMap::new();
+    let mut entries: BTreeMap<String, AppOpEntry> = BTreeMap::new();
+    let mut in_uid_mode = false;
+
+    for line in raw.lines() {
+        let t = line.trim();
+        if t.is_empty() || t.eq_ignore_ascii_case("No operations.") {
+            continue;
+        }
+        let body = if let Some(rest) = t.strip_prefix("Uid mode:") {
+            in_uid_mode = true;
+            rest.trim()
+        } else {
+            t
+        };
+
+        let Some((op_raw, rest)) = body.split_once(':') else {
+            continue;
+        };
+        let op = op_raw.trim().to_string();
+        if op.is_empty()
+            || !op
+                .chars()
+                .all(|c| c.is_ascii_uppercase() || c == '_' || c.is_ascii_digit())
+        {
+            continue;
+        }
+        let mut mode: Option<String> = None;
+        let mut last_access: Option<String> = None;
+        let mut last_reject: Option<String> = None;
+        for (i, seg) in rest.split(';').enumerate() {
+            let s = seg.trim();
+            if i == 0 && !s.is_empty() {
+                mode = Some(s.to_ascii_lowercase());
+            } else if let Some(v) = s.strip_prefix("time=") {
+                last_access = Some(v.trim().to_string());
+            } else if let Some(v) = s.strip_prefix("rejectTime=") {
+                last_reject = Some(v.trim().to_string());
+            }
+        }
+        let Some(mode_val) = mode else {
+            continue;
+        };
+
+        if in_uid_mode
+            && last_access.is_none()
+            && last_reject.is_none()
+            && !rest.contains("duration=")
+        {
+            uid_modes.insert(op.clone(), mode_val.clone());
+            entries.entry(op.clone()).or_insert_with(|| AppOpEntry {
+                op,
+                uid_mode: Some(mode_val.clone()),
+                pkg_mode: None,
+                effective_mode: mode_val,
+                last_access: None,
+                last_reject: None,
+            });
+        } else {
+            in_uid_mode = false;
+            let uid_m = uid_modes.get(&op).cloned();
+            let effective = if mode_val == "default" {
+                uid_m.clone().unwrap_or_else(|| mode_val.clone())
+            } else {
+                mode_val.clone()
+            };
+            entries.insert(
+                op.clone(),
+                AppOpEntry {
+                    op,
+                    uid_mode: uid_m,
+                    pkg_mode: Some(mode_val),
+                    effective_mode: effective,
+                    last_access,
+                    last_reject,
+                },
+            );
+        }
+    }
+
+    entries.into_values().collect()
 }
 
 /// Pure parser for `dumpsys package <pkg>` output across Android 9–16 and major OEMs.
@@ -136,6 +342,14 @@ pub fn parse_dumpsys_package(
     dumpsys_raw: &str,
     mut apk_paths: Vec<String>,
 ) -> PackageDetails {
+    #[derive(Clone, Copy)]
+    enum PermSec {
+        None,
+        Requested,
+        Install,
+        Runtime,
+    }
+
     apk_paths.sort();
     apk_paths.dedup();
     let apk_paths_hash = compute_apk_paths_hash(&apk_paths);
@@ -153,7 +367,16 @@ pub fn parse_dumpsys_package(
     let mut user_installed = None;
     let mut user_enabled_state = None;
     let mut granted_permissions = Vec::new();
+    let mut declared_permissions = Vec::new();
+    let mut install_permissions = Vec::new();
+    let mut runtime_permissions: Vec<RuntimePermissionState> = Vec::new();
+    let mut denied_permissions = Vec::new();
+    let mut has_vpn_service = false;
+    let mut has_accessibility_service = false;
+    let mut has_notification_listener = false;
 
+    let mut perm_sec = PermSec::None;
+    let mut in_target_user_block = false;
     let user_prefix = format!("User {user_id}:");
     // Only inspect the active `Packages:` section (avoid picking up stale `Hidden system packages:`
     // version info for UpdatedSystem apps).
@@ -168,6 +391,102 @@ pub fn parse_dumpsys_package(
         }
         if in_hidden_section {
             continue;
+        }
+
+        if t.contains("android.permission.BIND_VPN_SERVICE") {
+            has_vpn_service = true;
+        }
+        if t.contains("android.permission.BIND_ACCESSIBILITY_SERVICE") {
+            has_accessibility_service = true;
+        }
+        if t.contains("android.permission.BIND_NOTIFICATION_LISTENER_SERVICE") {
+            has_notification_listener = true;
+        }
+
+        if t == "requested permissions:" {
+            perm_sec = PermSec::Requested;
+            continue;
+        } else if t == "install permissions:" {
+            perm_sec = PermSec::Install;
+            continue;
+        } else if t == "runtime permissions:" {
+            perm_sec = if in_target_user_block {
+                PermSec::Runtime
+            } else {
+                PermSec::None
+            };
+            continue;
+        } else if t.starts_with("User ") && t.contains(':') {
+            in_target_user_block = t.starts_with(&user_prefix);
+            perm_sec = PermSec::None;
+        } else if t.ends_with(':') && !t.contains("granted=") {
+            perm_sec = PermSec::None;
+        }
+
+        match perm_sec {
+            PermSec::Requested => {
+                if t.contains('.')
+                    && !t.contains(' ')
+                    && !declared_permissions.iter().any(|p| p == t)
+                {
+                    declared_permissions.push(t.to_string());
+                }
+            }
+            PermSec::Install => {
+                if let Some((perm, rest)) = t.split_once(':') {
+                    let perm = perm.trim();
+                    if perm.contains('.') {
+                        if rest.contains("granted=true") {
+                            if !install_permissions.iter().any(|p| p == perm) {
+                                install_permissions.push(perm.to_string());
+                            }
+                            if !granted_permissions.iter().any(|p| p == perm) {
+                                granted_permissions.push(perm.to_string());
+                            }
+                        } else if rest.contains("granted=false")
+                            && !denied_permissions.iter().any(|p| p == perm)
+                        {
+                            denied_permissions.push(perm.to_string());
+                        }
+                    }
+                }
+            }
+            PermSec::Runtime => {
+                if let Some((perm, rest)) = t.split_once(':') {
+                    let perm = perm.trim();
+                    if perm.contains('.') && rest.contains("granted=") {
+                        let granted = rest.contains("granted=true");
+                        let flags = parse_perm_flags(rest);
+                        let is_fixed = flags.iter().any(|f| {
+                            f.eq_ignore_ascii_case("SYSTEM_FIXED")
+                                || f.eq_ignore_ascii_case("POLICY_FIXED")
+                        });
+                        if let Some(existing) =
+                            runtime_permissions.iter_mut().find(|r| r.name == perm)
+                        {
+                            existing.granted = granted;
+                            existing.flags = flags;
+                            existing.is_fixed = is_fixed;
+                        } else {
+                            runtime_permissions.push(RuntimePermissionState {
+                                name: perm.to_string(),
+                                granted,
+                                flags,
+                                is_fixed,
+                            });
+                        }
+                        if granted {
+                            if !granted_permissions.iter().any(|p| p == perm) {
+                                granted_permissions.push(perm.to_string());
+                            }
+                            denied_permissions.retain(|p| p != perm);
+                        } else if !denied_permissions.iter().any(|p| p == perm) {
+                            denied_permissions.push(perm.to_string());
+                        }
+                    }
+                }
+            }
+            PermSec::None => {}
         }
 
         if version_name.is_none()
@@ -230,6 +549,10 @@ pub fn parse_dumpsys_package(
     }
 
     granted_permissions.sort();
+    declared_permissions.sort();
+    install_permissions.sort();
+    denied_permissions.sort();
+    runtime_permissions.sort_by(|a, b| a.name.cmp(&b.name));
 
     PackageDetails {
         package_id: package_id.clone(),
@@ -249,7 +572,33 @@ pub fn parse_dumpsys_package(
         user_installed,
         user_enabled_state,
         granted_permissions,
+        declared_permissions,
+        install_permissions,
+        runtime_permissions,
+        denied_permissions,
+        app_ops: Vec::new(),
+        standby_bucket: None,
+        storage_bytes: None,
+        has_vpn_service,
+        has_accessibility_service,
+        has_notification_listener,
     }
+}
+
+fn parse_perm_flags(rest: &str) -> Vec<String> {
+    let Some(start) = rest.find("flags=[") else {
+        return Vec::new();
+    };
+    let after = &rest[start + "flags=[".len()..];
+    let Some(end) = after.find(']') else {
+        return Vec::new();
+    };
+    after[..end]
+        .split('|')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string)
+        .collect()
 }
 
 /// Computes a hex SHA-256 digest over sorted APK paths (base + splits) for cache invalidation.

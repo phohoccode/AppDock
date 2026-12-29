@@ -61,6 +61,21 @@ export function SettingsPage() {
   const [tcpipPort, setTcpipPort] = useState('5555');
   const [tcpipConfirmed, setTcpipConfirmed] = useState(false);
   const [enablingTcpip, setEnablingTcpip] = useState(false);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const updateResult = useAppStore((s) => s.updateCheckResult);
+  const setUpdateResult = useAppStore((s) => s.setUpdateCheckResult);
+
+  const handleCheckUpdate = async () => {
+    setCheckingUpdate(true);
+    try {
+      const res = await desktopApi.checkAppUpdate();
+      setUpdateResult(res);
+    } catch (e) {
+      pushToast({ level: 'error', en: String(e), vi: String(e) });
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
   const [gplAck, setGplAck] = useState(false);
   const [licenseOpen, setLicenseOpen] = useState(false);
   const [diagOpen, setDiagOpen] = useState(false);
@@ -694,6 +709,65 @@ export function SettingsPage() {
               </p>
             </div>
           </AppleDisclosure>
+        </AppleCard>
+
+        {/* 6. Software Updates (User-Initiated, Zero Telemetry) */}
+        <AppleCard>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="type-headline text-[var(--text-primary)]">
+                {t(lang, 'Software Updates', 'Cập nhật phần mềm')}
+              </h2>
+              <p className="mt-0.5 text-[12.5px] text-[var(--text-muted)]">
+                {t(
+                  lang,
+                  'Checks GitHub Releases only when you click. Never downloads or runs installers automatically.',
+                  'Chỉ kiểm tra GitHub Releases khi bạn nhấn nút. Không bao giờ tự tải hoặc chạy tệp cài đặt.',
+                )}
+              </p>
+            </div>
+            <AppleButton
+              variant="secondary"
+              disabled={checkingUpdate}
+              icon={
+                checkingUpdate ? (
+                  <Loader2 size={14} className="animate-spin text-[var(--accent)]" />
+                ) : (
+                  <Download size={14} className="text-[var(--text-muted)]" />
+                )
+              }
+              onClick={() => void handleCheckUpdate()}
+            >
+              {checkingUpdate
+                ? t(lang, 'Checking...', 'Đang kiểm tra...')
+                : t(lang, 'Check for Updates', 'Kiểm tra cập nhật')}
+            </AppleButton>
+          </div>
+          {updateResult && (
+            <div className="mt-3 rounded-[10px] bg-[var(--bg-surface)] border border-[var(--border)] px-3 py-2.5 text-[12.5px] flex flex-col gap-1">
+              <div className="font-semibold text-[var(--text-primary)]">
+                {updateResult.updateAvailable
+                  ? t(
+                      lang,
+                      `Update available: ${updateResult.latestVersion} (current ${updateResult.currentVersion})`,
+                      `Có bản mới: ${updateResult.latestVersion} (hiện tại ${updateResult.currentVersion})`,
+                    )
+                  : t(
+                      lang,
+                      `You are up to date (${updateResult.currentVersion})`,
+                      `Bạn đang dùng bản mới nhất (${updateResult.currentVersion})`,
+                    )}
+              </div>
+              {updateResult.changelogExcerpt && (
+                <p className="text-[var(--text-muted)] whitespace-pre-line leading-snug">
+                  {updateResult.changelogExcerpt}
+                </p>
+              )}
+              <div className="text-[11.5px] text-[var(--text-muted)] break-all">
+                {updateResult.releaseUrl}
+              </div>
+            </div>
+          )}
         </AppleCard>
       </div>
     </div>

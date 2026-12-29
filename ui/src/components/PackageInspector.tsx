@@ -3,12 +3,14 @@ import {
   Ban,
   Copy,
   Download,
+  ExternalLink,
   FolderOpen,
   LayoutGrid,
   Loader2,
   Lock,
   Play,
   RotateCcw,
+  ShieldAlert,
   Square,
   Trash2,
   X,
@@ -17,11 +19,29 @@ import { motion } from 'motion/react';
 import { desktopApi } from '../api/tauri';
 import { formatBytes, originLabel, t, tierLabel } from '../lib/i18n';
 import { INSTANT_TRANSITION, SPRING_SHEET } from '../lib/motion';
-import { formatPermissionList } from '../lib/permissions';
+import {
+  PERMISSION_GROUPS,
+  classifyPermissionGroup,
+  formatPermission,
+  formatPermissionList,
+} from '../lib/permissions';
 import { useAppStore } from '../store/useAppStore';
-import type { ActionItemInput, ClassificationTier } from '../types/ipc';
+import type {
+  ActionItemInput,
+  AppOpMode,
+  ClassificationTier,
+  ControlAction,
+  ManagedAppOp,
+  StandbyBucket,
+} from '../types/ipc';
 import { AppIcon } from './AppIcon';
-import { AppleButton, AppleDisclosure, AppleIconButton, PillBadge } from './AppleControls';
+import {
+  AppleButton,
+  AppleDisclosure,
+  AppleIconButton,
+  PillBadge,
+  SegmentedControl,
+} from './AppleControls';
 
 function tierTone(tier: ClassificationTier) {
   switch (tier) {
@@ -60,11 +80,33 @@ export function PackageInspector({
   const batchRunning = useAppStore((s) => s.batchProgress.running);
   const loadingPackages = useAppStore((s) => s.loadingPackages);
   const dryRunLoading = useAppStore((s) => s.dryRunLoading);
+  const safetyMode = useAppStore((s) => s.safetyMode);
+  const setControlPlanPreview = useAppStore((s) => s.setControlPlanPreview);
+  const storageOverview = useAppStore((s) => s.storageOverview);
   const reduced = useAppStore((s) => s.reducedEffects);
   const pushToast = useAppStore((s) => s.pushToast);
 
+  const [subTab, setSubTab] = useState<'overview' | 'privacy' | 'storage'>('overview');
   const [permsOpen, setPermsOpen] = useState(false);
   const [techOpen, setTechOpen] = useState(false);
+  const [controlBusy, setControlBusy] = useState(false);
+
+  const requestControl = async (action: ControlAction) => {
+    if (!focusedPackage) return;
+    setControlBusy(true);
+    try {
+      const plan = await desktopApi.buildControlPlan({
+        packageId: focusedPackage,
+        mode: safetyMode,
+        action,
+      });
+      setControlPlanPreview(plan);
+    } catch (e) {
+      pushToast({ level: 'error', en: String(e), vi: String(e) });
+    } finally {
+      setControlBusy(false);
+    }
+  };
 
   const row = rows.find((r) => r.packageId === focusedPackage) ?? null;
 
@@ -91,6 +133,7 @@ export function PackageInspector({
   useEffect(() => {
     setPermsOpen(false);
     setTechOpen(false);
+    setSubTab('overview');
   }, [focusedPackage]);
 
   if (!row) {
@@ -226,7 +269,279 @@ export function PackageInspector({
           tone={row.safetyLocked ? 'danger' : tierTone(row.tier)}
         />
         <PillBadge label={originLabel(row.origin, lang)} tone="neutral" />
+        {details?.risk?.popupAdCandidate && (
+          <PillBadge label={t(lang, 'Ad Risk', 'Nghi quảng cáo')} tone="warning" />
+        )}
       </div>
+
+      {/* Compact 3-Tab Sub-Navigation (keeps Inspector serene & uncluttered) */}
+      <div className="mt-3">
+        <SegmentedControl
+          layoutId="inspector-sub-tab"
+          ariaLabel={t(lang, 'Inspector sections', 'Mục chi tiết ứng dụng')}
+          value={subTab}
+          onChange={setSubTab}
+          options={[
+            { value: 'overview', label: t(lang, 'Overview', 'Tổng quan') },
+            { value: 'privacy', label: t(lang, 'Privacy', 'Quyền') },
+            { value: 'storage', label: t(lang, 'Storage', 'Lưu trữ') },
+          ]}
+        />
+      </div>
+
+      {subTab === 'privacy' && (
+        <div className="mt-3.5 flex flex-col gap-3">
+          {details?.risk && (
+            <div className="rounded-[var(--radius-inner)] bg-[var(--bg-surface)] border border-[var(--border)] p-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-[13px] font-semibold text-[var(--text-primary)]">
+                  <ShieldAlert size={14} className={details.risk.level === 'low' ? 'text-[var(--success)]' : 'text-[var(--warning)]'} />
+                  <span>{t(lang, 'Privacy & Risk Summary', 'Phân tích quyền & rủi ro')}</span>
+                </div>
+                <PillBadge
+                  label={
+                    details.risk.level === 'high'
+                      ? t(lang, 'High', 'Cao')
+                      : details.risk.level === 'elevated'
+                        ? t(lang, 'Elevated', 'Đáng chú ý')
+                        : details.risk.level === 'moderate'
+                          ? t(lang, 'Moderate', 'Trung bình')
+                          : t(lang, 'Low', 'Thấp')
+                  }
+                  tone={
+                    details.risk.level === 'high'
+                      ? 'danger'
+                      : details.risk.level === 'elevated'
+                        ? 'warning'
+                        : details.risk.level === 'low'
+                          ? 'success'
+                          : 'neutral'
+                  }
+                />
+              </div>
+              {details.risk.findings.length === 0 ? (
+                <p className="mt-1.5 type-footnote text-[var(--text-muted)]">
+                  {t(
+                    lang,
+                    'No notable privacy or pop-up ad signals detected. (Analyzer only — not an antivirus.)',
+                    'Không phát hiện dấu hiệu đáng chú ý. (Chỉ phân tích rủi ro, không phải diệt virus.)',
+                  )}
+                </p>
+              ) : (
+                <ul className="mt-2 flex flex-col gap-1.5 text-[12px]">
+                  {details.risk.findings.map((f) => (
+                    <li key={f.code} className="leading-snug">
+                      <div className="font-semibold text-[var(--text-primary)]">
+                        {lang === 'vi' ? f.titleVi : f.titleEn}
+                      </div>
+                      <div className="text-[var(--text-muted)]">
+                        {lang === 'vi' ? f.evidenceVi : f.evidenceEn}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+
+          {/* Runtime Permissions (Grant / Revoke routed through Safety Engine!) */}
+          <div className="rounded-[var(--radius-inner)] bg-[var(--bg-surface)] border border-[var(--border)] p-3">
+            <div className="text-[13px] font-semibold text-[var(--text-primary)] mb-2">
+              {t(lang, 'Runtime Permissions', 'Quyền có thể bật/tắt')} (
+              {details?.runtimePermissions?.length ?? 0})
+            </div>
+            {!details ? (
+              <p className="type-footnote text-[var(--text-muted)]">
+                {t(lang, 'Loading permissions...', 'Đang tải danh sách quyền...')}
+              </p>
+            ) : (details.runtimePermissions?.length ?? 0) === 0 ? (
+              <p className="type-footnote text-[var(--text-muted)]">
+                {t(lang, 'No toggleable runtime permissions.', 'Không có quyền runtime để bật/tắt.')}
+              </p>
+            ) : (
+              <div className="flex flex-col gap-2">
+                {(details.runtimePermissions ?? []).map((rt) => {
+                  const formatted = formatPermission(rt.name, lang);
+                  const grp = PERMISSION_GROUPS[classifyPermissionGroup(rt.name)];
+                  return (
+                    <div
+                      key={rt.name}
+                      className="flex items-center justify-between gap-2 text-[12px]"
+                      title={rt.name}
+                    >
+                      <div className="min-w-0">
+                        <div className="text-[var(--text-primary)] truncate leading-snug">
+                          {formatted.label}
+                        </div>
+                        <div className="text-[11px] text-[var(--text-muted)]">
+                          {lang === 'vi' ? grp.labelVi : grp.labelEn}
+                          {rt.isFixed ? ` · ${t(lang, 'System Fixed', 'Hệ thống khóa')}` : ''}
+                        </div>
+                      </div>
+                      <AppleButton
+                        variant={rt.granted ? 'toggle' : 'secondary'}
+                        size="compact"
+                        active={rt.granted}
+                        disabled={controlBusy || busy || rt.isFixed || row.safetyLocked}
+                        onClick={() =>
+                          void requestControl(
+                            rt.granted
+                              ? { kind: 'revokeRuntimePermission', permission: rt.name }
+                              : { kind: 'grantRuntimePermission', permission: rt.name },
+                          )
+                        }
+                      >
+                        {rt.granted ? t(lang, 'On', 'Bật') : t(lang, 'Off', 'Tắt')}
+                      </AppleButton>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div className="text-[11.5px] text-[var(--text-muted)] tabular-nums">
+            {t(lang, 'Declared', 'Khai báo')}: {details?.declaredPermissions?.length ?? 0} ·{' '}
+            {t(lang, 'Granted', 'Đã cấp')}: {details?.grantedPermissions?.length ?? 0} ·{' '}
+            {t(lang, 'Denied', 'Đã từ chối')}: {details?.deniedPermissions?.length ?? 0}
+          </div>
+        </div>
+      )}
+
+      {subTab === 'storage' && (
+        <div className="mt-3.5 flex flex-col gap-3">
+          {(() => {
+            const st = details?.storageBytes ?? storageOverview?.packages[row.packageId];
+            return (
+              <div className="rounded-[var(--radius-inner)] bg-[var(--bg-surface)] border border-[var(--border)] p-3 flex flex-col gap-1.5 text-[13px]">
+                <div className="font-semibold text-[var(--text-primary)] mb-0.5">
+                  {t(lang, 'Storage Breakdown', 'Dung lượng chi tiết')}
+                </div>
+                <KvRow
+                  label={t(lang, 'APK File Size', 'Tệp APK')}
+                  value={details?.totalApkSizeBytes != null ? formatBytes(details.totalApkSizeBytes) : '—'}
+                />
+                <KvRow
+                  label={t(lang, 'App Size', 'Dung lượng app')}
+                  value={st?.appBytes != null ? formatBytes(st.appBytes) : t(lang, 'Load storage first', 'Chưa đo')}
+                />
+                <KvRow
+                  label={t(lang, 'User Data', 'Dữ liệu người dùng')}
+                  value={st?.dataBytes != null ? formatBytes(st.dataBytes) : t(lang, 'Load storage first', 'Chưa đo')}
+                />
+                <KvRow
+                  label={t(lang, 'Cache', 'Bộ nhớ tạm')}
+                  value={st?.cacheBytes != null ? formatBytes(st.cacheBytes) : t(lang, 'Load storage first', 'Chưa đo')}
+                />
+              </div>
+            );
+          })()}
+
+          <div className="flex flex-wrap items-center gap-2">
+            <AppleButton
+              variant="secondary"
+              disabled={controlBusy || busy || !details?.clearCacheSupported || row.safetyLocked}
+              title={
+                details?.clearCacheSupported === false
+                  ? t(
+                      lang,
+                      'Unsupported on Android below 13 (never falls back to Clear Data).',
+                      'Android dưới 13 không hỗ trợ xóa riêng bộ nhớ tạm.',
+                    )
+                  : undefined
+              }
+              onClick={() => void requestControl({ kind: 'clearCache' })}
+            >
+              {details?.clearCacheSupported === false
+                ? t(lang, 'Cache Clear Unsupported', 'Không hỗ trợ xóa tạm')
+                : t(lang, 'Clear Cache', 'Xóa bộ nhớ tạm')}
+            </AppleButton>
+            <AppleButton
+              variant="danger"
+              disabled={controlBusy || busy || row.safetyLocked}
+              onClick={() => void requestControl({ kind: 'clearData' })}
+            >
+              {t(lang, 'Clear Data...', 'Xóa dữ liệu...')}
+            </AppleButton>
+          </div>
+
+          {/* Standby Bucket */}
+          <div className="rounded-[var(--radius-inner)] bg-[var(--bg-surface)] border border-[var(--border)] p-3 flex flex-col gap-2">
+            <div className="text-[13px] font-semibold text-[var(--text-primary)]">
+              {t(lang, 'Background Standby Limit', 'Giới hạn chạy nền')}
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {(
+                [
+                  ['active', t(lang, 'Active', 'Hoạt động')],
+                  ['workingSet', t(lang, 'Working', 'Bình thường')],
+                  ['frequent', t(lang, 'Frequent', 'Thường dùng')],
+                  ['rare', t(lang, 'Rare', 'Ít dùng')],
+                  ['restricted', t(lang, 'Restricted', 'Hạn chế')],
+                ] as Array<[StandbyBucket, string]>
+              ).map(([b, lbl]) => (
+                <AppleButton
+                  key={b}
+                  variant={details?.standbyBucket === b ? 'toggle' : 'secondary'}
+                  size="compact"
+                  active={details?.standbyBucket === b}
+                  disabled={controlBusy || busy || row.safetyLocked}
+                  onClick={() => void requestControl({ kind: 'setStandbyBucket', bucket: b })}
+                >
+                  {lbl}
+                </AppleButton>
+              ))}
+            </div>
+          </div>
+
+          {/* Allowlisted Special Permissions (AppOps) */}
+          <div className="rounded-[var(--radius-inner)] bg-[var(--bg-surface)] border border-[var(--border)] p-3 flex flex-col gap-2">
+            <div className="text-[13px] font-semibold text-[var(--text-primary)]">
+              {t(lang, 'Special Controls (AppOps)', 'Quyền đặc biệt')}
+            </div>
+            {(
+              [
+                ['systemAlertWindow', 'SYSTEM_ALERT_WINDOW', t(lang, 'Draw over apps', 'Hiển thị đè màn hình')],
+                ['requestInstallPackages', 'REQUEST_INSTALL_PACKAGES', t(lang, 'Install other apps', 'Cài ứng dụng khác')],
+                ['runInBackground', 'RUN_IN_BACKGROUND', t(lang, 'Run in background', 'Chạy nền')],
+              ] as Array<[ManagedAppOp, string, string]>
+            ).map(([opKey, rawOp, lbl]) => {
+              const curMode =
+                details?.appOps?.find((o) => o.op === rawOp)?.effectiveMode ?? 'default';
+              return (
+                <div key={opKey} className="flex items-center justify-between gap-2 text-[12px]">
+                  <div className="min-w-0">
+                    <div className="text-[var(--text-primary)] truncate">{lbl}</div>
+                    <div className="text-[11px] text-[var(--text-muted)]">{curMode}</div>
+                  </div>
+                  <select
+                    aria-label={lbl}
+                    disabled={controlBusy || busy || row.safetyLocked}
+                    value={['allow', 'ignore', 'deny', 'default', 'foreground'].includes(curMode) ? curMode : 'default'}
+                    onChange={(e) =>
+                      void requestControl({
+                        kind: 'setAppOp',
+                        op: opKey,
+                        mode: e.target.value as AppOpMode,
+                      })
+                    }
+                    className="h-[28px] px-2 rounded-[var(--radius-badge)] bg-[var(--input-bg)] border border-[var(--input-border)] text-[12px] text-[var(--text-primary)] cursor-pointer"
+                  >
+                    <option value="allow">{t(lang, 'Allow', 'Cho phép')}</option>
+                    <option value="ignore">{t(lang, 'Ignore', 'Bỏ qua')}</option>
+                    <option value="deny">{t(lang, 'Deny', 'Từ chối')}</option>
+                    <option value="foreground">{t(lang, 'Foreground', 'Khi mở app')}</option>
+                    <option value="default">{t(lang, 'Default', 'Mặc định')}</option>
+                  </select>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {subTab === 'overview' && (
+      <>
 
       {/* Protected Banner */}
       {row.safetyLocked && (
@@ -358,6 +673,19 @@ export function PackageInspector({
               onClick={() => void handleExport(false)}
             >
               {t(lang, 'Export APK', 'Xuất APK')}
+            </AppleButton>
+            <AppleButton
+              variant="secondary"
+              disabled={loadingPackages || batchRunning}
+              icon={<ExternalLink size={14} className="text-[var(--text-muted)]" />}
+              title={t(
+                lang,
+                'Open Android App Info screen on the phone',
+                'Mở trang Thông tin ứng dụng ngay trên điện thoại',
+              )}
+              onClick={() => void desktopApi.openAppInfo(row.packageId)}
+            >
+              {t(lang, 'Phone Settings', 'Mở cài đặt máy')}
             </AppleButton>
           </div>
         )}
@@ -494,6 +822,8 @@ export function PackageInspector({
           </div>
         </AppleDisclosure>
       </div>
+      </>
+      )}
     </motion.aside>
   );
 }

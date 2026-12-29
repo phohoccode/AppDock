@@ -31,5 +31,5 @@ pub use types::{
 pub use updater::{
     CatalogKind, CatalogManager, CatalogSourceOrigin, InstalledCatalogInfo,
     OFFICIAL_UAD_NG_JSON_URL, OFFICIAL_UAD_NG_REPO_URL, SignatureStatus,
-    SignedAppDockCatalogEnvelope, sha256_hex, verify_ed25519_signature,
+    SignedAppDockCatalogEnvelope, fetch_bounded_https, sha256_hex, verify_ed25519_signature,
 };

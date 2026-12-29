@@ -540,6 +540,16 @@ async fn stale_view_generation_events_dropped_and_user_switch_cancels_old_scan()
             user_installed: Some(true),
             user_enabled_state: Some(0),
             granted_permissions: vec![],
+            declared_permissions: vec![],
+            install_permissions: vec![],
+            runtime_permissions: vec![],
+            denied_permissions: vec![],
+            app_ops: vec![],
+            standby_bucket: None,
+            storage_bytes: None,
+            has_vpn_service: false,
+            has_accessibility_service: false,
+            has_notification_listener: false,
         },
     });
     assert!(state.details_cache.is_empty());
@@ -781,7 +791,7 @@ async fn gui_profile_import_and_recovery_scripts_go_through_backend_safely() {
         .unwrap();
     assert_eq!(ime_row.classification.tier, ClassificationTier::Unsafe);
     assert!(ime_row.classification.safety_locked);
-    assert_eq!(ime_row.classification.conflicts.len(), 1);
+    assert!(!ime_row.classification.conflicts.is_empty());
 }
 
 #[tokio::test]

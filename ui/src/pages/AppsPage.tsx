@@ -81,6 +81,14 @@ export function AppsPage({
   const rows = useAppStore((s) => s.rows);
   const counts = useAppStore((s) => s.counts);
   const loadingPackages = useAppStore((s) => s.loadingPackages);
+  const loadingStorage = useAppStore((s) => s.loadingStorage);
+  const setLoadingStorage = useAppStore((s) => s.setLoadingStorage);
+  const storageOverview = useAppStore((s) => s.storageOverview);
+  const setStorageOverview = useAppStore((s) => s.setStorageOverview);
+  const setRiskSignals = useAppStore((s) => s.setRiskSignals);
+  const showStorageColumn = useAppStore((s) => s.showStorageColumn);
+  const showCacheColumn = useAppStore((s) => s.showCacheColumn);
+  const toggleColumnVisibility = useAppStore((s) => s.toggleColumnVisibility);
   const searchQuery = useAppStore((s) => s.searchQuery);
   const setSearchQuery = useAppStore((s) => s.setSearchQuery);
   const categoryFilter = useAppStore((s) => s.categoryFilter);
@@ -121,6 +129,32 @@ export function AppsPage({
       }
     } catch (e) {
       pushToast({ level: 'error', en: String(e), vi: String(e) });
+    }
+  };
+
+  const handleScanStorageAndRisk = async () => {
+    setLoadingStorage(true);
+    try {
+      const [ov, sig] = await Promise.all([
+        desktopApi.loadStorageOverview(),
+        desktopApi.loadRiskSignals(),
+      ]);
+      setStorageOverview(ov);
+      setRiskSignals(sig);
+      if (!showStorageColumn) toggleColumnVisibility('storage');
+      pushToast({
+        level: 'success',
+        en: ov.supported
+          ? `Loaded storage stats for ${Object.keys(ov.packages).length} app(s) and privacy signals.`
+          : 'Privacy signals loaded (device did not report per-app diskstats).',
+        vi: ov.supported
+          ? `Đã đo dung lượng cho ${Object.keys(ov.packages).length} ứng dụng và quét tín hiệu quyền.`
+          : 'Đã quét tín hiệu quyền (thiết bị không báo chi tiết dung lượng từng app).',
+      });
+    } catch (e) {
+      pushToast({ level: 'error', en: String(e), vi: String(e) });
+    } finally {
+      setLoadingStorage(false);
     }
   };
 
@@ -360,6 +394,33 @@ export function AppsPage({
               >
                 {t(lang, 'Removed', 'Đã gỡ')} ({counts.uninstalledForUser})
               </AppleButton>
+              <span className="h-4 w-px bg-[var(--border)]" />
+              <AppleButton
+                variant="secondary"
+                size="compact"
+                disabled={!activeDevice || loadingStorage || loadingPackages}
+                onClick={() => void handleScanStorageAndRisk()}
+              >
+                {loadingStorage
+                  ? t(lang, 'Measuring...', 'Đang đo...')
+                  : storageOverview
+                    ? t(lang, 'Refresh Storage & Risk', 'Đo lại dung lượng & quyền')
+                    : t(lang, 'Load Storage & Risk', 'Đo dung lượng & rủi ro')}
+              </AppleButton>
+              <AppleCheckbox
+                size="sm"
+                checked={showStorageColumn}
+                onChange={() => toggleColumnVisibility('storage')}
+                label={t(lang, 'Storage col', 'Cột dung lượng')}
+                className="text-[var(--text-primary)]"
+              />
+              <AppleCheckbox
+                size="sm"
+                checked={showCacheColumn}
+                onChange={() => toggleColumnVisibility('cache')}
+                label={t(lang, 'Cache col', 'Cột bộ nhớ tạm')}
+                className="text-[var(--text-primary)]"
+              />
             </motion.div>
           )}
         </AnimatePresence>

@@ -211,3 +211,68 @@ export function formatPermissionList(raws: string[], lang: Language): FriendlyPe
   });
   return items;
 }
+
+export type PermissionGroupId =
+  | 'camera'
+  | 'microphone'
+  | 'location'
+  | 'contacts'
+  | 'sms'
+  | 'callLogs'
+  | 'files'
+  | 'notifications'
+  | 'accessibility'
+  | 'overlay'
+  | 'installApps'
+  | 'background'
+  | 'deviceAdmin'
+  | 'other';
+
+export interface PermissionGroupInfo {
+  id: PermissionGroupId;
+  labelEn: string;
+  labelVi: string;
+}
+
+export const PERMISSION_GROUPS: Record<PermissionGroupId, PermissionGroupInfo> = {
+  camera: { id: 'camera', labelEn: 'Camera', labelVi: 'Máy ảnh' },
+  microphone: { id: 'microphone', labelEn: 'Microphone', labelVi: 'Micrô' },
+  location: { id: 'location', labelEn: 'Location', labelVi: 'Vị trí' },
+  contacts: { id: 'contacts', labelEn: 'Contacts', labelVi: 'Danh bạ' },
+  sms: { id: 'sms', labelEn: 'SMS & MMS', labelVi: 'Tin nhắn SMS/MMS' },
+  callLogs: { id: 'callLogs', labelEn: 'Call Logs & Phone', labelVi: 'Cuộc gọi' },
+  files: { id: 'files', labelEn: 'Files & Media', labelVi: 'Tệp & Ảnh/Video' },
+  notifications: { id: 'notifications', labelEn: 'Notifications', labelVi: 'Thông báo' },
+  accessibility: { id: 'accessibility', labelEn: 'Accessibility', labelVi: 'Trợ năng' },
+  overlay: { id: 'overlay', labelEn: 'Display Over Apps', labelVi: 'Hiển thị đè màn hình' },
+  installApps: { id: 'installApps', labelEn: 'Install Unknown Apps', labelVi: 'Cài ứng dụng khác' },
+  background: { id: 'background', labelEn: 'Background Activity', labelVi: 'Chạy nền' },
+  deviceAdmin: { id: 'deviceAdmin', labelEn: 'Device Admin', labelVi: 'Quản trị thiết bị' },
+  other: { id: 'other', labelEn: 'Other Permissions', labelVi: 'Quyền khác' },
+};
+
+export function classifyPermissionGroup(raw: string): PermissionGroupId {
+  const p = raw.toUpperCase();
+  if (p.includes('CAMERA')) return 'camera';
+  if (p.includes('RECORD_AUDIO') || p.includes('MICROPHONE')) return 'microphone';
+  if (p.includes('LOCATION')) return 'location';
+  if (p.includes('CONTACTS')) return 'contacts';
+  if (p.includes('SMS') || p.includes('MMS')) return 'sms';
+  if (p.includes('CALL_LOG') || p.includes('CALL_PHONE') || p.includes('ANSWER_PHONE')) return 'callLogs';
+  if (p.includes('STORAGE') || p.includes('READ_MEDIA_')) return 'files';
+  if (p.includes('NOTIFICATION')) return 'notifications';
+  if (p.includes('ACCESSIBILITY')) return 'accessibility';
+  if (p.includes('SYSTEM_ALERT_WINDOW')) return 'overlay';
+  if (p.includes('REQUEST_INSTALL_PACKAGES')) return 'installApps';
+  if (p.includes('DEVICE_ADMIN') || p.includes('BIND_DEVICE_ADMIN')) return 'deviceAdmin';
+  if (
+    p.includes('BOOT_COMPLETED') ||
+    p.includes('WAKE_LOCK') ||
+    p.includes('FOREGROUND_SERVICE') ||
+    p.includes('BATTERY_OPTIMIZATIONS') ||
+    p.includes('BACKGROUND')
+  ) {
+    return 'background';
+  }
+  return 'other';
+}

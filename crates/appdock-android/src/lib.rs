@@ -9,15 +9,23 @@
 pub mod details;
 pub mod device;
 pub mod error;
+pub mod metadata;
 pub mod package_id;
 pub mod scanner;
 pub mod user;
 
-pub use details::{PackageDetails, inspect_package_details, parse_dumpsys_package};
+pub use details::{
+    AppOpEntry, PackageDetails, RuntimePermissionState, StandbyBucket, inspect_package_details,
+    parse_appops_output, parse_dumpsys_package, parse_standby_bucket,
+};
 pub use device::{
     DeviceFingerprint, LogicalDevice, RomFamily, deduplicate_devices, probe_device_fingerprint,
 };
 pub use error::{AndroidError, AndroidResult};
+pub use metadata::{
+    DeviceRiskSignals, PackageStorageBytes, StorageOverview, parse_device_risk_signals,
+    parse_diskstats, probe_device_risk_signals, probe_storage_overview,
+};
 pub use package_id::PackageId;
 pub use scanner::{
     PackageInstallState, PackageListMembership, PackageOrigin, PackageScanReport,

@@ -679,7 +679,7 @@ fn decode_hex_fixed<const N: usize>(hex: &str) -> Option<[u8; N]> {
 }
 
 #[allow(deprecated)] // Intentional pure-ring TLS provider to avoid CMake/aws-lc-sys bloat on Windows GNU.
-fn fetch_bounded_https(url: &str, max_bytes: u64) -> ClassifyResult<Vec<u8>> {
+pub fn fetch_bounded_https(url: &str, max_bytes: u64) -> ClassifyResult<Vec<u8>> {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let config = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(30)))

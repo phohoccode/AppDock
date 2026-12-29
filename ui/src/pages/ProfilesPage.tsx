@@ -1,10 +1,10 @@
-import { useState } from 'react';
-import { Bookmark, Check, FolderOpen, Save } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Bookmark, Check, FolderOpen, Save, Sparkles } from 'lucide-react';
 import { desktopApi } from '../api/tauri';
 import { t } from '../lib/i18n';
 import { useAppStore } from '../store/useAppStore';
 import type { ActionItemInput } from '../types/ipc';
-import { AppleButton, AppleCard, AppleInput, FormRow } from '../components/AppleControls';
+import { AppleButton, AppleCard, AppleInput, FormRow, PillBadge } from '../components/AppleControls';
 
 export function ProfilesPage({
   onRequestDryRun,
@@ -18,6 +18,12 @@ export function ProfilesPage({
   const setActiveEval = useAppStore((s) => s.setActiveProfileEval);
   const batchRunning = useAppStore((s) => s.batchProgress.running);
   const dryRunLoading = useAppStore((s) => s.dryRunLoading);
+  const safetyMode = useAppStore((s) => s.safetyMode);
+  const downgradeInSafe = useAppStore((s) => s.downgradeSystemUninstallInSafe);
+  const setDryRunReport = useAppStore((s) => s.setDryRunReport);
+  const curatedProfiles = useAppStore((s) => s.curatedProfiles);
+  const setCuratedProfiles = useAppStore((s) => s.setCuratedProfiles);
+  const rowCount = useAppStore((s) => s.rows.length);
   const pushToast = useAppStore((s) => s.pushToast);
 
   const [name, setName] = useState('My App Cleanup');
@@ -25,6 +31,32 @@ export function ProfilesPage({
 
   const hasDev = Boolean(activeDevice);
   const selectedIds = Object.keys(selectedPackages);
+
+  useEffect(() => {
+    let active = true;
+    void desktopApi
+      .listCuratedProfiles()
+      .then((list) => {
+        if (active) setCuratedProfiles(list);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [activeDevice?.physicalSerial, rowCount, setCuratedProfiles]);
+
+  const handlePreviewCurated = async (profileId: string) => {
+    try {
+      const report = await desktopApi.previewCuratedProfile({
+        profileId,
+        mode: safetyMode,
+        downgradeSystemUninstall: downgradeInSafe,
+      });
+      setDryRunReport(report);
+    } catch (e) {
+      pushToast({ level: 'error', en: String(e), vi: String(e) });
+    }
+  };
 
   const handleSave = async (onlySelected: boolean) => {
     try {
@@ -199,6 +231,67 @@ export function ProfilesPage({
               )}
             </p>
           )}
+        </AppleCard>
+
+        {/* Built-in Curated Cleanup Profiles (Clean-Room Apache-2.0) */}
+        <AppleCard>
+          <div className="flex items-center gap-2 mb-1">
+            <Sparkles size={15} className="text-[var(--accent)]" />
+            <h2 className="type-headline text-[var(--text-primary)]">
+              {t(lang, 'Built-in Cleanup Templates', 'Bộ gợi ý dọn dẹp có sẵn')}
+            </h2>
+          </div>
+          <p className="text-[13px] text-[var(--text-muted)] mb-3">
+            {t(
+              lang,
+              'Curated clean-room presets (Apache-2.0). Clicking Preview never modifies your phone automatically — every change goes through Review Changes.',
+              'Các mẫu dọn dẹp sạch (Apache-2.0). Nhấn Xem trước không tự ý thay đổi máy — mọi thao tác đều qua bước Xác nhận an toàn.',
+            )}
+          </p>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            {curatedProfiles.map((p) => (
+              <div
+                key={p.id}
+                className="rounded-[var(--radius-inner)] bg-[var(--bg-surface)] border border-[var(--border)] p-3 flex flex-col justify-between gap-2"
+              >
+                <div>
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <span className="text-[13.5px] font-semibold text-[var(--text-primary)]">
+                      {lang === 'vi' ? p.nameVi : p.nameEn}
+                    </span>
+                    <div className="flex items-center gap-1">
+                      {p.targetRom && <PillBadge label={p.targetRom} tone="neutral" />}
+                      <PillBadge
+                        label={
+                          hasDev
+                            ? `${p.matchedOnDevice} ${t(lang, 'found', 'có sẵn')}`
+                            : `${p.candidateCount} ${t(lang, 'rules', 'mục')}`
+                        }
+                        tone={p.matchedOnDevice > 0 ? 'accent' : 'neutral'}
+                      />
+                    </div>
+                  </div>
+                  <p className="mt-1 text-[12px] text-[var(--text-muted)] leading-snug">
+                    {lang === 'vi' ? p.descriptionVi : p.descriptionEn}
+                  </p>
+                </div>
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <span className="text-[11px] text-[var(--text-muted)] truncate">
+                    {lang === 'vi' ? p.riskNoteVi : p.riskNoteEn}
+                  </span>
+                  <AppleButton
+                    variant="secondary"
+                    size="compact"
+                    disabled={!hasDev || p.matchedOnDevice === 0 || batchRunning || dryRunLoading}
+                    onClick={() => void handlePreviewCurated(p.id)}
+                  >
+                    {t(lang, 'Preview', 'Xem trước')}
+                  </AppleButton>
+                </div>
+              </div>
+            ))}
+          </div>
         </AppleCard>
       </div>
     </div>

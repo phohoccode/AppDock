@@ -52,9 +52,11 @@ AppDock speaks directly to the local ADB smart socket in pure Rust, never kills 
 | **Desktop v2 UI (Tauri v2 + React)** | **Available** | System/Light/Dark themes, English & Tiếng Việt, virtualized package table (`@tanstack/react-virtual`), right-click context menu, keyboard shortcuts (`Ctrl+1..4`, `Ctrl+K`, `Ctrl+I`, `Ctrl+R`), modal focus traps, and Hybrid `.png`/`.webp` APK icons served via strict `appdock-icon://` protocol cached in SQLite LRU (`50 MiB / 1,000 icons`). |
 | **APK & Split APK Install / Export** | **Available** | Installs single `.apk`, multi-split `.apk`, and `.apks`/`.xapk`/`.apkm` bundles with Zip-Slip, ZIP-bomb, header consistency, duplicate-split, and `AndroidManifest.xml` checks; explicit opt-in `-d`/`-g` flags and cooperative cancel. Exports `.apk`, `.apks`, or split folders with SHA-256 manifests. |
 | **Recovery Center & Debloat Profiles** | **Available** | Package State Snapshots + diff/selective restore, 1-click Undo proposals, Uninstalled System Apps browser, hardened `.bat`/`.sh` emergency scripts (verifies `ro.serialno`, target user & standard SDK `adb` paths), and portable `.appdock-profile.json` with cross-device warnings. |
-| **6-Tier Offline Classification & External Feed** | **Available** | Bundled clean-room `Apache-2.0` rules (52 baseline rules) + optional isolated user-consented **UAD-NG** (`GPL-3.0`) onboarding/import/HTTPS download with rollback and conflict transparency. `Unknown` is never assumed safe. |
-| **Companion CLI (`appdock-cli`)** | **Available** | Scriptable CLI sharing 100% of `appdock-core` and `SafetyEngine` (`devices`, `scan`, `classify`, `snapshot`, `plan`, `apply`, `reconcile`, `install`, `export`, `catalog`). |
-| **On-Device Read-Only DEX Agent** | **Planned (`v1.1+`)** | Optional helper for Adaptive/VectorDrawable icons and localized system labels (Pure-Shell remains the default). |
+| **6-Tier Offline Classification & External Feed** | **Available** | Bundled clean-room `Apache-2.0` rules (**412** rules across Google/AOSP, ColorOS, One UI, MIUI/HyperOS, Vivo, Carrier & Partner Preloads) + 9 built-in curated cleanup profiles + optional isolated user-consented **UAD-NG** (`GPL-3.0`). `Unknown` is never assumed safe. |
+| **Privacy Inspector & Risk Analyzer** | **Available** | Groups 13 permission categories (Declared / Granted / Denied), highlights sensitive combinations & pop-up ad patterns locally (NOT antivirus, zero auto-mutation), and maps 65+ Android permissions into plain EN/VI labels. |
+| **Runtime Permissions, AppOps & Storage** | **Available** | Safety-gated `pm grant`/`revoke` (blocks fixed/install-time perms), allowlisted AppOps (`Allow`/`Ignore`/`Deny`/`Default`/`Foreground`), Standby Buckets, `dumpsys diskstats` storage breakdown, **Clear Cache** (SDK 33+ `--cache-only`, never falls back to `pm clear`), and **Clear Data** (mandatory permanent data-loss ack). |
+| **Software Update Checker** | **Available** | User-initiated GitHub Releases semver check (zero telemetry, no auto-download or binary execution). |
+| **On-Device Read-Only DEX Helper** | **Source + Protocol Ready (`Pending JDK build`)** | Clean-room `dex-helper/` (`protocol_version = 1`, SHA-256 verified) with transparent fallback to the built-in Pure-Rust AXML/ARSC + `.png`/`.webp` extractor. |
 
 ---
 
@@ -227,6 +229,7 @@ Automated coverage includes **85 Rust unit and Mock ADB TCP integration tests** 
 - [Support & Help](SUPPORT.md)
 
 ### Architecture & Engineering Design
+- [DEX Helper & Metadata Architecture](docs/DEX_HELPER.md)
 - [Tech Stack & System Architecture](docs/TECH_STACK_AND_ARCHITECTURE.md)
 - [Safety & Recovery Design](docs/SAFETY_AND_RECOVERY.md)
 - [Android Package Management](docs/ANDROID_PACKAGE_MANAGEMENT.md)

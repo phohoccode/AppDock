@@ -88,14 +88,142 @@ export interface PackageRowDto {
   conflicts: ConflictDto[];
 }
 
+export interface PackageStorageBytesDto {
+  appBytes: number | null;
+  dataBytes: number | null;
+  cacheBytes: number | null;
+}
+
+export interface StorageOverviewDto {
+  supported: boolean;
+  packages: Record<string, PackageStorageBytesDto>;
+  dataFreeKb: number | null;
+  dataTotalKb: number | null;
+}
+
+export interface RuntimePermissionStateDto {
+  name: string;
+  granted: boolean;
+  flags: string[];
+  isFixed: boolean;
+}
+
+export interface AppOpEntryDto {
+  op: string;
+  uidMode: string | null;
+  pkgMode: string | null;
+  effectiveMode: string;
+  lastAccess: string | null;
+  lastReject: string | null;
+}
+
+export type StandbyBucket = 'active' | 'workingSet' | 'frequent' | 'rare' | 'restricted';
+export type RiskLevel = 'low' | 'moderate' | 'elevated' | 'high';
+
+export interface RiskFindingDto {
+  code: string;
+  severity: RiskLevel;
+  titleEn: string;
+  titleVi: string;
+  evidenceEn: string;
+  evidenceVi: string;
+}
+
+export interface AppRiskReportDto {
+  packageId: string;
+  level: RiskLevel;
+  score: number;
+  popupAdCandidate: boolean;
+  findings: RiskFindingDto[];
+}
+
+export interface RiskSignalsDto {
+  accessibilityPackages: string[];
+  notificationListenerPackages: string[];
+  deviceAdminPackages: string[];
+}
+
+export type ManagedAppOp =
+  | 'systemAlertWindow'
+  | 'requestInstallPackages'
+  | 'runInBackground'
+  | 'runAnyInBackground'
+  | 'postNotification'
+  | 'writeSettings'
+  | 'getUsageStats'
+  | 'startForeground';
+
+export type AppOpMode = 'allow' | 'ignore' | 'deny' | 'default' | 'foreground';
+
+export type ControlAction =
+  | { kind: 'grantRuntimePermission'; permission: string }
+  | { kind: 'revokeRuntimePermission'; permission: string }
+  | { kind: 'setAppOp'; op: ManagedAppOp; mode: AppOpMode }
+  | { kind: 'setStandbyBucket'; bucket: StandbyBucket }
+  | { kind: 'clearCache' }
+  | { kind: 'clearData' };
+
+export interface ControlPlanPreviewDto {
+  planId: string;
+  packageId: string;
+  userId: number;
+  deviceModel: string;
+  actionLabel: string;
+  previousState: string | null;
+  irreversible: boolean;
+  requiresDataLossAck: boolean;
+  requiresExpertAck: boolean;
+  warningEn: string | null;
+  warningVi: string | null;
+  adbCommands: string[];
+}
+
+export interface CuratedProfileSummaryDto {
+  id: string;
+  version: string;
+  nameEn: string;
+  nameVi: string;
+  descriptionEn: string;
+  descriptionVi: string;
+  riskNoteEn: string;
+  riskNoteVi: string;
+  provenance: string;
+  targetRom: string | null;
+  candidateCount: number;
+  matchedOnDevice: number;
+  matchedPackages: string[];
+}
+
+export interface UpdateCheckResultDto {
+  currentVersion: string;
+  latestVersion: string;
+  updateAvailable: boolean;
+  releaseUrl: string;
+  changelogExcerpt: string;
+  publishedAt: string | null;
+  sourceNote: string;
+}
+
 export interface PackageDetailsDto {
   packageId: string;
   versionName: string | null;
   versionCode: number | null;
+  minSdk?: number | null;
+  targetSdk?: number | null;
+  firstInstallTime?: string | null;
   totalApkSizeBytes: number | null;
   installerPackage: string | null;
   lastUpdateTime: string | null;
   grantedPermissions: string[];
+  declaredPermissions?: string[];
+  installPermissions?: string[];
+  runtimePermissions?: RuntimePermissionStateDto[];
+  deniedPermissions?: string[];
+  appOps?: AppOpEntryDto[];
+  standbyBucket?: StandbyBucket | null;
+  storageBytes?: PackageStorageBytesDto | null;
+  clearCacheSupported?: boolean;
+  risk?: AppRiskReportDto | null;
 }
 
 export interface CoverageDto {

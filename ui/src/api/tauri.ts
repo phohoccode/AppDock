@@ -5,12 +5,18 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import type {
   ActionItemInput,
   CatalogStatusDto,
+  ControlAction,
+  ControlPlanPreviewDto,
+  CuratedProfileSummaryDto,
   DryRunReportDto,
   InstallApksInput,
   ProfileEvalDto,
+  RiskSignalsDto,
   SafetyMode,
   SnapshotDiffDto,
+  StorageOverviewDto,
   UndoProposalDto,
+  UpdateCheckResultDto,
   WirelessServiceDto,
 } from '../types/ipc';
 
@@ -84,6 +90,25 @@ export const desktopApi = {
   discoverWirelessDevices: () => invoke<WirelessServiceDto[]>('discover_wireless_devices'),
   enableUsbTcpip: (input: { port: number; confirmed: boolean }) =>
     invoke<string>('enable_usb_tcpip', { input }),
+
+  // Phase 1-6 Advanced Application Management (strictly safety-gated in Rust)
+  loadStorageOverview: () => invoke<StorageOverviewDto>('load_storage_overview'),
+  loadRiskSignals: () => invoke<RiskSignalsDto>('load_risk_signals'),
+  listCuratedProfiles: () => invoke<CuratedProfileSummaryDto[]>('list_curated_profiles'),
+  previewCuratedProfile: (input: {
+    profileId: string;
+    mode: SafetyMode;
+    downgradeSystemUninstall: boolean;
+  }) => invoke<DryRunReportDto>('preview_curated_profile', input),
+  buildControlPlan: (input: { packageId: string; mode: SafetyMode; action: ControlAction }) =>
+    invoke<ControlPlanPreviewDto>('build_control_plan', { input }),
+  executeControlPlan: (input: {
+    planId: string;
+    dataLossAcknowledged: boolean;
+    expertAcknowledged: boolean;
+  }) => invoke<string>('execute_control_plan', { input }),
+  openAppInfo: (packageId: string) => invoke<void>('open_app_info', { packageId }),
+  checkAppUpdate: () => invoke<UpdateCheckResultDto>('check_app_update'),
 
   // Native OS file/folder pickers (only dialog plugin is granted!)
   pickApkFiles: async (): Promise<string[] | null> => {

@@ -13,7 +13,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { desktopApi } from '../api/tauri';
-import { shortOriginLabel, stateLabel, t, tierLabel } from '../lib/i18n';
+import { formatBytes, shortOriginLabel, stateLabel, t, tierLabel } from '../lib/i18n';
 import { useAppStore } from '../store/useAppStore';
 import type { ActionItemInput, ClassificationTier, PackageRowDto, SortColumn } from '../types/ipc';
 import { AppIcon } from './AppIcon';
@@ -58,7 +58,18 @@ export function PackageTable({
   const batchRunning = useAppStore((s) => s.batchProgress.running);
   const loadingPackages = useAppStore((s) => s.loadingPackages);
   const dryRunLoading = useAppStore((s) => s.dryRunLoading);
+  const storageOverview = useAppStore((s) => s.storageOverview);
+  const showStorageColumn = useAppStore((s) => s.showStorageColumn);
+  const showCacheColumn = useAppStore((s) => s.showCacheColumn);
   const pushToast = useAppStore((s) => s.pushToast);
+
+  const gridTemplate = useMemo(() => {
+    const parts = ['40px', 'minmax(140px,1fr)'];
+    if (showStorageColumn) parts.push('82px');
+    if (showCacheColumn) parts.push('74px');
+    parts.push('82px', '108px');
+    return parts.join(' ');
+  }, [showStorageColumn, showCacheColumn]);
 
   const parentRef = useRef<HTMLDivElement>(null);
   const requestedSetRef = useRef<Set<string>>(new Set());
@@ -310,7 +321,10 @@ export function PackageTable({
       className="apple-card-specular flex-1 min-h-0 flex flex-col rounded-[var(--radius-card)] border overflow-hidden"
     >
       {/* Sticky Header */}
-      <div className="h-[36px] shrink-0 grid grid-cols-[40px_minmax(140px,1fr)_82px_108px] items-center px-1 border-b border-[var(--border)] bg-[var(--bg-card)] select-none">
+      <div
+        style={{ gridTemplateColumns: gridTemplate }}
+        className="h-[36px] shrink-0 grid items-center px-1 border-b border-[var(--border)] bg-[var(--bg-card)] select-none"
+      >
         <div />
         <div className="px-2">
           <button
@@ -322,6 +336,16 @@ export function PackageTable({
             <span>{t(lang, 'App', 'Ứng dụng')}</span>
           </button>
         </div>
+        {showStorageColumn && (
+          <div className="px-2 type-footnote font-semibold text-[var(--text-muted)] text-right">
+            {t(lang, 'Storage', 'Dung lượng')}
+          </div>
+        )}
+        {showCacheColumn && (
+          <div className="px-2 type-footnote font-semibold text-[var(--text-muted)] text-right">
+            {t(lang, 'Cache', 'Tạm')}
+          </div>
+        )}
         <div className="px-2">
           <button
             type="button"
@@ -401,8 +425,9 @@ export function PackageTable({
                     width: '100%',
                     height: vRow.size,
                     transform: `translateY(${vRow.start}px)`,
+                    gridTemplateColumns: gridTemplate,
                   }}
-                  className={`grid grid-cols-[40px_minmax(140px,1fr)_82px_108px] items-center px-1 cursor-pointer transition-colors duration-100 ${
+                  className={`grid items-center px-1 cursor-pointer transition-colors duration-100 ${
                     isFocused
                       ? 'bg-[var(--accent-soft)]'
                       : striped
@@ -458,6 +483,27 @@ export function PackageTable({
                       </span>
                     </div>
                   </div>
+
+                  {showStorageColumn && (
+                    <div className="px-2 text-right type-footnote text-[var(--text-muted)] tabular-nums truncate">
+                      {(() => {
+                        const st = storageOverview?.packages[row.packageId];
+                        if (!st) return '—';
+                        const total =
+                          (st.appBytes ?? 0) + (st.dataBytes ?? 0) + (st.cacheBytes ?? 0);
+                        return total > 0 ? formatBytes(total) : '—';
+                      })()}
+                    </div>
+                  )}
+
+                  {showCacheColumn && (
+                    <div className="px-2 text-right type-footnote text-[var(--text-muted)] tabular-nums truncate">
+                      {(() => {
+                        const c = storageOverview?.packages[row.packageId]?.cacheBytes;
+                        return c != null && c > 0 ? formatBytes(c) : '—';
+                      })()}
+                    </div>
+                  )}
 
                   {/* Status Badge */}
                   <div className="px-2 flex items-center">

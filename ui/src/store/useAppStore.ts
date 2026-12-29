@@ -8,8 +8,10 @@ import type {
   CatalogInfoDto,
   CategoryFilter,
   ClassificationTier,
+  ControlPlanPreviewDto,
   CountsDto,
   CoverageDto,
+  CuratedProfileSummaryDto,
   DeviceDto,
   DeviceSelectedDto,
   DevicesUpdatedDto,
@@ -27,13 +29,16 @@ import type {
   PackageRowDto,
   PackagesLoadedDto,
   ProfileEvalDto,
+  RiskSignalsDto,
   SafetyMode,
   ServerInfoDto,
   SnapshotDiffDto,
   SnapshotDto,
   SortColumn,
+  StorageOverviewDto,
   ThemeMode,
   UndoProposalDto,
+  UpdateCheckResultDto,
   UserDto,
 } from '../types/ipc';
 
@@ -240,6 +245,18 @@ export interface AppStoreState {
   catalogUpdating: boolean;
   uadBannerDismissed: boolean;
 
+  // Phase 1-6 Metadata, Privacy, Curated Profiles & Controls
+  storageOverview: StorageOverviewDto | null;
+  loadingStorage: boolean;
+  riskSignals: RiskSignalsDto | null;
+  curatedProfiles: CuratedProfileSummaryDto[];
+  controlPlanPreview: ControlPlanPreviewDto | null;
+  updateCheckResult: UpdateCheckResultDto | null;
+  showStorageColumn: boolean;
+  showCacheColumn: boolean;
+  showVersionColumn: boolean;
+  showInstallerColumn: boolean;
+
   // Toasts
   toasts: ToastItem[];
 
@@ -276,6 +293,13 @@ export interface AppStoreState {
   setActiveSnapshotDiff: (d: SnapshotDiffDto | null) => void;
   setActiveUndoProposal: (u: UndoProposalDto | null) => void;
   setActiveProfileEval: (p: ProfileEvalDto | null) => void;
+  setStorageOverview: (ov: StorageOverviewDto | null) => void;
+  setLoadingStorage: (v: boolean) => void;
+  setRiskSignals: (sig: RiskSignalsDto | null) => void;
+  setCuratedProfiles: (list: CuratedProfileSummaryDto[]) => void;
+  setControlPlanPreview: (plan: ControlPlanPreviewDto | null) => void;
+  setUpdateCheckResult: (res: UpdateCheckResultDto | null) => void;
+  toggleColumnVisibility: (col: 'storage' | 'cache' | 'version' | 'installer') => void;
   pushToast: (notice: NoticeDto) => void;
   dismissToast: (id: number) => void;
 
@@ -373,6 +397,16 @@ export function createInitialStoreState(overrides?: Partial<PersistedPrefs>) {
     installedCatalogs: [] as CatalogInfoDto[],
     catalogUpdating: false,
     uadBannerDismissed: false,
+    storageOverview: null as StorageOverviewDto | null,
+    loadingStorage: false,
+    riskSignals: null as RiskSignalsDto | null,
+    curatedProfiles: [] as CuratedProfileSummaryDto[],
+    controlPlanPreview: null as ControlPlanPreviewDto | null,
+    updateCheckResult: null as UpdateCheckResultDto | null,
+    showStorageColumn: false,
+    showCacheColumn: false,
+    showVersionColumn: false,
+    showInstallerColumn: false,
 
     toasts: [] as ToastItem[],
   };
@@ -472,6 +506,19 @@ export const useAppStore = create<AppStoreState>((set) => ({
   setActiveSnapshotDiff: (activeSnapshotDiff) => set({ activeSnapshotDiff }),
   setActiveUndoProposal: (activeUndoProposal) => set({ activeUndoProposal }),
   setActiveProfileEval: (activeProfileEval) => set({ activeProfileEval }),
+  setStorageOverview: (storageOverview) => set({ storageOverview }),
+  setLoadingStorage: (loadingStorage) => set({ loadingStorage }),
+  setRiskSignals: (riskSignals) => set({ riskSignals }),
+  setCuratedProfiles: (curatedProfiles) => set({ curatedProfiles }),
+  setControlPlanPreview: (controlPlanPreview) => set({ controlPlanPreview }),
+  setUpdateCheckResult: (updateCheckResult) => set({ updateCheckResult }),
+  toggleColumnVisibility: (col) =>
+    set((s) => {
+      if (col === 'storage') return { showStorageColumn: !s.showStorageColumn };
+      if (col === 'cache') return { showCacheColumn: !s.showCacheColumn };
+      if (col === 'version') return { showVersionColumn: !s.showVersionColumn };
+      return { showInstallerColumn: !s.showInstallerColumn };
+    }),
   pushToast: (notice) =>
     set((s) => {
       const id = toastCounter++;
@@ -533,6 +580,9 @@ export const useAppStore = create<AppStoreState>((set) => ({
         detailsErrors: {},
         inspectingPackages: {},
         iconStates: {},
+        storageOverview: null,
+        riskSignals: null,
+        controlPlanPreview: null,
         pendingDryRunItems: null,
         dryRunReport: null,
         activeSnapshotDiff: null,

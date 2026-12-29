@@ -6,35 +6,44 @@
 
 use crate::dto::{
     ActiveTaskDto, ApkInstallStatusDto, BatchFinishedDto, BatchProgressDto, CatalogInfoDto,
-    CatalogStatusDto, CountsDto, CoverageDto, DeviceDto, DeviceSelectedDto, DevicesUpdatedDto,
-    DryRunReportDto, DryRunRequestInput, DynamicProtectionDto, ExecutePlanInput, ExportApkInput,
+    CatalogStatusDto, ControlPlanRequestInput, CountsDto, CoverageDto, DeviceDto,
+    DeviceSelectedDto, DevicesUpdatedDto, DryRunReportDto, DryRunRequestInput,
+    DynamicProtectionDto, ExecuteControlPlanInput, ExecutePlanInput, ExportApkInput,
     ExportProfileInput, HistoryLoadedDto, HistoryOperationDto, IconEventDto, NoticeDto,
     PackageDeltaDto, PackageDetailsDto, PackageRowDto, PackagesLoadedDto, ProfileEvalDto,
-    ServerInfoDto, SnapshotDiffDto, SnapshotDto, UndoProposalDto, UserDto, WirelessServiceDto,
-    humanize_package_id, notice_from_export, notice_from_reconcile, notice_from_recovery_scripts,
-    origin_str, parse_export_format, parse_package_action, parse_safety_mode, state_str,
+    RiskSignalsDto, ServerInfoDto, SnapshotDiffDto, SnapshotDto, StorageOverviewDto,
+    UndoProposalDto, UserDto, WirelessServiceDto, humanize_package_id, notice_from_export,
+    notice_from_reconcile, notice_from_recovery_scripts, origin_str, parse_export_format,
+    parse_package_action, parse_safety_mode, state_str,
 };
 use appdock_adb::{
     AdbClient, AdbConnectionKind, AdbDeviceState, AdbTransport, discover_wireless_services,
 };
 use appdock_android::{
-    DeviceFingerprint, LogicalDevice, PackageId, PackageOrigin, ScannedPackage,
-    deduplicate_devices, discover_users, inspect_package_details, probe_device_fingerprint,
+    DeviceFingerprint, DeviceRiskSignals, LogicalDevice, PackageId, PackageOrigin, ScannedPackage,
+    StorageOverview, deduplicate_devices, discover_users, inspect_package_details,
+    probe_device_fingerprint, probe_device_risk_signals, probe_storage_overview,
     scan_packages_for_user,
 };
-use appdock_classify::{CatalogManager, ClassificationEngine, OFFICIAL_UAD_NG_JSON_URL};
+use appdock_classify::{
+    CatalogManager, ClassificationEngine, OFFICIAL_UAD_NG_JSON_URL, fetch_bounded_https,
+};
 use appdock_core::{
-    AUTO_ICON_MAX_APK_USB_BYTES, AUTO_ICON_MAX_APK_WIFI_BYTES, ApkExporter, ApkInstallOptions,
-    ApkInstallOutcome, ApkInstaller, BatchExecutor, DeviceLockRegistry, DryRunPlanner,
-    ExecutionOptions, ICON_CACHE_MAX_BYTES, ICON_CACHE_MAX_ENTRIES, MANUAL_ICON_MAX_APK_BYTES,
-    ProfileEngine, RecoveryEngine, SinglePackageLiveState, SnapshotEngine, StepExecutionOutcome,
-    compute_icon_cache_key_scoped, extract_icon_and_label_from_apk_file, force_stop_package,
-    launch_package, load_cached_app_label, load_cached_icon_png_bytes,
+    APPDOCK_RELEASES_API_URL, AUTO_ICON_MAX_APK_USB_BYTES, AUTO_ICON_MAX_APK_WIFI_BYTES,
+    ApkExporter, ApkInstallOptions, ApkInstallOutcome, ApkInstaller, BatchExecutor,
+    CuratedProfileSummary, DeviceLockRegistry, DryRunPlanner, ExecutionOptions,
+    ICON_CACHE_MAX_BYTES, ICON_CACHE_MAX_ENTRIES, MANUAL_ICON_MAX_APK_BYTES, ProfileEngine,
+    RecoveryEngine, SinglePackageLiveState, SnapshotEngine, StepExecutionOutcome,
+    UpdateCheckResult, analyze_app_risk, build_control_preview, compute_icon_cache_key_scoped,
+    execute_control_plan, extract_icon_and_label_from_apk_file, force_stop_package, launch_package,
+    list_curated_profiles, load_cached_app_label, load_cached_icon_png_bytes,
+    open_app_info_settings, parse_release_response_bytes, resolve_curated_profile_candidates,
     verify_device_physical_serial, verify_single_package_state,
 };
 use appdock_safety::{
-    DynamicProtectionSnapshot, OperationTarget, PackageAction, PlanItemRequest, PlanRequest,
-    ValidatedExecutionPlan, probe_dynamic_protections,
+    ControlAcknowledgments, ControlPlanPreview, DynamicProtectionSnapshot, OperationTarget,
+    PackageAction, PlanItemRequest, PlanRequest, ValidatedControlPlan, ValidatedExecutionPlan,
+    probe_dynamic_protections, validate_control_plan,
 };
 use appdock_store::{AppDockStore, IconCacheEntry};
 use serde::Serialize;
@@ -218,6 +227,35 @@ pub enum BackendCmd {
     },
     GetCatalogStatus {
         reply: oneshot::Sender<CatalogStatusDto>,
+    },
+    LoadStorageOverview {
+        reply: oneshot::Sender<Result<StorageOverviewDto, String>>,
+    },
+    LoadRiskSignals {
+        reply: oneshot::Sender<Result<RiskSignalsDto, String>>,
+    },
+    ListCuratedProfiles {
+        reply: oneshot::Sender<Vec<CuratedProfileSummary>>,
+    },
+    PreviewCuratedProfile {
+        profile_id: String,
+        mode: String,
+        downgrade_system_uninstall: bool,
+        reply: oneshot::Sender<Result<DryRunReportDto, String>>,
+    },
+    BuildControlPlan {
+        input: ControlPlanRequestInput,
+        reply: oneshot::Sender<Result<ControlPlanPreview, String>>,
+    },
+    ExecuteControlPlan {
+        input: ExecuteControlPlanInput,
+        reply: oneshot::Sender<Result<String, String>>,
+    },
+    OpenAppInfo {
+        package_id: PackageId,
+    },
+    CheckAppUpdate {
+        reply: oneshot::Sender<Result<UpdateCheckResult, String>>,
     },
 }
 
@@ -482,6 +520,71 @@ impl DesktopController {
         rx.await
             .map_err(|_| "Backend closed before TCP/IP enable finished".to_string())?
     }
+
+    pub async fn load_storage_overview(&self) -> Result<StorageOverviewDto, String> {
+        let (tx, rx) = oneshot::channel();
+        self.send(BackendCmd::LoadStorageOverview { reply: tx })?;
+        rx.await
+            .map_err(|_| "Backend closed before storage overview finished".to_string())?
+    }
+
+    pub async fn load_risk_signals(&self) -> Result<RiskSignalsDto, String> {
+        let (tx, rx) = oneshot::channel();
+        self.send(BackendCmd::LoadRiskSignals { reply: tx })?;
+        rx.await
+            .map_err(|_| "Backend closed before risk scan finished".to_string())?
+    }
+
+    pub async fn list_curated_profiles(&self) -> Result<Vec<CuratedProfileSummary>, String> {
+        let (tx, rx) = oneshot::channel();
+        self.send(BackendCmd::ListCuratedProfiles { reply: tx })?;
+        rx.await
+            .map_err(|_| "Backend closed before curated profiles loaded".to_string())
+    }
+
+    pub async fn preview_curated_profile(
+        &self,
+        profile_id: String,
+        mode: String,
+        downgrade_system_uninstall: bool,
+    ) -> Result<DryRunReportDto, String> {
+        let (tx, rx) = oneshot::channel();
+        self.send(BackendCmd::PreviewCuratedProfile {
+            profile_id,
+            mode,
+            downgrade_system_uninstall,
+            reply: tx,
+        })?;
+        rx.await
+            .map_err(|_| "Backend closed before profile preview finished".to_string())?
+    }
+
+    pub async fn build_control_plan(
+        &self,
+        input: ControlPlanRequestInput,
+    ) -> Result<ControlPlanPreview, String> {
+        let (tx, rx) = oneshot::channel();
+        self.send(BackendCmd::BuildControlPlan { input, reply: tx })?;
+        rx.await
+            .map_err(|_| "Backend closed before control preview finished".to_string())?
+    }
+
+    pub async fn execute_control_plan(
+        &self,
+        input: ExecuteControlPlanInput,
+    ) -> Result<String, String> {
+        let (tx, rx) = oneshot::channel();
+        self.send(BackendCmd::ExecuteControlPlan { input, reply: tx })?;
+        rx.await
+            .map_err(|_| "Backend closed before control execution finished".to_string())?
+    }
+
+    pub async fn check_app_update(&self) -> Result<UpdateCheckResult, String> {
+        let (tx, rx) = oneshot::channel();
+        self.send(BackendCmd::CheckAppUpdate { reply: tx })?;
+        rx.await
+            .map_err(|_| "Backend closed before update check finished".to_string())?
+    }
 }
 
 /// Persistent `host:track-devices-l` hotplug watcher that notifies [`DesktopActor`]
@@ -558,6 +661,10 @@ struct DesktopActor {
     cached_labels: HashMap<String, String>,
     /// Sealed execution plans live strictly inside Rust — NEVER exposed to frontend JS.
     pending_plans: HashMap<String, ValidatedExecutionPlan>,
+    /// Sealed control plans (permissions / AppOps / standby / Clear Cache / Clear Data).
+    pending_control_plans: HashMap<String, ValidatedControlPlan>,
+    cached_storage: Option<StorageOverview>,
+    cached_risk_signals: Option<DeviceRiskSignals>,
     view_cancel: CancellationToken,
     active_batch_cancel: Arc<StdMutex<Option<CancellationToken>>>,
 }
@@ -599,6 +706,9 @@ impl DesktopActor {
             last_packages: Vec::new(),
             cached_labels: HashMap::new(),
             pending_plans: HashMap::new(),
+            pending_control_plans: HashMap::new(),
+            cached_storage: None,
+            cached_risk_signals: None,
             view_cancel: CancellationToken::new(),
             active_batch_cancel,
         }
@@ -631,6 +741,9 @@ impl DesktopActor {
         self.view_cancel.cancel();
         self.view_cancel = CancellationToken::new();
         self.pending_plans.clear();
+        self.pending_control_plans.clear();
+        self.cached_storage = None;
+        self.cached_risk_signals = None;
         self.active_view_gen.fetch_add(1, Ordering::SeqCst) + 1
     }
 
@@ -734,6 +847,254 @@ impl DesktopActor {
             BackendCmd::GetCatalogStatus { reply } => {
                 let _ = reply.send(self.current_catalog_status(false));
             }
+            BackendCmd::LoadStorageOverview { reply } => {
+                let res = self.cmd_load_storage_overview().await;
+                let _ = reply.send(res);
+            }
+            BackendCmd::LoadRiskSignals { reply } => {
+                let res = self.cmd_load_risk_signals().await;
+                let _ = reply.send(res);
+            }
+            BackendCmd::ListCuratedProfiles { reply } => {
+                let list =
+                    list_curated_profiles(self.selected_device.as_ref(), &self.last_packages);
+                let _ = reply.send(list);
+            }
+            BackendCmd::PreviewCuratedProfile {
+                profile_id,
+                mode,
+                downgrade_system_uninstall,
+                reply,
+            } => {
+                let res = self
+                    .cmd_preview_curated_profile(&profile_id, &mode, downgrade_system_uninstall)
+                    .await;
+                let _ = reply.send(res);
+            }
+            BackendCmd::BuildControlPlan { input, reply } => {
+                let res = self.cmd_build_control_plan(input).await;
+                let _ = reply.send(res);
+            }
+            BackendCmd::ExecuteControlPlan { input, reply } => {
+                let res = self.cmd_execute_control_plan(input).await;
+                let _ = reply.send(res);
+            }
+            BackendCmd::OpenAppInfo { package_id } => {
+                self.cmd_open_app_info(&package_id).await;
+            }
+            BackendCmd::CheckAppUpdate { reply } => {
+                tokio::spawn(async move {
+                    let res = tokio::task::spawn_blocking(|| {
+                        let bytes = fetch_bounded_https(APPDOCK_RELEASES_API_URL, 256 * 1024)
+                            .map_err(|e| format!("Could not check updates: {e}"))?;
+                        parse_release_response_bytes(env!("CARGO_PKG_VERSION"), &bytes)
+                    })
+                    .await
+                    .unwrap_or_else(|e| Err(format!("Update check task failed: {e}")));
+                    let _ = reply.send(res);
+                });
+            }
+        }
+    }
+
+    async fn cmd_load_storage_overview(&mut self) -> Result<StorageOverviewDto, String> {
+        let Some(dev) = self.selected_device.clone() else {
+            return Err("Connect a device first.".into());
+        };
+        let ov = probe_storage_overview(
+            self.transport.as_ref(),
+            &dev.transport_serial,
+            self.view_cancel.clone(),
+        )
+        .await
+        .map_err(|e| format!("Storage scan failed: {e}"))?;
+        self.cached_storage = Some(ov.clone());
+        Ok(StorageOverviewDto::from(ov))
+    }
+
+    async fn cmd_load_risk_signals(&mut self) -> Result<RiskSignalsDto, String> {
+        let (Some(dev), Some(uid)) = (self.selected_device.clone(), self.selected_user_id) else {
+            return Err("Connect a device first.".into());
+        };
+        let sig = probe_device_risk_signals(
+            self.transport.as_ref(),
+            &dev.transport_serial,
+            uid,
+            dev.sdk_int,
+            self.view_cancel.clone(),
+        )
+        .await
+        .map_err(|e| format!("Risk signal scan failed: {e}"))?;
+        let dto = RiskSignalsDto::from(&sig);
+        self.cached_risk_signals = Some(sig);
+        Ok(dto)
+    }
+
+    async fn cmd_preview_curated_profile(
+        &mut self,
+        profile_id: &str,
+        mode: &str,
+        downgrade_system_uninstall: bool,
+    ) -> Result<DryRunReportDto, String> {
+        let cands = resolve_curated_profile_candidates(profile_id, &self.last_packages)?;
+        if cands.is_empty() {
+            return Err(
+                "No matching enabled apps from this profile were found on this device.".into(),
+            );
+        }
+        let items = cands
+            .into_iter()
+            .map(|(pid, act)| crate::dto::ActionItemInput {
+                package_id: pid.as_str().to_string(),
+                action: match act {
+                    PackageAction::Enable => "enable",
+                    PackageAction::UninstallForUser { keep_data: true } => "removeKeepData",
+                    PackageAction::UninstallForUser { keep_data: false } => "remove",
+                    PackageAction::RestoreExisting => "restore",
+                    PackageAction::UninstallSystemUpdate => "resetUpdates",
+                    PackageAction::Disable => "disable",
+                }
+                .to_string(),
+            })
+            .collect();
+        self.cmd_build_dry_run(DryRunRequestInput {
+            items,
+            mode: mode.to_string(),
+            downgrade_system_uninstall,
+        })
+        .await
+    }
+
+    async fn cmd_build_control_plan(
+        &mut self,
+        input: ControlPlanRequestInput,
+    ) -> Result<ControlPlanPreview, String> {
+        let (Some(dev), Some(uid)) = (self.selected_device.clone(), self.selected_user_id) else {
+            return Err("Select a device and profile first.".into());
+        };
+        let mode = parse_safety_mode(&input.mode)?;
+        let pid =
+            PackageId::parse(&input.package_id).map_err(|e| format!("Invalid package ID: {e}"))?;
+        let live_pkg = self
+            .last_packages
+            .iter()
+            .find(|p| p.package_id == pid)
+            .cloned()
+            .ok_or_else(|| format!("Package '{}' not found on active profile.", pid.as_str()))?;
+        let dynamic = probe_dynamic_protections(
+            self.transport.as_ref(),
+            &dev.transport_serial,
+            uid,
+            dev.sdk_int,
+            self.view_cancel.clone(),
+        )
+        .await
+        .map_err(|e| format!("Dynamic safety check failed: {e}"))?;
+        let mut details = inspect_package_details(
+            self.transport.as_ref(),
+            &dev.transport_serial,
+            &pid,
+            uid,
+            dev.sdk_int,
+            self.view_cancel.clone(),
+        )
+        .await
+        .ok();
+        if let Some(ref mut d) = details
+            && let Some(ref ov) = self.cached_storage
+        {
+            d.storage_bytes = ov.packages.get(pid.as_str()).copied();
+        }
+        let target = OperationTarget {
+            physical_serial: dev.physical_serial.clone(),
+            transport_serial: dev.transport_serial.clone(),
+            session_generation: self.session_gen.load(Ordering::SeqCst),
+            user_id: uid,
+        };
+        let plan = validate_control_plan(
+            &target,
+            mode,
+            &dev,
+            &live_pkg,
+            details.as_ref(),
+            &dynamic,
+            input.action,
+            jiff::Timestamp::now(),
+        )
+        .map_err(|e| e.to_string())?;
+        let preview = build_control_preview(&plan);
+        self.pending_control_plans
+            .insert(preview.plan_id.clone(), plan);
+        Ok(preview)
+    }
+
+    async fn cmd_execute_control_plan(
+        &mut self,
+        input: ExecuteControlPlanInput,
+    ) -> Result<String, String> {
+        let Some(plan) = self.pending_control_plans.remove(&input.plan_id) else {
+            return Err("Control preview expired or already used. Please review again.".into());
+        };
+        let ack = ControlAcknowledgments {
+            data_loss_acknowledged: input.data_loss_acknowledged,
+            expert_acknowledged: input.expert_acknowledged,
+        };
+        let sess = self.session_gen.load(Ordering::SeqCst);
+        let pid = plan.package_id().clone();
+        let display = self.resolve_display_name(pid.as_str());
+        let label = plan.action().as_journal_label();
+        let res = execute_control_plan(
+            self.transport.as_ref(),
+            &mut self.store,
+            &self.locks,
+            &plan,
+            &ack,
+            sess,
+            Duration::from_secs(20),
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+        self.emit(
+            "appdock://notice",
+            &NoticeDto::success(
+                format!("Updated {display} ({label} -> {res})."),
+                format!("Đã cập nhật {display} thành công."),
+            ),
+        );
+        self.cmd_inspect_package(pid);
+        self.cmd_refresh_history();
+        Ok(res)
+    }
+
+    async fn cmd_open_app_info(&mut self, package_id: &PackageId) {
+        let (Some(dev), Some(uid)) = (self.selected_device.clone(), self.selected_user_id) else {
+            return;
+        };
+        let display = self.resolve_display_name(package_id.as_str());
+        match open_app_info_settings(
+            self.transport.as_ref(),
+            &dev.transport_serial,
+            package_id,
+            uid,
+            dev.sdk_int,
+            self.view_cancel.clone(),
+        )
+        .await
+        {
+            Ok(()) => self.emit(
+                "appdock://notice",
+                &NoticeDto::info(
+                    format!("Opened {display} settings on device."),
+                    format!("Đã mở cài đặt của {display} trên điện thoại."),
+                ),
+            ),
+            Err(e) => self.emit(
+                "appdock://notice",
+                &NoticeDto::error(
+                    format!("Could not open app settings: {e}"),
+                    format!("Không thể mở cài đặt ứng dụng: {e}"),
+                ),
+            ),
         }
     }
 
@@ -1032,6 +1393,16 @@ impl DesktopActor {
         let sem = Arc::clone(&self.inspect_sem);
         let sink = Arc::clone(&self.sink);
         let active_gen = Arc::clone(&self.active_view_gen);
+        let scanned_opt = self
+            .last_packages
+            .iter()
+            .find(|p| p.package_id == package_id)
+            .cloned();
+        let cached_storage = self
+            .cached_storage
+            .as_ref()
+            .and_then(|ov| ov.packages.get(package_id.as_str()).copied());
+        let cached_signals = self.cached_risk_signals.clone();
 
         tokio::spawn(async move {
             let Ok(_permit) = sem.acquire_owned().await else {
@@ -1050,12 +1421,16 @@ impl DesktopActor {
             )
             .await
             {
-                Ok(details) => {
+                Ok(mut details) => {
+                    details.storage_bytes = cached_storage;
+                    let risk = scanned_opt.as_ref().map(|sp| {
+                        analyze_app_risk(sp, Some(&details), cached_signals.as_ref(), None)
+                    });
                     if !cancel.is_cancelled()
                         && active_gen.load(Ordering::SeqCst) == view_gen
                         && let Ok(val) = serde_json::to_value(serde_json::json!({
                             "viewGen": view_gen,
-                            "details": PackageDetailsDto::from(&details),
+                            "details": PackageDetailsDto::from_details(&details, dev.sdk_int, risk),
                         }))
                     {
                         sink.emit_json("appdock://package-details", val);

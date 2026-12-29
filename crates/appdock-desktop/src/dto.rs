@@ -8,16 +8,18 @@
 
 use appdock_adb::{AdbConnectionKind, AdbServerInfo, WirelessAdbService, WirelessServiceKind};
 use appdock_android::{
-    AndroidUser, DeviceFingerprint, LogicalDevice, PackageDetails, PackageInstallState,
-    PackageOrigin, PackageStateCounts, ScannedPackage,
+    AndroidUser, AppOpEntry, DeviceFingerprint, DeviceRiskSignals, LogicalDevice, PackageDetails,
+    PackageInstallState, PackageOrigin, PackageStateCounts, PackageStorageBytes,
+    RuntimePermissionState, ScannedPackage, StandbyBucket, StorageOverview,
 };
 use appdock_classify::{
     ClassificationResult, ClassificationTier, CoverageSummary, InstalledCatalogInfo,
 };
 use appdock_core::{
-    ApkExportFormat, ApkExportReport, ApkInstallOutcome, ApkInstallReport, BatchExecutionReport,
-    BatchProgressUpdate, BatchStepPhase, DryRunReport, ProfileEvaluation, ReconciliationReport,
-    SnapshotDiff, StepExecutionOutcome, UndoPlanProposal, WrittenRecoveryScripts,
+    ApkExportFormat, ApkExportReport, ApkInstallOutcome, ApkInstallReport, AppRiskReport,
+    BatchExecutionReport, BatchProgressUpdate, BatchStepPhase, CuratedProfileSummary, DryRunReport,
+    ProfileEvaluation, ReconciliationReport, SnapshotDiff, StepExecutionOutcome, UndoPlanProposal,
+    UpdateCheckResult, WrittenRecoveryScripts,
 };
 use appdock_safety::{
     DynamicProtectionSnapshot, PackageAction, Reversibility, SafetyMode, SafetyWarning,
@@ -241,25 +243,118 @@ pub struct PackageDetailsDto {
     pub package_id: String,
     pub version_name: Option<String>,
     pub version_code: Option<i64>,
+    pub min_sdk: Option<u32>,
+    pub target_sdk: Option<u32>,
+    pub first_install_time: Option<String>,
     pub total_apk_size_bytes: Option<u64>,
     pub installer_package: Option<String>,
     pub last_update_time: Option<String>,
     pub granted_permissions: Vec<String>,
+    pub declared_permissions: Vec<String>,
+    pub install_permissions: Vec<String>,
+    pub runtime_permissions: Vec<RuntimePermissionState>,
+    pub denied_permissions: Vec<String>,
+    pub app_ops: Vec<AppOpEntry>,
+    pub standby_bucket: Option<StandbyBucket>,
+    pub storage_bytes: Option<PackageStorageBytes>,
+    pub clear_cache_supported: bool,
+    pub risk: Option<AppRiskReport>,
 }
 
-impl From<&PackageDetails> for PackageDetailsDto {
-    fn from(d: &PackageDetails) -> Self {
+impl PackageDetailsDto {
+    pub fn from_details(d: &PackageDetails, sdk_int: u32, risk: Option<AppRiskReport>) -> Self {
         Self {
             package_id: d.package_id.as_str().to_string(),
             version_name: d.version_name.clone(),
             version_code: d.version_code,
+            min_sdk: d.min_sdk,
+            target_sdk: d.target_sdk,
+            first_install_time: d.first_install_time.clone(),
             total_apk_size_bytes: d.total_apk_size_bytes,
             installer_package: d.installer_package.clone(),
             last_update_time: d.last_update_time.clone(),
             granted_permissions: d.granted_permissions.clone(),
+            declared_permissions: d.declared_permissions.clone(),
+            install_permissions: d.install_permissions.clone(),
+            runtime_permissions: d.runtime_permissions.clone(),
+            denied_permissions: d.denied_permissions.clone(),
+            app_ops: d.app_ops.clone(),
+            standby_bucket: d.standby_bucket,
+            storage_bytes: d.storage_bytes,
+            clear_cache_supported: sdk_int == 0 || sdk_int >= 33,
+            risk,
         }
     }
 }
+
+impl From<&PackageDetails> for PackageDetailsDto {
+    fn from(d: &PackageDetails) -> Self {
+        Self::from_details(d, 0, None)
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ControlPlanRequestInput {
+    pub package_id: String,
+    pub mode: String,
+    pub action: appdock_safety::ControlAction,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExecuteControlPlanInput {
+    pub plan_id: String,
+    pub data_loss_acknowledged: bool,
+    pub expert_acknowledged: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StorageOverviewDto {
+    pub supported: bool,
+    pub packages: std::collections::HashMap<String, PackageStorageBytes>,
+    pub data_free_kb: Option<u64>,
+    pub data_total_kb: Option<u64>,
+}
+
+impl From<StorageOverview> for StorageOverviewDto {
+    fn from(s: StorageOverview) -> Self {
+        Self {
+            supported: s.supported,
+            packages: s.packages,
+            data_free_kb: s.data_free_kb,
+            data_total_kb: s.data_total_kb,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RiskSignalsDto {
+    pub accessibility_packages: Vec<String>,
+    pub notification_listener_packages: Vec<String>,
+    pub device_admin_packages: Vec<String>,
+}
+
+impl From<&DeviceRiskSignals> for RiskSignalsDto {
+    fn from(s: &DeviceRiskSignals) -> Self {
+        Self {
+            accessibility_packages: s.accessibility_packages.iter().cloned().collect(),
+            notification_listener_packages: s
+                .notification_listener_packages
+                .iter()
+                .cloned()
+                .collect(),
+            device_admin_packages: s.device_admin_packages.iter().cloned().collect(),
+        }
+    }
+}
+
+#[allow(dead_code)]
+pub type _CuratedProfileReexport = CuratedProfileSummary;
+#[allow(dead_code)]
+pub type _UpdateCheckReexport = UpdateCheckResult;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]

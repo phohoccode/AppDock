@@ -105,6 +105,14 @@ pub fn run() {
             commands::pair_wireless,
             commands::discover_wireless_devices,
             commands::enable_usb_tcpip,
+            commands::load_storage_overview,
+            commands::load_risk_signals,
+            commands::list_curated_profiles,
+            commands::preview_curated_profile,
+            commands::build_control_plan,
+            commands::execute_control_plan,
+            commands::open_app_info,
+            commands::check_app_update,
         ])
         .run(tauri::generate_context!());
 

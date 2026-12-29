@@ -10,12 +10,17 @@
 //! - Sealed [`ValidatedExecutionPlan`] that can ONLY be created by [`SafetyEngine::validate_plan`]
 
 pub mod blocklist;
+pub mod controls;
 pub mod engine;
 pub mod error;
 pub mod plan;
 pub mod probes;
 
 pub use blocklist::hard_block_reason;
+pub use controls::{
+    AppOpMode, ControlAcknowledgments, ControlAction, ControlPlanPreview, ManagedAppOp,
+    ValidatedControlPlan, validate_control_plan, validate_permission_name,
+};
 pub use engine::{PlanItemRequest, PlanRequest, SafetyEngine};
 pub use error::{SafetyError, SafetyResult};
 pub use plan::{

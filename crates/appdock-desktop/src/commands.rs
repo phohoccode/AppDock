@@ -284,3 +284,64 @@ pub async fn enable_usb_tcpip(
     }
     ctrl.enable_usb_tcpip(input.port, input.confirmed).await
 }
+
+#[tauri::command]
+pub async fn load_storage_overview(
+    ctrl: State<'_, DesktopController>,
+) -> Result<crate::dto::StorageOverviewDto, String> {
+    ctrl.load_storage_overview().await
+}
+
+#[tauri::command]
+pub async fn load_risk_signals(
+    ctrl: State<'_, DesktopController>,
+) -> Result<crate::dto::RiskSignalsDto, String> {
+    ctrl.load_risk_signals().await
+}
+
+#[tauri::command]
+pub async fn list_curated_profiles(
+    ctrl: State<'_, DesktopController>,
+) -> Result<Vec<appdock_core::CuratedProfileSummary>, String> {
+    ctrl.list_curated_profiles().await
+}
+
+#[tauri::command]
+pub async fn preview_curated_profile(
+    ctrl: State<'_, DesktopController>,
+    profile_id: String,
+    mode: String,
+    downgrade_system_uninstall: bool,
+) -> Result<DryRunReportDto, String> {
+    ctrl.preview_curated_profile(profile_id, mode, downgrade_system_uninstall)
+        .await
+}
+
+#[tauri::command]
+pub async fn build_control_plan(
+    ctrl: State<'_, DesktopController>,
+    input: crate::dto::ControlPlanRequestInput,
+) -> Result<appdock_safety::ControlPlanPreview, String> {
+    ctrl.build_control_plan(input).await
+}
+
+#[tauri::command]
+pub async fn execute_control_plan(
+    ctrl: State<'_, DesktopController>,
+    input: crate::dto::ExecuteControlPlanInput,
+) -> Result<String, String> {
+    ctrl.execute_control_plan(input).await
+}
+
+#[tauri::command]
+pub fn open_app_info(ctrl: State<'_, DesktopController>, package_id: String) -> Result<(), String> {
+    let pid = PackageId::parse(&package_id).map_err(|e| format!("Invalid package ID: {e}"))?;
+    ctrl.send(BackendCmd::OpenAppInfo { package_id: pid })
+}
+
+#[tauri::command]
+pub async fn check_app_update(
+    ctrl: State<'_, DesktopController>,
+) -> Result<appdock_core::UpdateCheckResult, String> {
+    ctrl.check_app_update().await
+}

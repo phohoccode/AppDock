@@ -864,4 +864,154 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     expect(mapped.some((p) => p.label === 'Thanh toán trong ứng dụng (Google Play)')).toBe(true);
     expect(mapped.some((p) => p.label === 'Dùng mã định danh quảng cáo')).toBe(true);
   });
+
+  it('shows Inspector Privacy & Storage tabs and gates Clear Data behind mandatory data-loss acknowledgment', async () => {
+    const user = userEvent.setup();
+    const ctrlSpy = vi.spyOn(desktopApi, 'buildControlPlan').mockResolvedValue({
+      planId: 'ctrl-clear-1',
+      packageId: 'com.facebook.system',
+      userId: 0,
+      deviceModel: 'OPPO Reno6 5G',
+      actionLabel: 'ClearData',
+      previousState: 'data_bytes=4096',
+      irreversible: true,
+      requiresDataLossAck: true,
+      requiresExpertAck: false,
+      warningEn: 'PERMANENTLY deletes all app data.',
+      warningVi: 'XÓA VĨNH VIỄN toàn bộ dữ liệu.',
+      adbCommands: ['pm clear --user 0 com.facebook.system'],
+    });
+    const execSpy = vi.spyOn(desktopApi, 'executeControlPlan').mockResolvedValue('cleared');
+
+    act(() => {
+      useAppStore.getState().onPackageDetails({
+        viewGen: 1,
+        details: {
+          packageId: 'com.facebook.system',
+          versionName: '1.0',
+          versionCode: 1,
+          totalApkSizeBytes: 1024,
+          installerPackage: 'com.android.vending',
+          lastUpdateTime: '2026-12-01',
+          grantedPermissions: ['android.permission.POST_NOTIFICATIONS'],
+          declaredPermissions: ['android.permission.POST_NOTIFICATIONS'],
+          installPermissions: [],
+          runtimePermissions: [
+            {
+              name: 'android.permission.POST_NOTIFICATIONS',
+              granted: true,
+              flags: [],
+              isFixed: false,
+            },
+          ],
+          deniedPermissions: [],
+          appOps: [],
+          standbyBucket: 'active',
+          storageBytes: { appBytes: 2048, dataBytes: 4096, cacheBytes: 512 },
+          clearCacheSupported: false,
+          risk: {
+            packageId: 'com.facebook.system',
+            level: 'low',
+            score: 0,
+            popupAdCandidate: false,
+            findings: [],
+          },
+        },
+      });
+    });
+
+    render(<App />);
+
+    // Privacy tab renders summary & toggleable runtime permission
+    await user.click(screen.getByRole('tab', { name: 'Privacy' }));
+    expect(await screen.findByText(/Privacy & Risk Summary/i)).toBeInTheDocument();
+    expect(screen.getByText(/Send notifications/i)).toBeInTheDocument();
+
+    // Storage tab marks Clear Cache unsupported on SDK < 33 and gates Clear Data
+    await user.click(screen.getByRole('tab', { name: 'Storage' }));
+    expect(screen.getByRole('button', { name: /Cache Clear Unsupported/i })).toBeDisabled();
+
+    await user.click(screen.getByRole('button', { name: /Clear Data\.\.\./i }));
+    await waitFor(() => expect(ctrlSpy).toHaveBeenCalledTimes(1));
+
+    const dialog = await screen.findByRole('dialog');
+    const applyBtn = within(dialog).getByRole('button', { name: /Apply Change/i });
+    expect(applyBtn).toBeDisabled();
+    await user.click(
+      within(dialog).getByRole('checkbox', { name: /permanently deletes app data/i }),
+    );
+    expect(applyBtn).toBeEnabled();
+    await user.click(applyBtn);
+    await waitFor(() => {
+      expect(execSpy).toHaveBeenCalledWith({
+        planId: 'ctrl-clear-1',
+        dataLossAcknowledged: true,
+        expertAcknowledged: false,
+      });
+    });
+  });
+
+  it('renders Curated Cleanup Templates in ProfilesPage and routes Preview through DryRunReport', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(desktopApi, 'listCuratedProfiles').mockResolvedValue([
+      {
+        id: 'minimal-cleanup',
+        version: '2026.12.1',
+        nameEn: 'Minimal Cleanup',
+        nameVi: 'Dọn gọn cơ bản',
+        descriptionEn: 'Low-risk diagnostic and preload stubs.',
+        descriptionVi: 'Rủi ro thấp.',
+        riskNoteEn: 'Low risk.',
+        riskNoteVi: 'Rủi ro thấp.',
+        provenance: 'AppDock Clean-Room (Apache-2.0)',
+        targetRom: null,
+        candidateCount: 11,
+        matchedOnDevice: 1,
+        matchedPackages: ['com.facebook.system'],
+      },
+    ]);
+    const previewSpy = vi.spyOn(desktopApi, 'previewCuratedProfile').mockResolvedValue({
+      planId: 'plan-curated-1',
+      deviceModel: 'OPPO Reno6 5G',
+      userId: 0,
+      executableSteps: [],
+      blockedItems: [],
+      warnings: [],
+      requiresExpertAck: false,
+      requiresSystemUninstallAck: false,
+      requiresUserDataLossAck: false,
+    });
+
+    useAppStore.setState({ activeTab: 'profiles' });
+    render(<App />);
+    expect(await screen.findByText('Minimal Cleanup')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Preview' }));
+    await waitFor(() => {
+      expect(previewSpy).toHaveBeenCalledWith({
+        profileId: 'minimal-cleanup',
+        mode: 'safe',
+        downgradeSystemUninstall: true,
+      });
+    });
+    expect(useAppStore.getState().dryRunReport?.planId).toBe('plan-curated-1');
+  });
+
+  it('supports user-initiated Software Update check in SettingsPage without auto-execution', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(desktopApi, 'checkAppUpdate').mockResolvedValue({
+      currentVersion: '1.0.0',
+      latestVersion: 'v2.1.0',
+      updateAvailable: true,
+      releaseUrl: 'https://github.com/phohoccode/AppDock/releases/tag/v2.1.0',
+      changelogExcerpt: '- Added Privacy Inspector',
+      publishedAt: '2026-12-29T00:00:00Z',
+      sourceNote: 'GitHub Releases API',
+    });
+
+    useAppStore.setState({ activeTab: 'settings' });
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: /Check for Updates/i }));
+    expect(await screen.findByText(/Update available: v2\.1\.0/i)).toBeInTheDocument();
+    expect(screen.getByText(/Added Privacy Inspector/i)).toBeInTheDocument();
+  });
 });

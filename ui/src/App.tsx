@@ -26,6 +26,7 @@ import type {
   ServerInfoDto,
 } from './types/ipc';
 import { AppleButton } from './components/AppleControls';
+import { ControlReviewModal } from './components/ControlReviewModal';
 import { InstallApkModal } from './components/InstallApkModal';
 import { ProgressModal } from './components/ProgressModal';
 import { ReviewChangesModal } from './components/ReviewChangesModal';
@@ -348,6 +349,7 @@ export function App() {
         </div>
 
         <ReviewChangesModal onRequestDryRun={handleRequestDryRun} />
+        <ControlReviewModal />
         <InstallApkModal />
         <ProgressModal />
         <ToastStack />
