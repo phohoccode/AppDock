@@ -82,6 +82,7 @@ export interface PackageRowDto {
   origin: PackageOrigin;
   state: PackageInstallState;
   hasLauncher?: boolean;
+  apkSizeBytes?: number | null;
   baseApkPath: string;
   tier: ClassificationTier;
   confidence?: ClassificationConfidence;

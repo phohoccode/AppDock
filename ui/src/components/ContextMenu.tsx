@@ -114,13 +114,13 @@ export function ContextMenu({
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={reduced ? undefined : { opacity: 0, scale: 0.96, y: -4 }}
           transition={reduced ? INSTANT_TRANSITION : SPRING_SNAPPY}
-          className="apple-glass-popover fixed z-50 min-w-[238px] rounded-[var(--radius-menu)] border p-1.5 select-none"
+          className="apple-glass-popover fixed z-50 min-w-[224px] rounded-[var(--radius-menu)] border p-1 select-none"
         >
           {items.map((item, idx) => {
             const focused = idx === activeIndex;
             return (
               <div key={item.id}>
-                {item.dividerBefore && <div className="my-1 border-t border-[var(--border)]" />}
+                {item.dividerBefore && <div className="my-1 border-t border-[var(--hairline)]" />}
                 <button
                   type="button"
                   role="menuitem"
@@ -132,13 +132,13 @@ export function ContextMenu({
                     onClose();
                     item.onSelect();
                   }}
-                  className={`w-full flex items-center gap-2.5 h-[var(--control-h-md)] px-3 rounded-[var(--radius-control)] border text-left text-[14.5px] font-medium transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                  className={`w-full flex items-center gap-2 h-[30px] px-2.5 rounded-[5px] border text-left text-[13px] font-medium transition-colors duration-100 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
                     item.danger
                       ? focused
-                        ? 'bg-[var(--danger-soft)] border-[color-mix(in_srgb,var(--danger)_30%,transparent)] text-[var(--danger)]'
+                        ? 'bg-[var(--danger-soft)] border-[color-mix(in_srgb,var(--danger)_26%,transparent)] text-[var(--danger)]'
                         : 'border-transparent text-[var(--danger)] hover:bg-[var(--danger-soft)]'
                       : focused
-                        ? 'bg-[var(--accent-soft)] border-[var(--accent-border)] text-[var(--accent)]'
+                        ? 'bg-[var(--accent-soft)] border-[var(--accent-border)] text-[var(--accent-text)]'
                         : 'border-transparent text-[var(--text-primary)] hover:bg-[var(--bg-control)]'
                   }`}
                 >

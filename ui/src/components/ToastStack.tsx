@@ -67,7 +67,7 @@ export function ToastStack() {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={reduced ? undefined : { opacity: 0, y: 8, scale: 0.96 }}
               transition={reduced ? INSTANT_TRANSITION : SPRING_SNAPPY}
-              className={`apple-glass-popover pointer-events-auto flex items-start gap-2.5 px-3.5 py-2.5 rounded-[var(--radius-menu)] border text-[14px] overflow-hidden ${
+              className={`apple-glass-popover pointer-events-auto flex items-start gap-2.5 px-3 py-2.5 rounded-[var(--radius-menu)] border text-[13px] overflow-hidden ${
                 isSuccess
                   ? 'border-[color-mix(in_srgb,var(--success)_38%,transparent)]'
                   : ''

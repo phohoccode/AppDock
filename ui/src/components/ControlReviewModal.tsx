@@ -111,7 +111,7 @@ export function ControlReviewModal() {
               </div>
             </div>
 
-            <div className="mt-3 rounded-[var(--radius-panel)] bg-[var(--bg-surface)] border border-[var(--border)] p-3 flex flex-col gap-1 text-[14px]">
+            <div className="mt-3 rounded-[var(--radius-panel)] bg-[var(--bg-elevated)] border border-[var(--border)] p-3 flex flex-col gap-1 text-[13.5px]">
               <div className="font-mono-code text-[12.5px] text-[var(--text-muted)] break-all">
                 {plan.packageId}
               </div>

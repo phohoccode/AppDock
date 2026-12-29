@@ -73,21 +73,21 @@ export function Sidebar() {
       data-collapsed={collapsed ? 'true' : 'false'}
       aria-label={t(lang, 'Sidebar', 'Thanh điều hướng')}
       className={`${
-        collapsed ? 'w-[56px] px-1.5' : 'w-[196px] px-2.5'
-      } shrink-0 h-full flex flex-col justify-between py-3 bg-[var(--bg-sidebar)] border-r border-[var(--border)] select-none transition-[width] duration-150 ease-out`}
+        collapsed ? 'w-[52px] px-1.5' : 'w-[200px] px-2.5'
+      } shrink-0 h-full flex flex-col justify-between pt-2 pb-3 bg-[var(--bg-shell)] select-none transition-[width] duration-150 ease-out`}
     >
       <div>
         {/* Brand + Collapse Toggle */}
         <div
-          className={`mb-3.5 flex items-center ${
+          className={`mb-3 flex items-center ${
             collapsed ? 'flex-col gap-2 justify-center' : 'justify-between px-1.5'
           }`}
         >
           <div className="flex items-center gap-2 min-w-0">
-            <div className="w-[24px] h-[24px] rounded-[6px] bg-[var(--accent)] inline-flex items-center justify-center shrink-0">
+            <div className="w-[22px] h-[22px] rounded-[6px] bg-[var(--accent)] inline-flex items-center justify-center shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]">
               <svg
-                width="15"
-                height="15"
+                width="13.5"
+                height="13.5"
                 viewBox="0 0 24 24"
                 fill="none"
                 aria-hidden="true"
@@ -110,7 +110,7 @@ export function Sidebar() {
               </svg>
             </div>
             {!collapsed && (
-              <span className="text-[16px] font-semibold tracking-[-0.015em] text-[var(--text-primary)] truncate">
+              <span className="text-[14.5px] font-semibold tracking-[-0.02em] text-[var(--text-primary)] truncate">
                 AppDock
               </span>
             )}
@@ -149,30 +149,43 @@ export function Sidebar() {
                 aria-keyshortcuts={item.shortcut.replace('Ctrl', 'Control')}
                 title={`${item.label} (${item.shortcut})`}
                 onClick={() => setActiveTab(item.id)}
-                className={`relative h-[var(--control-h-md)] w-full ${
+                className={`group relative h-[var(--control-h-md)] w-full ${
                   collapsed ? 'px-0 justify-center' : 'px-2.5 gap-2.5'
-                } rounded-[var(--radius-control)] flex items-center text-[14.5px] font-medium cursor-pointer transition-colors ${
+                } rounded-[var(--radius-control)] flex items-center text-[13.5px] font-medium cursor-pointer transition-colors duration-100 ${
                   selected
-                    ? 'text-[var(--accent)] font-semibold'
-                    : 'text-[var(--text-primary)] hover:bg-[var(--bg-control)]/70'
+                    ? 'text-[var(--text-primary)] font-semibold'
+                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-control)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 {selected && (
                   <motion.span
                     layoutId={reduced ? undefined : 'sidebar-active-pill'}
                     transition={reduced ? INSTANT_TRANSITION : SPRING_SNAPPY}
-                    className="absolute inset-0 rounded-[var(--radius-control)] bg-[var(--accent-soft)] border border-[var(--accent-border)]"
+                    className="absolute inset-0 rounded-[var(--radius-control)] bg-[var(--bg-elevated)] border border-[var(--border)] shadow-[var(--shadow-control)]"
+                  />
+                )}
+                {selected && !collapsed && (
+                  <span
+                    aria-hidden="true"
+                    className="relative z-10 -ml-1 w-[2.5px] h-[14px] rounded-full bg-[var(--accent-bright)] shrink-0"
                   />
                 )}
                 <Icon
-                  size={16}
-                  strokeWidth={1.9}
+                  size={15.5}
+                  strokeWidth={selected ? 2 : 1.75}
                   className={`relative z-10 shrink-0 ${
-                    selected ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]'
+                    selected ? 'text-[var(--accent-text)]' : 'text-[var(--text-muted)]'
                   }`}
                 />
                 {!collapsed && (
-                  <span className="relative z-10 leading-[1.3] truncate">{item.label}</span>
+                  <span className="relative z-10 flex-1 text-left leading-[1.3] truncate">
+                    {item.label}
+                  </span>
+                )}
+                {!collapsed && (
+                  <span className="relative z-10 font-mono-code text-[10.5px] text-[var(--text-tertiary)] opacity-0 group-hover:opacity-100 transition-opacity">
+                    {item.shortcut.replace('Ctrl+', '^')}
+                  </span>
                 )}
               </button>
             );

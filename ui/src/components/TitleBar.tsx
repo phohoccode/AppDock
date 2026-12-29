@@ -171,35 +171,35 @@ export function TitleBar() {
       <div className="titlebar-chrome flex items-center gap-1.5 min-w-0 transition-opacity duration-150">
         {/* Device Dropdown (Portal for crisp floating popover) */}
         <div className="relative">
-          <button
-            ref={devBtnRef}
-            type="button"
-            aria-haspopup="menu"
-            aria-expanded={devMenuOpen}
-            onClick={() => {
-              setDevMenuOpen((v) => !v);
-              setUserMenuOpen(false);
-            }}
-            className="inline-flex items-center gap-2 h-[var(--control-h-md)] px-3 rounded-[var(--radius-control)] bg-[var(--bg-card)] border border-[var(--border)] hover:bg-[var(--bg-control)] text-[14.5px] font-semibold text-[var(--text-primary)] max-w-[272px] cursor-pointer transition-colors"
-          >
-            <span
-              aria-hidden="true"
-              className={`w-[7px] h-[7px] rounded-full shrink-0 ${
-                activeDevice ? 'bg-[var(--success)]' : 'bg-[var(--text-muted)]/45'
-              }`}
-            />
-            {activeDevice ? (
-              activeDevice.connection === 'usb' ? (
-                <Usb size={13.5} strokeWidth={1.9} className="text-[var(--text-muted)] shrink-0" />
+            <button
+              ref={devBtnRef}
+              type="button"
+              aria-haspopup="menu"
+              aria-expanded={devMenuOpen}
+              onClick={() => {
+                setDevMenuOpen((v) => !v);
+                setUserMenuOpen(false);
+              }}
+              className="inline-flex items-center gap-2 h-[var(--control-h-md)] px-2.5 rounded-[var(--radius-control)] bg-[var(--bg-card-elevated)] border border-[var(--border)] shadow-[var(--shadow-control)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-control)] text-[13px] font-medium text-[var(--text-primary)] max-w-[288px] cursor-pointer transition-colors duration-100"
+            >
+              <span
+                aria-hidden="true"
+                className={`w-[6.5px] h-[6.5px] rounded-full shrink-0 ${
+                  activeDevice ? 'bg-[var(--success)]' : 'bg-[var(--text-tertiary)]'
+                }`}
+              />
+              {activeDevice ? (
+                activeDevice.connection === 'usb' ? (
+                  <Usb size={13.5} strokeWidth={1.85} className="text-[var(--text-muted)] shrink-0" />
+                ) : (
+                  <Wifi size={13.5} strokeWidth={1.85} className="text-[var(--accent-text)] shrink-0" />
+                )
               ) : (
-                <Wifi size={13.5} strokeWidth={1.9} className="text-[var(--accent)] shrink-0" />
-              )
-            ) : (
-              <Smartphone size={13.5} strokeWidth={1.85} className="text-[var(--text-muted)] shrink-0" />
-            )}
-            <span className="truncate leading-[1.3]">{deviceLabel}</span>
-            <ChevronDown size={13} className="text-[var(--text-muted)] shrink-0" />
-          </button>
+                <Smartphone size={13.5} strokeWidth={1.85} className="text-[var(--text-muted)] shrink-0" />
+              )}
+              <span className="truncate leading-[1.3]">{deviceLabel}</span>
+              <ChevronDown size={12.5} className="text-[var(--text-muted)] shrink-0" />
+            </button>
 
           {createPortal(
             <AnimatePresence>
@@ -229,9 +229,9 @@ export function TitleBar() {
                             void desktopApi.selectDevice(dev.physicalSerial);
                           }
                         }}
-                        className={`w-full flex items-center justify-between gap-2 h-[var(--control-h-md)] px-3 rounded-[var(--radius-control)] border text-left text-[14.5px] cursor-pointer transition-colors ${
+                        className={`w-full flex items-center justify-between gap-2 h-[var(--control-h-md)] px-2.5 rounded-[var(--radius-control)] border text-left text-[13px] cursor-pointer transition-colors ${
                           isCur
-                            ? 'bg-[var(--accent-soft)] border-[var(--accent-border)] text-[var(--accent)] font-semibold'
+                            ? 'bg-[var(--accent-soft)] border-[var(--accent-border)] text-[var(--accent-text)] font-medium'
                             : 'border-transparent text-[var(--text-primary)] hover:bg-[var(--bg-control)]'
                         }`}
                       >
@@ -252,9 +252,9 @@ export function TitleBar() {
                       setDevMenuOpen(false);
                       setQrPairingOpen(true);
                     }}
-                    className="w-full flex items-center gap-2 h-[var(--control-h-md)] px-3 rounded-[var(--radius-control)] text-left text-[14.5px] text-[var(--text-primary)] hover:bg-[var(--bg-control)] cursor-pointer transition-colors"
+                    className="w-full flex items-center gap-2 h-[var(--control-h-md)] px-2.5 rounded-[var(--radius-control)] text-left text-[13px] text-[var(--text-primary)] hover:bg-[var(--bg-control)] cursor-pointer transition-colors"
                   >
-                    <QrCode size={14} className="text-[var(--accent)] shrink-0" />
+                    <QrCode size={14} className="text-[var(--accent-text)] shrink-0" />
                     <span className="truncate leading-[1.35]">
                       {t(lang, 'Pair over Wi-Fi (QR Code)...', 'Ghép đôi Wi-Fi (Mã QR)...')}
                     </span>
@@ -266,7 +266,7 @@ export function TitleBar() {
                       setDevMenuOpen(false);
                       setActiveTab('settings');
                     }}
-                    className="w-full flex items-center gap-2 h-[var(--control-h-md)] px-3 rounded-[var(--radius-control)] text-left text-[14.5px] text-[var(--text-primary)] hover:bg-[var(--bg-control)] cursor-pointer transition-colors"
+                    className="w-full flex items-center gap-2 h-[var(--control-h-md)] px-2.5 rounded-[var(--radius-control)] text-left text-[13px] text-[var(--text-primary)] hover:bg-[var(--bg-control)] cursor-pointer transition-colors"
                   >
                     <Wifi size={14} className="text-[var(--text-muted)] shrink-0" />
                     <span className="truncate leading-[1.35]">
@@ -384,7 +384,7 @@ export function TitleBar() {
         <AppleButton
           variant="primary"
           disabled={!canInstall}
-          icon={<Plus size={15} strokeWidth={2.2} />}
+          icon={<Plus size={14} strokeWidth={2.2} />}
           title={t(
             lang,
             'Install .apk or split .apks / .xapk packages onto the active device',
@@ -396,12 +396,12 @@ export function TitleBar() {
         </AppleButton>
 
         {/* Native Windows right-aligned monochrome window controls */}
-        <div className="flex items-center ml-1 pl-2 border-l border-[var(--border)] gap-0.5">
+        <div className="flex items-center ml-1 pl-1.5 border-l border-[var(--border)] gap-0.5">
           <AppleIconButton
             aria-label={t(lang, 'Minimize', 'Thu nhỏ')}
             onClick={() => void desktopApi.window.minimize()}
           >
-            <Minus size={15} strokeWidth={1.8} />
+            <Minus size={14} strokeWidth={1.75} />
           </AppleIconButton>
           <AppleIconButton
             aria-label={
@@ -412,9 +412,9 @@ export function TitleBar() {
             onClick={() => void handleToggleMaximize()}
           >
             {windowMaximized ? (
-              <Copy size={12.5} strokeWidth={1.8} />
+              <Copy size={12} strokeWidth={1.75} />
             ) : (
-              <Square size={13} strokeWidth={1.8} />
+              <Square size={12} strokeWidth={1.75} />
             )}
           </AppleIconButton>
           <AppleIconButton
@@ -422,7 +422,7 @@ export function TitleBar() {
             aria-label={t(lang, 'Close', 'Đóng')}
             onClick={() => void desktopApi.window.close()}
           >
-            <X size={16} strokeWidth={1.8} />
+            <X size={15} strokeWidth={1.75} />
           </AppleIconButton>
         </div>
       </div>

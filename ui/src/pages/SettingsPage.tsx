@@ -164,8 +164,8 @@ export function SettingsPage() {
   };
 
   return (
-    <div className="flex-1 min-w-0 h-full overflow-y-auto px-6 py-5">
-      <div className="max-w-[760px] mx-auto flex flex-col gap-5 pb-8">
+    <div className="flex-1 min-w-0 h-full overflow-y-auto px-6 py-5 bg-[var(--bg-canvas)]">
+      <div className="max-w-[740px] mx-auto flex flex-col gap-5 pb-8">
         <h1 className="type-large-title text-[var(--text-primary)]">
           {t(lang, 'Settings', 'Cài đặt')}
         </h1>
@@ -175,7 +175,7 @@ export function SettingsPage() {
           <h2 className="type-section-label px-1 mb-1.5">
             {t(lang, 'General & Safety', 'Chung & An toàn')}
           </h2>
-          <AppleCard padded={false} className="divide-y divide-[var(--border)]">
+          <AppleCard padded={false} className="divide-y divide-[var(--hairline)]">
             <div className="px-4 py-3">
               <FormRow label={t(lang, 'Appearance', 'Chủ đề')}>
                 <SegmentedControl

@@ -118,7 +118,7 @@ export function FilterPopover({
         {activeCount > 0 && (
           <span
             aria-label={`${activeCount} ${t(lang, 'active filters', 'bộ lọc đang bật')}`}
-            className="ml-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[var(--accent)] text-white text-[12px] font-semibold inline-flex items-center justify-center tabular-nums"
+            className="ml-0.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[var(--accent)] text-white text-[11px] font-semibold inline-flex items-center justify-center tabular-nums"
           >
             {activeCount}
           </span>
@@ -142,10 +142,10 @@ export function FilterPopover({
             >
               {/* Header */}
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[14px] font-semibold text-[var(--text-primary)]">
+                <span className="text-[13px] font-semibold text-[var(--text-primary)]">
                   {t(lang, 'Filters', 'Bộ lọc')}
                   {activeCount > 0 && (
-                    <span className="ml-1.5 text-[13px] font-normal text-[var(--accent)] tabular-nums">
+                    <span className="ml-1.5 text-[12px] font-medium text-[var(--accent-text)] tabular-nums">
                       ({activeCount})
                     </span>
                   )}
@@ -154,9 +154,9 @@ export function FilterPopover({
                   variant="link"
                   size="compact"
                   disabled={activeCount === 0}
-                  icon={<RotateCcw size={13} />}
+                  icon={<RotateCcw size={12} />}
                   onClick={resetFilters}
-                  className="px-1.5 text-[13.5px]"
+                  className="px-1 text-[12.5px]"
                 >
                   {t(lang, 'Reset Filters', 'Đặt lại bộ lọc')}
                 </AppleButton>
@@ -181,7 +181,7 @@ export function FilterPopover({
                 />
               </div>
 
-              <div className="border-t border-[var(--border)]" />
+              <div className="border-t border-[var(--hairline)]" />
 
               {/* Group 2: Status */}
               <div className="flex flex-col gap-1.5">
@@ -221,7 +221,7 @@ export function FilterPopover({
                 </div>
               </div>
 
-              <div className="border-t border-[var(--border)]" />
+              <div className="border-t border-[var(--hairline)]" />
 
               {/* Group 3: Safety Classification */}
               <div className="flex flex-col gap-1.5">
@@ -236,7 +236,7 @@ export function FilterPopover({
                       checked={tierFilters[tier]}
                       onChange={() => toggleTierFilter(tier)}
                       label={
-                        <span className="text-[13.5px] text-[var(--text-primary)]">
+                        <span className="text-[12.5px] text-[var(--text-primary)]">
                           {tierLabel(tier, lang)}
                         </span>
                       }

@@ -37,14 +37,14 @@ export const AppleButton = forwardRef<HTMLButtonElement, ButtonProps>(function A
   if (variant === 'link') {
     const linkHeightCls =
       size === 'compact'
-        ? 'h-[var(--control-h-sm)] px-2.5 text-[13.5px]'
-        : 'h-[var(--control-h-md)] px-2.5 text-[14px]';
+        ? 'h-[var(--control-h-sm)] px-2 text-[12.5px]'
+        : 'h-[var(--control-h-md)] px-2 text-[13px]';
     return (
       <button
         ref={ref}
         type="button"
         disabled={disabled}
-        className={`inline-flex items-center justify-center gap-1.5 ${linkHeightCls} rounded-[var(--radius-control)] font-semibold leading-none whitespace-nowrap text-[var(--accent)] hover:bg-[var(--accent-soft)]/70 transition-colors duration-150 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.98] ${className}`}
+        className={`inline-flex items-center justify-center gap-1.5 ${linkHeightCls} rounded-[var(--radius-control)] font-medium leading-none whitespace-nowrap text-[var(--accent-text)] hover:bg-[var(--accent-soft)] transition-colors duration-100 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.98] ${className}`}
         {...rest}
       >
         {icon && <span className="inline-flex items-center justify-center shrink-0">{icon}</span>}
@@ -55,27 +55,27 @@ export const AppleButton = forwardRef<HTMLButtonElement, ButtonProps>(function A
 
   const heightCls =
     size === 'compact'
-      ? 'h-[var(--control-h-sm)] px-3 text-[13.5px]'
-      : 'h-[var(--control-h-md)] px-3.5 text-[14px]';
-  const base = `inline-flex items-center justify-center gap-1.5 ${heightCls} rounded-[var(--radius-control)] font-semibold leading-none whitespace-nowrap transition-[background-color,border-color,color,transform,filter] duration-150 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.98]`;
+      ? 'h-[var(--control-h-sm)] px-2.5 text-[12.5px]'
+      : 'h-[var(--control-h-md)] px-3 text-[13px]';
+  const base = `inline-flex items-center justify-center gap-1.5 ${heightCls} rounded-[var(--radius-control)] font-medium leading-none whitespace-nowrap transition-[background-color,border-color,color,transform] duration-100 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.98]`;
 
   let style = '';
   if (variant === 'primary') {
     style =
-      'bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] border border-transparent';
+      'bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] border border-transparent shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]';
   } else if (variant === 'danger') {
     style =
-      'bg-[var(--danger-soft)] text-[var(--danger)] border border-[color-mix(in_srgb,var(--danger)_30%,transparent)] hover:brightness-95 dark:hover:brightness-110';
+      'bg-[var(--danger-soft)] text-[var(--danger)] border border-[color-mix(in_srgb,var(--danger)_28%,transparent)] hover:bg-[color-mix(in_srgb,var(--danger)_18%,transparent)]';
   } else if (variant === 'toggle') {
     style = active
-      ? 'bg-[var(--accent-soft)] text-[var(--accent)] border border-[color-mix(in_srgb,var(--accent)_38%,transparent)]'
-      : 'bg-[var(--bg-card)] text-[var(--text-primary)] border border-[var(--border)] hover:bg-[var(--bg-control)]';
+      ? 'bg-[var(--accent-soft)] text-[var(--accent-text)] border border-[var(--accent-border)]'
+      : 'bg-transparent text-[var(--text-secondary)] border border-[var(--border)] hover:bg-[var(--bg-control)] hover:text-[var(--text-primary)]';
   } else if (variant === 'ghost') {
     style =
-      'bg-transparent text-[var(--text-muted)] hover:bg-[var(--bg-control)] hover:text-[var(--text-primary)]';
+      'bg-transparent text-[var(--text-muted)] border border-transparent hover:bg-[var(--bg-control)] hover:text-[var(--text-primary)]';
   } else {
     style =
-      'bg-[var(--bg-card)] text-[var(--text-primary)] border border-[var(--border)] hover:bg-[var(--bg-control)]';
+      'bg-[var(--bg-card-elevated)] text-[var(--text-primary)] border border-[var(--border)] shadow-[var(--shadow-control)] hover:bg-[var(--bg-control)] hover:border-[var(--border-strong)]';
   }
 
   return (
@@ -93,7 +93,7 @@ export const AppleButton = forwardRef<HTMLButtonElement, ButtonProps>(function A
 });
 
 /**
- * Standardized Apple Icon Button for close, dismiss, and utility icon actions.
+ * Precision borderless / subtle icon button for toolbar and chrome utilities.
  */
 export const AppleIconButton = forwardRef<
   HTMLButtonElement,
@@ -113,13 +113,13 @@ export const AppleIconButton = forwardRef<
   const stateCls = danger
     ? 'text-[var(--text-muted)] hover:bg-[var(--danger)] hover:text-white'
     : active
-      ? 'bg-[var(--accent-soft)] text-[var(--accent)] border border-[color-mix(in_srgb,var(--accent)_35%,transparent)]'
+      ? 'bg-[var(--accent-soft)] text-[var(--accent-text)]'
       : 'text-[var(--text-muted)] hover:bg-[var(--bg-control)] hover:text-[var(--text-primary)]';
   return (
     <button
       ref={ref}
       type="button"
-      className={`${dim} rounded-[var(--radius-control)] inline-flex items-center justify-center ${stateCls} transition-colors duration-150 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.95] shrink-0 ${className}`}
+      className={`${dim} rounded-[var(--radius-control)] inline-flex items-center justify-center ${stateCls} transition-colors duration-100 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.95] shrink-0 ${className}`}
       {...rest}
     >
       {children}
@@ -128,8 +128,7 @@ export const AppleIconButton = forwardRef<
 });
 
 /**
- * Custom Apple HIG Checkbox (zero native browser chrome — recessed dark surface in Dark Mode,
- * Apple Blue/Danger/Warning specular fill when checked, native keyboard/screen-reader accessibility).
+ * Precision custom checkbox (crisp 15-16px geometric frame, indigo fill).
  */
 export function AppleCheckbox({
   checked,
@@ -152,8 +151,8 @@ export function AppleCheckbox({
   align?: 'center' | 'start';
   className?: string;
 }) {
-  const boxDim = size === 'sm' ? 'w-[16px] h-[16px]' : 'w-[17px] h-[17px]';
-  const iconSize = size === 'sm' ? 11 : 12;
+  const boxDim = size === 'sm' ? 'w-[15px] h-[15px]' : 'w-[16px] h-[16px]';
+  const iconSize = size === 'sm' ? 10.5 : 11.5;
 
   const checkedBg =
     tone === 'danger'
@@ -221,7 +220,7 @@ export function AppleCheckbox({
 }
 
 /**
- * macOS System Settings Pill Toggle Switch (36x20px track + 16px spring thumb).
+ * Precision Pill Toggle Switch (34x19px track + 15px spring thumb).
  */
 export function AppleSwitch({
   checked,
@@ -267,7 +266,7 @@ export function AppleSwitch({
         aria-labelledby={labelId}
         disabled={disabled}
         onClick={() => !disabled && onChange(!checked)}
-        className={`relative inline-flex items-center w-[36px] h-[20px] p-[2px] rounded-full shrink-0 transition-colors duration-150 cursor-pointer disabled:cursor-not-allowed focus-visible:outline-none focus-visible:shadow-[0_0_0_3px_var(--focus-halo)] ${
+        className={`relative inline-flex items-center w-[34px] h-[19px] p-[2px] rounded-full shrink-0 transition-colors duration-120 cursor-pointer disabled:cursor-not-allowed focus-visible:outline-none focus-visible:shadow-[0_0_0_3px_var(--focus-halo)] ${
           checked
             ? 'bg-[var(--accent)]'
             : 'bg-[var(--switch-track)] hover:bg-[var(--switch-track-hover)]'
@@ -275,9 +274,9 @@ export function AppleSwitch({
       >
         <motion.span
           aria-hidden="true"
-          animate={{ x: checked ? 16 : 0 }}
+          animate={{ x: checked ? 15 : 0 }}
           transition={reduced ? INSTANT_TRANSITION : SPRING_SNAPPY}
-          className="block w-[16px] h-[16px] rounded-full bg-[var(--switch-thumb)] shadow-[var(--switch-thumb-shadow)]"
+          className="block w-[15px] h-[15px] rounded-full bg-[var(--switch-thumb)] shadow-[var(--switch-thumb-shadow)]"
         />
       </button>
     </div>
@@ -285,7 +284,7 @@ export function AppleSwitch({
 }
 
 /**
- * Unified Apple HIG Recessed Text Input (36px height, concentric radius, soft 3px focus halo).
+ * Precision Recessed Input (32px height, crisp border, subtle indigo focus ring).
  */
 export const AppleInput = forwardRef<
   HTMLInputElement,
@@ -314,14 +313,14 @@ export const AppleInput = forwardRef<
   const hasValue = typeof value === 'string' && value.length > 0;
   return (
     <div
-      className={`apple-input-shell h-[var(--control-h-md)] flex items-center gap-2 px-3 rounded-[var(--radius-control)] ${containerClassName}`}
+      className={`apple-input-shell h-[var(--control-h-md)] flex items-center gap-2 px-2.5 rounded-[var(--radius-control)] ${containerClassName}`}
     >
       {leadingIcon && <span className="text-[var(--text-muted)] shrink-0 inline-flex">{leadingIcon}</span>}
       <input
         ref={ref}
         value={value}
-        className={`w-full min-w-0 bg-transparent text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none ${
-          mono ? 'font-mono-code text-[13.5px] tabular-nums' : 'text-[14px]'
+        className={`w-full min-w-0 bg-transparent text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:outline-none ${
+          mono ? 'font-mono-code text-[12.5px] tabular-nums' : 'text-[13px]'
         } ${className}`}
         {...rest}
       />
@@ -330,9 +329,9 @@ export const AppleInput = forwardRef<
           type="button"
           aria-label={clearAriaLabel}
           onClick={onClear}
-          className="w-[18px] h-[18px] rounded-full bg-[var(--bg-control)] hover:bg-[var(--bg-control-hover)] text-[var(--text-muted)] hover:text-[var(--text-primary)] inline-flex items-center justify-center cursor-pointer transition-colors shrink-0"
+          className="w-[16px] h-[16px] rounded-full bg-[var(--bg-control)] hover:bg-[var(--bg-control-hover)] text-[var(--text-muted)] hover:text-[var(--text-primary)] inline-flex items-center justify-center cursor-pointer transition-colors shrink-0"
         >
-          <X size={11} strokeWidth={2.4} />
+          <X size={10} strokeWidth={2.4} />
         </button>
       )}
       {trailingSlot}
@@ -341,7 +340,7 @@ export const AppleInput = forwardRef<
 });
 
 /**
- * Dedicated Apple Search Field (34px, leading Search glyph, clear pill button, Ctrl K keycap).
+ * Raycast-inspired Precision Search Field (32px, Search icon, clear pill, Ctrl K keycap).
  */
 export const AppleSearchField = forwardRef<
   HTMLInputElement,
@@ -367,7 +366,7 @@ export const AppleSearchField = forwardRef<
       placeholder={placeholder}
       aria-label={ariaLabel}
       aria-keyshortcuts={shortcutHint ? 'Control+K' : undefined}
-      leadingIcon={<Search size={14} />}
+      leadingIcon={<Search size={14} strokeWidth={1.8} />}
       onClear={() => onChange('')}
       clearAriaLabel={clearAriaLabel}
       trailingSlot={!value && shortcutHint ? <Kbd>{shortcutHint}</Kbd> : undefined}
@@ -417,7 +416,7 @@ export function SegmentedControl<T extends string>({
       onKeyDown={handleKeyDown}
       className={`${
         fullWidth ? 'flex w-full' : 'inline-flex shrink-0'
-      } items-center h-[var(--control-h-md)] p-[3px] rounded-[var(--radius-seg)] bg-[var(--bg-control)] gap-0.5`}
+      } items-center h-[var(--control-h-md)] p-[2px] rounded-[var(--radius-seg)] bg-[var(--bg-control)] border border-[var(--hairline)] gap-0.5`}
     >
       {options.map((opt) => {
         const active = opt.value === value;
@@ -429,11 +428,11 @@ export function SegmentedControl<T extends string>({
             aria-selected={active}
             tabIndex={active ? 0 : -1}
             onClick={() => !active && onChange(opt.value)}
-            className={`relative h-full px-3 rounded-[var(--radius-control)] text-[13.5px] font-semibold leading-none whitespace-nowrap cursor-pointer transition-colors inline-flex items-center justify-center ${
+            className={`relative h-full px-2.5 rounded-[5px] text-[12.5px] font-medium leading-none whitespace-nowrap cursor-pointer transition-colors inline-flex items-center justify-center ${
               fullWidth ? 'flex-1' : ''
             } ${
               active
-                ? 'text-[var(--text-primary)]'
+                ? 'text-[var(--text-primary)] font-semibold'
                 : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
             }`}
           >
@@ -441,7 +440,7 @@ export function SegmentedControl<T extends string>({
               <motion.span
                 layoutId={reduced ? undefined : layoutId}
                 transition={reduced ? INSTANT_TRANSITION : SPRING_SNAPPY}
-                className="absolute inset-0 rounded-[var(--radius-control)] bg-[var(--bg-card-elevated)] border border-[var(--border-strong)] shadow-[var(--shadow-thumb)]"
+                className="absolute inset-0 rounded-[5px] bg-[var(--bg-card-elevated)] border border-[var(--border)] shadow-[var(--shadow-thumb)]"
               />
             )}
             <span className="relative z-10 inline-flex items-center tabular-nums">{opt.label}</span>
@@ -464,17 +463,17 @@ export function PillBadge({
   className?: string;
 }) {
   const palette: Record<string, string> = {
-    neutral: 'bg-[var(--bg-control)] text-[var(--text-muted)]',
-    accent: 'bg-[var(--accent-soft)] text-[var(--accent)]',
-    success: 'bg-[var(--success-soft)] text-[var(--success)]',
-    warning: 'bg-[var(--warning-soft)] text-[var(--warning)]',
-    danger: 'bg-[var(--danger-soft)] text-[var(--danger)]',
-    expert: 'bg-[var(--warning-soft)] text-[var(--expert)]',
+    neutral: 'bg-[var(--bg-control)] text-[var(--text-muted)] border border-transparent',
+    accent: 'bg-[var(--accent-soft)] text-[var(--accent-text)] border border-transparent',
+    success: 'bg-[var(--success-soft)] text-[var(--success)] border border-transparent',
+    warning: 'bg-[var(--warning-soft)] text-[var(--warning)] border border-transparent',
+    danger: 'bg-[var(--danger-soft)] text-[var(--danger)] border border-transparent',
+    expert: 'bg-[var(--warning-soft)] text-[var(--expert)] border border-transparent',
   };
   return (
     <span
       title={title}
-      className={`inline-flex items-center justify-center h-[22px] px-2.5 rounded-[var(--radius-badge)] type-caption whitespace-nowrap shrink-0 ${palette[tone]} ${className}`}
+      className={`inline-flex items-center justify-center h-[20px] px-2 rounded-[var(--radius-badge)] text-[11.5px] font-medium leading-none whitespace-nowrap shrink-0 ${palette[tone]} ${className}`}
     >
       <span>{label}</span>
     </span>
@@ -503,7 +502,7 @@ export function AppleCard({
 
 export function FormRow({
   label,
-  labelWidth = 160,
+  labelWidth = 156,
   children,
 }: {
   label: string;
@@ -514,7 +513,7 @@ export function FormRow({
     <div className="flex flex-wrap items-center gap-3 min-h-[var(--control-h-md)]">
       <div
         style={{ width: labelWidth }}
-        className="type-subheadline font-semibold text-[var(--text-muted)] shrink-0"
+        className="type-subheadline font-medium text-[var(--text-secondary)] shrink-0"
       >
         {label}
       </div>
@@ -523,16 +522,13 @@ export function FormRow({
   );
 }
 
-/**
- * GPU-composited Apple Disclosure panel (transform + opacity only, zero height layout thrashing).
- */
 export function AppleDisclosure({
   title,
   open,
   onToggle,
   children,
   className = '',
-  titleClassName = 'type-subheadline font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)]',
+  titleClassName = 'type-subheadline font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]',
 }: {
   title: string;
   open: boolean;
@@ -555,7 +551,7 @@ export function AppleDisclosure({
           transition={reduced ? INSTANT_TRANSITION : SPRING_SNAPPY}
           className="inline-flex items-center justify-center shrink-0"
         >
-          <ChevronRight size={14} />
+          <ChevronRight size={13.5} />
         </motion.span>
         <span>{title}</span>
       </button>
@@ -563,9 +559,9 @@ export function AppleDisclosure({
         {open && (
           <motion.div
             key="disclosure-body"
-            initial={reduced ? false : { opacity: 0, y: -4 }}
+            initial={reduced ? false : { opacity: 0, y: -3 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={reduced ? undefined : { opacity: 0, y: -4 }}
+            exit={reduced ? undefined : { opacity: 0, y: -3 }}
             transition={reduced ? INSTANT_TRANSITION : SPRING_GENTLE}
             className="mt-2"
           >
@@ -577,12 +573,9 @@ export function AppleDisclosure({
   );
 }
 
-/**
- * Unified Apple Progress Bar (recessed track + GPU-composited scaleX fill).
- */
 export function AppleProgressBar({
   percent,
-  height = 7,
+  height = 4,
   className = '',
 }: {
   percent: number;
@@ -601,7 +594,7 @@ export function AppleProgressBar({
         animate={{ scaleX: clamped / 100 }}
         transition={reduced ? INSTANT_TRANSITION : SPRING_GENTLE}
         style={{ transformOrigin: 'left center' }}
-        className="h-full w-full rounded-full bg-[var(--accent)]"
+        className="h-full w-full rounded-full bg-[var(--accent-bright)]"
       />
     </div>
   );
@@ -609,15 +602,12 @@ export function AppleProgressBar({
 
 export function Kbd({ children }: { children: ReactNode }) {
   return (
-    <kbd className="inline-flex items-center justify-center h-[21px] px-1.5 rounded-[5px] bg-[var(--bg-control)] border border-[var(--border)] text-[11.5px] font-semibold text-[var(--text-muted)] leading-none select-none shrink-0">
+    <kbd className="inline-flex items-center justify-center h-[19px] px-1.5 rounded-[4px] bg-[var(--bg-control)] border border-[var(--border)] font-mono-code text-[10.5px] text-[var(--text-muted)] leading-none select-none shrink-0">
       {children}
     </kbd>
   );
 }
 
-/**
- * Copyable ADB command code block used across review dialogs.
- */
 export function AdbCommandBlock({
   commands,
   prefix = 'adb shell ',
@@ -652,8 +642,8 @@ export function AdbCommandBlock({
   };
 
   return (
-    <div className="rounded-[var(--radius-inner)] bg-[var(--bg-surface)] border border-[var(--border)] p-2.5 flex items-start gap-2.5">
-      <div className="flex-1 min-w-0 font-mono-code text-[12.5px] text-[var(--text-secondary)] break-all flex flex-col gap-1 py-0.5 select-text">
+    <div className="rounded-[var(--radius-inner)] bg-[var(--bg-shell)] border border-[var(--border)] p-2.5 flex items-start gap-2.5">
+      <div className="flex-1 min-w-0 font-mono-code text-[11.5px] text-[var(--text-secondary)] break-all flex flex-col gap-1 py-0.5 select-text">
         {formatted.map((line, idx) => (
           <code key={`${idx}-${line}`} className="leading-relaxed">
             {line}
@@ -664,7 +654,7 @@ export function AdbCommandBlock({
         variant={copied ? 'toggle' : 'secondary'}
         active={copied}
         size="compact"
-        icon={copied ? <Check size={13} /> : <Copy size={13} className="text-[var(--text-muted)]" />}
+        icon={copied ? <Check size={12.5} /> : <Copy size={12.5} className="text-[var(--text-muted)]" />}
         onClick={() => void handleCopy()}
         className="shrink-0"
       >

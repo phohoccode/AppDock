@@ -113,10 +113,10 @@ export function RecoverySheet({
             className="apple-glass-sheet relative z-10 w-full max-w-[640px] max-h-[82vh] flex flex-col rounded-[var(--radius-sheet)] border overflow-hidden focus:outline-none"
           >
             {/* Flat Header */}
-            <div className="shrink-0 px-5 pt-4 pb-3 border-b border-[var(--border)] flex flex-col gap-3">
+            <div className="shrink-0 px-5 pt-4 pb-3 border-b border-[var(--hairline)] flex flex-col gap-3">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <h2 id="recovery-sheet-title" className="type-title-2 text-[var(--text-primary)]">
+                  <h2 id="recovery-sheet-title" className="type-title-3 text-[var(--text-primary)]">
                     {t(lang, 'Recovery & Undo', 'Khôi phục & Hoàn tác')}
                   </h2>
                   <p className="type-footnote text-[var(--text-muted)] mt-0.5">
@@ -173,9 +173,9 @@ export function RecoverySheet({
             <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4 flex flex-col gap-4">
               {/* Dismissible Active Undo Banner */}
               {activeUndo && (
-                <div className="rounded-[var(--radius-panel)] bg-[var(--accent-soft)]/55 border border-[color-mix(in_srgb,var(--accent)_28%,transparent)] px-3.5 py-3 flex flex-col gap-2">
+                <div className="rounded-[var(--radius-panel)] bg-[var(--accent-soft)] border border-[color-mix(in_srgb,var(--accent)_28%,transparent)] px-3.5 py-3 flex flex-col gap-2">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[14.5px] font-semibold text-[var(--accent)]">
+                    <span className="text-[13.5px] font-semibold text-[var(--accent-text)]">
                       {t(lang, 'Undo Ready', 'Sẵn sàng hoàn tác')}
                     </span>
                     <div className="flex items-center gap-1.5">
@@ -257,7 +257,7 @@ export function RecoverySheet({
                       )}
                     </p>
                   ) : (
-                    <div className="divide-y divide-[var(--border)] border-t border-b border-[var(--border)]">
+                    <div className="divide-y divide-[var(--hairline)] border-t border-b border-[var(--hairline)]">
                       {(showAllRemoved
                         ? removedSystem
                         : removedSystem.slice(0, REMOVED_SYSTEM_COLLAPSE_LIMIT)

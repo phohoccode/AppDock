@@ -154,10 +154,10 @@ export function QrPairingModal() {
             className="apple-glass-sheet relative z-10 w-full max-w-[460px] flex flex-col rounded-[var(--radius-sheet)] border p-5 focus:outline-none"
           >
             <div className="flex items-start justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <QrCode size={18} className="text-[var(--accent)]" />
+              <div className="flex items-center gap-2.5">
+                <QrCode size={17} className="text-[var(--accent-text)] shrink-0" />
                 <div>
-                  <h2 id="qr-pairing-title" className="type-title-2 text-[var(--text-primary)]">
+                  <h2 id="qr-pairing-title" className="type-title-3 text-[var(--text-primary)]">
                     {t(lang, 'Pair over Wi-Fi (QR Code)', 'Ghép đôi Wi-Fi bằng mã QR')}
                   </h2>
                   <p className="type-footnote text-[var(--text-muted)]">
@@ -180,8 +180,8 @@ export function QrPairingModal() {
 
             <div className="mt-4 flex flex-col items-center gap-3">
               {starting || !session ? (
-                <div className="w-[208px] h-[208px] rounded-[10px] border border-[var(--border)] bg-[var(--bg-surface)] flex flex-col items-center justify-center gap-2 text-[var(--text-muted)]">
-                  <Loader2 size={22} className="animate-spin text-[var(--accent)]" />
+                <div className="w-[208px] h-[208px] rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--bg-elevated)] flex flex-col items-center justify-center gap-2 text-[var(--text-muted)]">
+                  <Loader2 size={20} className="animate-spin text-[var(--accent-text)]" />
                   <span className="type-footnote">
                     {t(lang, 'Preparing QR...', 'Đang tạo mã QR...')}
                   </span>
@@ -193,28 +193,28 @@ export function QrPairingModal() {
               {/* Live Status Strip */}
               <div
                 aria-live="polite"
-                className={`w-full rounded-[var(--radius-inner)] px-3 py-2 border flex items-center gap-2 text-[13.5px] ${
+                className={`w-full rounded-[var(--radius-inner)] px-3 py-2 border flex items-center gap-2 text-[13px] ${
                   stage === 'connected'
                     ? 'bg-[var(--success-soft)] border-[color-mix(in_srgb,var(--success)_30%,transparent)] text-[var(--success)]'
                     : stage === 'failed' || stage === 'pairedOnly'
                       ? 'bg-[var(--warning-soft)] border-[color-mix(in_srgb,var(--warning)_30%,transparent)] text-[var(--warning)]'
-                      : 'bg-[var(--bg-surface)] border-[var(--border)] text-[var(--text-primary)]'
+                      : 'bg-[var(--bg-elevated)] border-[var(--border)] text-[var(--text-primary)]'
                 }`}
               >
                 {stage === 'connected' ? (
                   <SuccessCheckmark size="sm" />
                 ) : stage === 'failed' || stage === 'pairedOnly' ? (
-                  <TriangleAlert size={15} className="shrink-0" />
+                  <TriangleAlert size={14} className="shrink-0" />
                 ) : stage === 'pairing' || stage === 'connecting' ? (
-                  <Loader2 size={15} className="animate-spin text-[var(--accent)] shrink-0" />
+                  <Loader2 size={14} className="animate-spin text-[var(--accent-text)] shrink-0" />
                 ) : (
-                  <Wifi size={15} className="text-[var(--accent)] shrink-0" />
+                  <Wifi size={14} className="text-[var(--accent-text)] shrink-0" />
                 )}
                 <span className="min-w-0 leading-snug">{statusMessage}</span>
               </div>
 
               {/* Concise 3-step guide */}
-              <ol className="w-full rounded-[var(--radius-inner)] bg-[var(--bg-surface)] border border-[var(--border)] px-3.5 py-2.5 text-[13px] text-[var(--text-muted)] space-y-1 list-decimal list-inside">
+              <ol className="w-full rounded-[var(--radius-inner)] bg-[var(--bg-elevated)] border border-[var(--hairline)] px-3.5 py-2.5 text-[12.5px] text-[var(--text-secondary)] space-y-1 list-decimal list-inside">
                 <li>
                   {t(
                     lang,

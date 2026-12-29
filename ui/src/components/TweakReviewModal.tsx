@@ -97,11 +97,11 @@ export function TweakReviewModal() {
               </h2>
             </div>
 
-            <div className="mt-3 rounded-[var(--radius-panel)] bg-[var(--bg-surface)] border border-[var(--border)] px-3.5 py-2.5 flex flex-col gap-1">
+            <div className="mt-3 rounded-[var(--radius-panel)] bg-[var(--bg-elevated)] border border-[var(--border)] px-3.5 py-2.5 flex flex-col gap-1">
               <div className="type-subheadline font-semibold text-[var(--text-primary)]">
                 {plan.deviceModel}
               </div>
-              <div className="text-[14px] font-semibold text-[var(--accent)]">
+              <div className="text-[13.5px] font-semibold text-[var(--accent-text)]">
                 {friendlyAction}
               </div>
               {friendlyPrev && (

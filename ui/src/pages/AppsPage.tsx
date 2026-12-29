@@ -334,248 +334,252 @@ export function AppsPage({
   return (
     <div className="relative flex-1 min-w-0 h-full flex overflow-hidden bg-[var(--bg-canvas)]">
       {/* Main Workspace Column */}
-      <div className="flex-1 min-w-0 h-full flex flex-col px-5 py-3.5 overflow-hidden">
-        {/* Row 1: Calm Page Header + 2 Essential Compact Icon Utilities */}
-        <div className="flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-baseline gap-2.5 min-w-0">
-            <h1 className="type-large-title text-[var(--text-primary)] shrink-0">
-              {t(lang, 'Apps', 'Ứng dụng')}
-            </h1>
-            <span className="type-footnote text-[var(--text-muted)] tabular-nums truncate">
-              {counts.total} {t(lang, 'total', 'tổng')} · {counts.user}{' '}
-              {t(lang, 'installed', 'cài thêm')} · {counts.system + counts.updatedSystem}{' '}
-              {t(lang, 'system', 'hệ thống')}
-            </span>
+      <div className="flex-1 min-w-0 h-full flex flex-col overflow-hidden">
+        {/* Top Precision Header + Toolbar Container (edge-to-edge separation from table) */}
+        <div className="shrink-0 px-5 pt-4 pb-3 border-b border-[var(--hairline)]">
+          {/* Row 1: Page Header + 2 Borderless Icon Utilities */}
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-baseline gap-2.5 min-w-0">
+              <h1 className="type-large-title text-[var(--text-primary)] shrink-0">
+                {t(lang, 'Apps', 'Ứng dụng')}
+              </h1>
+              <span className="type-footnote text-[var(--text-muted)] tabular-nums truncate">
+                {counts.total} {t(lang, 'total', 'tổng')} · {counts.user}{' '}
+                {t(lang, 'installed', 'cài thêm')} · {counts.system + counts.updatedSystem}{' '}
+                {t(lang, 'system', 'hệ thống')}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1 shrink-0">
+              <AppleIconButton
+                aria-label={t(lang, 'Recovery & History', 'Khôi phục & Hoàn tác')}
+                aria-keyshortcuts="Control+H"
+                title={t(
+                  lang,
+                  'Recovery & Undo - restore removed system apps or undo recent changes (Ctrl+H)',
+                  'Khôi phục & Hoàn tác - khôi phục app hệ thống đã gỡ hoặc hoàn tác thay đổi gần đây (Ctrl+H)',
+                )}
+                onClick={() => {
+                  setActiveUtilitySheet('recovery');
+                  void desktopApi.refreshHistory();
+                }}
+                className="relative"
+              >
+                <History size={16} strokeWidth={1.8} />
+                {hasRecoveryNotice && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-1.5 right-1.5 w-[5.5px] h-[5.5px] rounded-full bg-[var(--accent-bright)]"
+                  />
+                )}
+              </AppleIconButton>
+
+              <AppleIconButton
+                active={inspectorOpen}
+                aria-pressed={inspectorOpen}
+                aria-keyshortcuts="Control+I"
+                aria-label={
+                  inspectorOpen
+                    ? t(lang, 'Hide Inspector', 'Ẩn chi tiết')
+                    : t(lang, 'Show Inspector', 'Hiện chi tiết')
+                }
+                title={
+                  inspectorOpen
+                    ? t(lang, 'Hide Inspector (Ctrl+I)', 'Ẩn bảng chi tiết (Ctrl+I)')
+                    : t(lang, 'Show Inspector (Ctrl+I)', 'Hiện bảng chi tiết (Ctrl+I)')
+                }
+                onClick={() => setInspectorOpen(!inspectorOpen)}
+              >
+                {inspectorOpen ? (
+                  <PanelRightClose size={16} strokeWidth={1.8} />
+                ) : (
+                  <PanelRightOpen size={16} strokeWidth={1.8} />
+                )}
+              </AppleIconButton>
+            </div>
           </div>
 
-          <div className="flex items-center gap-1 shrink-0">
-            <AppleIconButton
-              aria-label={t(lang, 'Recovery & History', 'Khôi phục & Hoàn tác')}
-              aria-keyshortcuts="Control+H"
-              title={t(
-                lang,
-                'Recovery & Undo - restore removed system apps or undo recent changes (Ctrl+H)',
-                'Khôi phục & Hoàn tác - khôi phục app hệ thống đã gỡ hoặc hoàn tác thay đổi gần đây (Ctrl+H)',
-              )}
-              onClick={() => {
-                setActiveUtilitySheet('recovery');
-                void desktopApi.refreshHistory();
-              }}
-              className="relative"
-            >
-              <History size={16} strokeWidth={1.9} />
-              {hasRecoveryNotice && (
-                <span
-                  aria-hidden="true"
-                  className="absolute top-1.5 right-1.5 w-[6px] h-[6px] rounded-full bg-[var(--accent)]"
-                />
-              )}
-            </AppleIconButton>
+          {/* Row 2: 3 Primary Segmented Tabs + Raycast Search (Ctrl+K) + Filter Popover */}
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <SegmentedControl
+              layoutId="apps-category-pill"
+              ariaLabel={t(lang, 'Primary app views', 'Nhóm ứng dụng chính')}
+              value={categoryFilter}
+              onChange={setCategoryFilter}
+              options={[
+                { value: 'all', label: t(lang, 'All', 'Tất cả') },
+                { value: 'launcher', label: launcherLabel },
+                { value: 'safeToClean', label: safeLabel },
+              ]}
+            />
 
-            <AppleIconButton
-              active={inspectorOpen}
-              aria-pressed={inspectorOpen}
-              aria-keyshortcuts="Control+I"
-              aria-label={
-                inspectorOpen
-                  ? t(lang, 'Hide Inspector', 'Ẩn chi tiết')
-                  : t(lang, 'Show Inspector', 'Hiện chi tiết')
-              }
-              title={
-                inspectorOpen
-                  ? t(lang, 'Hide Inspector (Ctrl+I)', 'Ẩn bảng chi tiết (Ctrl+I)')
-                  : t(lang, 'Show Inspector (Ctrl+I)', 'Hiện bảng chi tiết (Ctrl+I)')
-              }
-              onClick={() => setInspectorOpen(!inspectorOpen)}
-            >
-              {inspectorOpen ? (
-                <PanelRightClose size={16} strokeWidth={1.9} />
-              ) : (
-                <PanelRightOpen size={16} strokeWidth={1.9} />
-              )}
-            </AppleIconButton>
+            <AppleSearchField
+              ref={searchInputRef}
+              value={searchQuery}
+              onChange={setSearchQuery}
+              placeholder={t(lang, 'Search apps...', 'Tìm ứng dụng...')}
+              ariaLabel={t(lang, 'Search apps', 'Tìm ứng dụng')}
+              clearAriaLabel={t(lang, 'Clear search', 'Xóa tìm kiếm')}
+              shortcutHint="Ctrl K"
+              className="flex-1 min-w-[160px]"
+            />
+
+            <FilterPopover
+              disabledCount={counts.disabled}
+              removedCount={counts.uninstalledForUser}
+            />
           </div>
-        </div>
 
-        {/* Row 2: 3 Primary Segmented Tabs + Flexible Search (Ctrl+K) + Filter Popover */}
-        <div className="mt-3 flex flex-wrap items-center gap-2 shrink-0">
-          <SegmentedControl
-            layoutId="apps-category-pill"
-            ariaLabel={t(lang, 'Primary app views', 'Nhóm ứng dụng chính')}
-            value={categoryFilter}
-            onChange={setCategoryFilter}
-            options={[
-              { value: 'all', label: t(lang, 'All', 'Tất cả') },
-              { value: 'launcher', label: launcherLabel },
-              { value: 'safeToClean', label: safeLabel },
-            ]}
-          />
-
-          <AppleSearchField
-            ref={searchInputRef}
-            value={searchQuery}
-            onChange={setSearchQuery}
-            placeholder={t(lang, 'Search apps...', 'Tìm ứng dụng...')}
-            ariaLabel={t(lang, 'Search apps', 'Tìm ứng dụng')}
-            clearAriaLabel={t(lang, 'Clear search', 'Xóa tìm kiếm')}
-            shortcutHint="Ctrl K"
-            className="flex-1 min-w-[160px]"
-          />
-
-          <FilterPopover
-            disabledCount={counts.disabled}
-            removedCount={counts.uninstalledForUser}
-          />
-        </div>
-
-        {/* OTA Bloatware Guard Flat 1-Line Strip (shown only when previously cleaned apps re-enabled) */}
-        <AnimatePresence>
-          {showOtaDriftStrip && (
-            <motion.section
-              key="ota-drift-banner"
-              aria-label={t(lang, 'Re-enabled Apps Alert', 'Ứng dụng từng tắt vừa tự bật lại')}
-              initial={reduced ? false : { opacity: 0, y: -4 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={reduced ? undefined : { opacity: 0, y: -4 }}
-              transition={reduced ? INSTANT_TRANSITION : SPRING_GENTLE}
-              className="shrink-0 mt-2.5 rounded-[var(--radius-panel)] bg-[var(--warning-soft)] border border-[color-mix(in_srgb,var(--warning)_32%,transparent)] px-3.5 py-2 flex flex-wrap items-center justify-between gap-2"
-            >
-              <div className="flex items-center gap-2 min-w-0 flex-1">
-                <ShieldAlert size={15} className="text-[var(--warning)] shrink-0" />
-                <span className="text-[13.5px] font-medium text-[var(--text-primary)] truncate">
-                  {t(
-                    lang,
-                    `${otaDriftItems.length} previously disabled app(s) turned back on (${otaDriftItems
-                      .slice(0, 2)
-                      .map((i) => i.friendlyName)
-                      .join(', ')}${otaDriftItems.length > 2 ? ', …' : ''}).`,
-                    `${otaDriftItems.length} ứng dụng bạn từng tắt vừa tự bật lại (${otaDriftItems
-                      .slice(0, 2)
-                      .map((i) => i.friendlyName)
-                      .join(', ')}${otaDriftItems.length > 2 ? ', …' : ''}).`,
-                  )}
-                </span>
-              </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <AppleButton
-                  variant="primary"
-                  size="compact"
-                  onClick={() =>
-                    onRequestDryRun(
-                      otaDriftItems.map((i) => ({
-                        packageId: i.packageId,
-                        action: 'disable',
-                      })),
-                    )
-                  }
-                >
-                  {t(lang, 'Review & Re-disable', 'Xem & Tắt lại')}
-                </AppleButton>
-                <AppleIconButton
-                  size="sm"
-                  aria-label={t(lang, 'Dismiss OTA alert', 'Ẩn cảnh báo OTA')}
-                  onClick={() => setOtaDriftDismissed(true)}
-                >
-                  <X size={14} />
-                </AppleIconButton>
-              </div>
-            </motion.section>
-          )}
-        </AnimatePresence>
-
-        {/* Optional Community App Dictionary (UAD-NG) Flat Inline Strip */}
-        <AnimatePresence>
-          {showUadOnboarding && (
-            <motion.section
-              key="uad-onboarding-banner"
-              aria-label={t(
-                lang,
-                'Optional UAD-NG Community List',
-                'Từ điển cộng đồng UAD-NG tùy chọn',
-              )}
-              initial={reduced ? false : { opacity: 0, y: -4 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={reduced ? undefined : { opacity: 0, y: -4 }}
-              transition={reduced ? INSTANT_TRANSITION : SPRING_GENTLE}
-              className="shrink-0 mt-2.5 rounded-[var(--radius-panel)] bg-[var(--bg-surface)] border border-[var(--border)] px-3.5 py-2.5 flex flex-col gap-2"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex items-start gap-2 min-w-0">
-                  <Database size={15} className="text-[var(--accent)] shrink-0 mt-0.5" />
-                  <div className="min-w-0">
-                    <div className="text-[14px] font-semibold text-[var(--text-primary)]">
-                      {t(
-                        lang,
-                        'Add Community App Descriptions (UAD-NG)',
-                        'Xem thêm mô tả ứng dụng từ cộng đồng (UAD-NG)',
-                      )}
-                      {coverage.totalPackages > 0 && (
-                        <span className="ml-2 font-normal text-[13px] text-[var(--text-muted)] tabular-nums">
-                          ({t(lang, 'Described', 'Đã có mô tả')}:{' '}
-                          {coverage.classifiedPercent.toFixed(1)}% · {coverage.unknownPackages}{' '}
-                          {t(lang, 'not described yet', 'chưa có mô tả')})
-                        </span>
-                      )}
-                    </div>
-                    <p className="mt-0.5 text-[13px] text-[var(--text-muted)] leading-snug">
-                      {lang === 'vi' ? UAD_NG_NOTICE_VI : UAD_NG_NOTICE_EN}
-                    </p>
-                  </div>
+          {/* Re-enabled Apps Alert Strip */}
+          <AnimatePresence>
+            {showOtaDriftStrip && (
+              <motion.section
+                key="ota-drift-banner"
+                aria-label={t(lang, 'Re-enabled Apps Alert', 'Ứng dụng từng tắt vừa tự bật lại')}
+                initial={reduced ? false : { opacity: 0, y: -4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={reduced ? undefined : { opacity: 0, y: -4 }}
+                transition={reduced ? INSTANT_TRANSITION : SPRING_GENTLE}
+                className="mt-2.5 rounded-[var(--radius-panel)] bg-[var(--warning-soft)] border border-[color-mix(in_srgb,var(--warning)_28%,transparent)] px-3 py-2 flex flex-wrap items-center justify-between gap-2"
+              >
+                <div className="flex items-center gap-2 min-w-0 flex-1">
+                  <ShieldAlert size={14.5} className="text-[var(--warning)] shrink-0" />
+                  <span className="text-[12.5px] font-medium text-[var(--text-primary)] truncate">
+                    {t(
+                      lang,
+                      `${otaDriftItems.length} previously disabled app(s) turned back on (${otaDriftItems
+                        .slice(0, 2)
+                        .map((i) => i.friendlyName)
+                        .join(', ')}${otaDriftItems.length > 2 ? ', …' : ''}).`,
+                      `${otaDriftItems.length} ứng dụng bạn từng tắt vừa tự bật lại (${otaDriftItems
+                        .slice(0, 2)
+                        .map((i) => i.friendlyName)
+                        .join(', ')}${otaDriftItems.length > 2 ? ', …' : ''}).`,
+                    )}
+                  </span>
                 </div>
-                <AppleIconButton
-                  size="sm"
-                  aria-label={t(lang, 'Dismiss', 'Ẩn gợi ý')}
-                  onClick={() => setUadBannerDismissed(true)}
-                >
-                  <X size={14} />
-                </AppleIconButton>
-              </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <AppleButton
+                    variant="primary"
+                    size="compact"
+                    onClick={() =>
+                      onRequestDryRun(
+                        otaDriftItems.map((i) => ({
+                          packageId: i.packageId,
+                          action: 'disable',
+                        })),
+                      )
+                    }
+                  >
+                    {t(lang, 'Review & Re-disable', 'Xem & Tắt lại')}
+                  </AppleButton>
+                  <AppleIconButton
+                    size="sm"
+                    aria-label={t(lang, 'Dismiss OTA alert', 'Ẩn cảnh báo OTA')}
+                    onClick={() => setOtaDriftDismissed(true)}
+                  >
+                    <X size={13.5} />
+                  </AppleIconButton>
+                </div>
+              </motion.section>
+            )}
+          </AnimatePresence>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                <AppleCheckbox
-                  size="sm"
-                  align="start"
-                  checked={gplConsent}
-                  onChange={setGplConsent}
-                  className="text-[13.5px] text-[var(--text-primary)]"
-                  label={t(
-                    lang,
-                    'I accept the GNU GPL-3.0 license and consent to load UAD-NG locally',
-                    'Tôi đồng ý giấy phép GNU GPL-3.0 để tải từ điển UAD-NG về máy',
-                  )}
-                />
+          {/* Optional Community App Descriptions (UAD-NG) Flat Inline Strip */}
+          <AnimatePresence>
+            {showUadOnboarding && (
+              <motion.section
+                key="uad-onboarding-banner"
+                aria-label={t(
+                  lang,
+                  'Optional UAD-NG Community List',
+                  'Từ điển cộng đồng UAD-NG tùy chọn',
+                )}
+                initial={reduced ? false : { opacity: 0, y: -4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={reduced ? undefined : { opacity: 0, y: -4 }}
+                transition={reduced ? INSTANT_TRANSITION : SPRING_GENTLE}
+                className="mt-2.5 rounded-[var(--radius-panel)] bg-[var(--bg-elevated)] border border-[var(--border)] px-3.5 py-2.5 flex flex-col gap-2"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-start gap-2 min-w-0">
+                    <Database size={14.5} className="text-[var(--accent-text)] shrink-0 mt-0.5" />
+                    <div className="min-w-0">
+                      <div className="text-[13px] font-semibold text-[var(--text-primary)]">
+                        {t(
+                          lang,
+                          'Add Community App Descriptions (UAD-NG)',
+                          'Xem thêm mô tả ứng dụng từ cộng đồng (UAD-NG)',
+                        )}
+                        {coverage.totalPackages > 0 && (
+                          <span className="ml-2 font-normal text-[12px] text-[var(--text-muted)] tabular-nums">
+                            ({t(lang, 'Described', 'Đã có mô tả')}:{' '}
+                            {coverage.classifiedPercent.toFixed(1)}% · {coverage.unknownPackages}{' '}
+                            {t(lang, 'not described yet', 'chưa có mô tả')})
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-0.5 text-[12px] text-[var(--text-muted)] leading-snug">
+                        {lang === 'vi' ? UAD_NG_NOTICE_VI : UAD_NG_NOTICE_EN}
+                      </p>
+                    </div>
+                  </div>
+                  <AppleIconButton
+                    size="sm"
+                    aria-label={t(lang, 'Dismiss', 'Ẩn gợi ý')}
+                    onClick={() => setUadBannerDismissed(true)}
+                  >
+                    <X size={13.5} />
+                  </AppleIconButton>
+                </div>
 
-                <AppleButton
-                  variant="primary"
-                  disabled={!gplConsent || catalogUpdating}
-                  icon={
-                    catalogUpdating ? (
-                      <Loader2 size={14} className="animate-spin" />
-                    ) : (
-                      <Download size={14} />
-                    )
-                  }
-                  onClick={() => void desktopApi.downloadUadCatalog(true)}
-                >
-                  {t(lang, 'Download UAD-NG', 'Tải UAD-NG')}
-                </AppleButton>
-              </div>
-            </motion.section>
-          )}
-        </AnimatePresence>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                  <AppleCheckbox
+                    size="sm"
+                    align="start"
+                    checked={gplConsent}
+                    onChange={setGplConsent}
+                    className="text-[12.5px] text-[var(--text-primary)]"
+                    label={t(
+                      lang,
+                      'I accept the GNU GPL-3.0 license and consent to load UAD-NG locally',
+                      'Tôi đồng ý giấy phép GNU GPL-3.0 để tải từ điển UAD-NG về máy',
+                    )}
+                  />
 
-        {/* Table / Loading / Empty State */}
-        <div className="mt-3 flex-1 min-h-0 flex flex-col">
+                  <AppleButton
+                    variant="primary"
+                    size="compact"
+                    disabled={!gplConsent || catalogUpdating}
+                    icon={
+                      catalogUpdating ? (
+                        <Loader2 size={13.5} className="animate-spin" />
+                      ) : (
+                        <Download size={13.5} />
+                      )
+                    }
+                    onClick={() => void desktopApi.downloadUadCatalog(true)}
+                  >
+                    {t(lang, 'Download UAD-NG', 'Tải UAD-NG')}
+                  </AppleButton>
+                </div>
+              </motion.section>
+            )}
+          </AnimatePresence>
+        </div>
+
+        {/* Edge-to-Edge Precision Table / Loading / Empty State */}
+        <div className="flex-1 min-h-0 flex flex-col">
           {loadingPackages ? (
             <div className="flex-1 flex flex-col items-center justify-center gap-3 text-[var(--text-muted)]">
-              <Loader2 size={28} className="animate-spin text-[var(--accent)]" />
+              <Loader2 size={24} className="animate-spin text-[var(--accent-bright)]" />
               <p className="type-body">
                 {t(lang, 'Loading apps from device...', 'Đang tải danh sách ứng dụng...')}
               </p>
             </div>
           ) : !activeDevice ? (
-            <div className="flex-1 flex flex-col items-center justify-center text-center max-w-[420px] mx-auto gap-2">
-              <Smartphone size={36} strokeWidth={1.6} className="text-[var(--text-muted)] mb-1" />
+            <div className="flex-1 flex flex-col items-center justify-center text-center max-w-[400px] mx-auto gap-2 px-6">
+              <Smartphone size={32} strokeWidth={1.5} className="text-[var(--text-muted)] mb-1" />
               <h2 className="type-title-2 text-[var(--text-primary)]">
                 {t(lang, 'Connect an Android Device', 'Kết nối điện thoại Android')}
               </h2>
@@ -590,11 +594,13 @@ export function AppsPage({
           ) : (
             <>
               <PackageTable rows={filteredRows} onRequestDryRun={onRequestDryRun} />
-              <SelectionBar
-                onRequestDryRun={onRequestDryRun}
-                eligibleSafeIds={eligibleSafeIds}
-                communityRecommendedCount={communityRecommendedCount}
-              />
+              <div className="px-4 pb-3 shrink-0 empty:hidden">
+                <SelectionBar
+                  onRequestDryRun={onRequestDryRun}
+                  eligibleSafeIds={eligibleSafeIds}
+                  communityRecommendedCount={communityRecommendedCount}
+                />
+              </div>
             </>
           )}
         </div>

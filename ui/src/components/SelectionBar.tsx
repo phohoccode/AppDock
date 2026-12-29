@@ -92,10 +92,10 @@ export function SelectionBar({
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={reduced ? undefined : { opacity: 0, y: 12, scale: 0.985 }}
           transition={reduced ? INSTANT_TRANSITION : SPRING_SHEET}
-          className="shrink-0 mt-2.5 p-2 rounded-[var(--radius-bar)] bg-[var(--bg-card)] border border-[color-mix(in_srgb,var(--accent)_38%,transparent)] flex flex-wrap items-center justify-between gap-2"
+          className="shrink-0 mt-2.5 px-2.5 py-2 rounded-[var(--radius-bar)] bg-[var(--bg-card-elevated)] border border-[var(--accent-border)] shadow-[var(--shadow-glass)] flex flex-wrap items-center justify-between gap-2"
         >
-          <div className="flex items-center gap-2 pl-1.5">
-            <span className="text-[14.5px] font-semibold text-[var(--accent)] tabular-nums">
+          <div className="flex items-center gap-2 pl-1">
+            <span className="text-[13px] font-semibold text-[var(--accent-text)] tabular-nums">
               {count} {t(lang, 'selected', 'đã chọn')}
             </span>
             <AppleButton
@@ -190,9 +190,9 @@ export function SelectionBar({
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={reduced ? undefined : { opacity: 0, y: 8, scale: 0.99 }}
           transition={reduced ? INSTANT_TRANSITION : SPRING_SHEET}
-          className="shrink-0 mt-2.5 px-3 py-2 rounded-[var(--radius-panel)] bg-[var(--bg-surface)] border border-[var(--border)] flex flex-wrap items-center justify-between gap-2"
+          className="shrink-0 mt-2.5 px-3 py-2 rounded-[var(--radius-panel)] bg-[var(--bg-elevated)] border border-[var(--border)] flex flex-wrap items-center justify-between gap-2"
         >
-          <div className="flex items-center gap-2 text-[13.5px] text-[var(--text-primary)] min-w-0 flex-1">
+          <div className="flex items-center gap-2 text-[12.5px] text-[var(--text-primary)] min-w-0 flex-1">
             <CheckCircle2 size={15} className="text-[var(--success)] shrink-0" />
             <span className="tabular-nums leading-snug">
               <strong className="font-semibold">{eligibleSafeIds.length}</strong>{' '}

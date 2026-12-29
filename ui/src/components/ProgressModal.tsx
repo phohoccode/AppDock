@@ -301,7 +301,7 @@ export function ProgressModal({
 
                 {/* Itemized List of Processed Apps */}
                 {actionCompletion.items.length > 0 && (
-                  <div className="mt-4 flex-1 min-h-0 overflow-y-auto rounded-[var(--radius-panel)] bg-[var(--bg-surface)] border border-[var(--border)] divide-y divide-[var(--border)] max-h-[260px]">
+                  <div className="mt-4 flex-1 min-h-0 overflow-y-auto rounded-[var(--radius-panel)] bg-[var(--bg-elevated)]/60 border border-[var(--border)] divide-y divide-[var(--hairline)] max-h-[260px]">
                     {actionCompletion.items.map((item, idx) => {
                       const isOk = item.status === 'succeeded';
                       const iconInfo = iconStates[item.packageId];

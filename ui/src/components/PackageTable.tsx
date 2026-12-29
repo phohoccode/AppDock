@@ -112,8 +112,8 @@ export function PackageTable({
   }, []);
 
   const gridTemplate = showApkSize
-    ? '40px minmax(200px,1fr) 94px 100px 144px'
-    : '40px minmax(200px,1fr) 100px 144px';
+    ? '38px minmax(200px,1fr) 88px 98px 136px'
+    : '38px minmax(200px,1fr) 98px 136px';
 
   // Reset icon queue & close context menu whenever device/user view generation changes
   useEffect(() => {
@@ -124,8 +124,8 @@ export function PackageTable({
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => parentRef.current,
-    estimateSize: () => 52,
-    overscan: 8,
+    estimateSize: () => 44,
+    overscan: 10,
   });
 
   const virtualItems = virtualizer.getVirtualItems();
@@ -153,7 +153,7 @@ export function PackageTable({
   const totalHeight = virtualizer.getTotalSize();
 
   const headerBtn =
-    'inline-flex items-center gap-1 type-footnote font-semibold leading-none cursor-pointer transition-colors hover:text-[var(--text-primary)] truncate';
+    'inline-flex items-center gap-1 py-0.5 text-[11px] font-semibold uppercase tracking-[0.04em] leading-[1.35] cursor-pointer transition-colors duration-100 hover:text-[var(--text-primary)] truncate';
 
   const handleTableKeyDown = useCallback(
     (e: KeyboardEvent<HTMLDivElement>) => {
@@ -347,12 +347,12 @@ export function PackageTable({
     <div
       ref={tableRootRef}
       onKeyDown={handleTableKeyDown}
-      className="flex-1 min-h-0 flex flex-col rounded-[var(--radius-panel)] bg-[var(--bg-card)] border border-[var(--border)] overflow-hidden"
+      className="flex-1 min-h-0 flex flex-col bg-[var(--bg-canvas)] overflow-hidden"
     >
-      {/* Sticky 4-Column Header */}
+      {/* Sticky Linear-Grade 4-Column Header */}
       <div
         style={{ gridTemplateColumns: gridTemplate }}
-        className="h-[32px] shrink-0 grid items-center px-1 border-b border-[var(--border)] bg-[var(--bg-surface)]/70 select-none"
+        className="h-[30px] shrink-0 grid items-center px-3 border-b border-[var(--border)] bg-[var(--bg-canvas)] select-none"
       >
         <div />
         <div className="px-2 flex items-center min-w-0">
@@ -410,7 +410,7 @@ export function PackageTable({
         </div>
       </div>
 
-      {/* Virtualized Scroll Body — zero row animations, zero row blur */}
+      {/* Virtualized Scroll Body — Flat Precision Rows (zero zebra stripes, zero row animations) */}
       <div
         ref={parentRef}
         role="grid"
@@ -430,13 +430,12 @@ export function PackageTable({
               const isSelected = Boolean(selectedPackages[row.packageId]);
               const iconInfo = iconStates[row.packageId];
               const det = detailsCache[row.packageId];
-              const apkBytes = det?.totalApkSizeBytes ?? iconInfo?.sizeBytes ?? null;
-              const striped = vRow.index % 2 === 1;
+              const apkBytes = det?.totalApkSizeBytes ?? iconInfo?.sizeBytes ?? row.apkSizeBytes ?? null;
               const statusDotCls =
                 row.state === 'enabled'
                   ? 'bg-[var(--success)]'
                   : row.state === 'disabled'
-                    ? 'bg-[var(--text-muted)]/55'
+                    ? 'bg-[var(--text-tertiary)]'
                     : 'bg-[var(--danger)]';
               const statusTextCls =
                 row.state === 'enabled'
@@ -444,6 +443,27 @@ export function PackageTable({
                   : row.state === 'disabled'
                     ? 'text-[var(--text-muted)]'
                     : 'text-[var(--danger)]';
+              const badgeTone = rowBadgeTone(row);
+              const safetyDotCls =
+                badgeTone === 'success'
+                  ? 'bg-[var(--recommended)]'
+                  : badgeTone === 'danger'
+                    ? 'bg-[var(--protected)]'
+                    : badgeTone === 'accent'
+                      ? 'bg-[var(--accent-bright)]'
+                      : badgeTone === 'warning' || badgeTone === 'expert'
+                        ? 'bg-[var(--warning)]'
+                        : 'bg-[var(--text-tertiary)]';
+              const safetyTextCls =
+                badgeTone === 'success'
+                  ? 'text-[var(--recommended)]'
+                  : badgeTone === 'danger'
+                    ? 'text-[var(--protected)]'
+                    : badgeTone === 'accent'
+                      ? 'text-[var(--accent-text)]'
+                      : badgeTone === 'warning' || badgeTone === 'expert'
+                        ? 'text-[var(--warning)]'
+                        : 'text-[var(--text-muted)]';
 
               return (
                 <div
@@ -477,15 +497,15 @@ export function PackageTable({
                     transform: `translateY(${vRow.start}px)`,
                     gridTemplateColumns: gridTemplate,
                   }}
-                  className={`grid items-center px-1 cursor-pointer transition-colors duration-100 ${
+                  className={`grid items-center px-3 border-b border-[var(--hairline)] cursor-pointer transition-colors duration-100 ${
                     isFocused
-                      ? 'bg-[var(--accent-soft)] shadow-[inset_0_1px_0_var(--accent-border),inset_0_-1px_0_var(--accent-border)]'
-                      : striped
-                        ? 'bg-[var(--bg-row-alt)] hover:bg-[var(--bg-row-hover)]'
-                        : 'bg-[var(--bg-card)] hover:bg-[var(--bg-row-hover)]'
+                      ? 'bg-[var(--bg-row-selected)] shadow-[inset_2px_0_0_var(--accent-bright)]'
+                      : isSelected
+                        ? 'bg-[var(--accent-soft)]/55'
+                        : 'bg-transparent hover:bg-[var(--bg-row-hover)]'
                   }`}
                 >
-                  {/* Selection Checkbox or Red Safety Lock */}
+                  {/* Selection Checkbox or Subtle Protection Lock */}
                   <div
                     className="flex items-center justify-center"
                     onClick={(e) => e.stopPropagation()}
@@ -496,9 +516,9 @@ export function PackageTable({
                           row.lockReason ??
                           t(lang, 'Essential system app', 'Ứng dụng quan trọng của máy')
                         }
-                        className="w-6 h-6 rounded-[var(--radius-badge)] bg-[var(--danger-soft)] text-[var(--danger)] inline-flex items-center justify-center"
+                        className="w-[20px] h-[20px] rounded-[4px] bg-[var(--protected-soft)] text-[var(--protected)] inline-flex items-center justify-center"
                       >
-                        <Lock size={12.5} strokeWidth={2} />
+                        <Lock size={11.5} strokeWidth={2} />
                       </span>
                     ) : (
                       <AppleCheckbox
@@ -517,51 +537,65 @@ export function PackageTable({
                       friendlyName={row.friendlyName}
                       origin={row.origin}
                       cacheKey={iconInfo?.status === 'ready' ? iconInfo.cacheKey : undefined}
-                      size={32}
+                      size={28}
                     />
                     <div className="min-w-0 flex flex-col justify-center">
                       <span
                         title={row.friendlyName}
-                        className={`text-[14.5px] font-semibold leading-tight truncate ${
-                          isFocused ? 'text-[var(--accent)]' : 'text-[var(--text-primary)]'
+                        className={`text-[13.5px] font-medium leading-tight truncate ${
+                          isFocused ? 'text-[var(--text-primary)] font-semibold' : 'text-[var(--text-primary)]'
                         }`}
                       >
                         {row.friendlyName}
                       </span>
                       <span
                         title={row.packageId}
-                        className="text-[12px] text-[var(--text-muted)] leading-tight truncate mt-0.5"
+                        className="text-[11px] text-[var(--text-muted)] leading-tight truncate mt-0.5"
                       >
-                        <span className="font-mono-code text-[12px]">{row.packageId}</span> ·{' '}
-                        {shortOriginLabel(row.origin, lang)}
+                        <span className="font-mono-code text-[11px]">{row.packageId}</span>
+                        <span className="mx-1 opacity-55">·</span>
+                        <span>{shortOriginLabel(row.origin, lang)}</span>
                       </span>
                     </div>
                   </div>
 
                   {showApkSize && (
-                    <div className="px-2 text-right text-[13px] text-[var(--text-muted)] tabular-nums truncate">
-                      {apkBytes != null && apkBytes > 0 ? formatBytes(apkBytes) : '-'}
+                    <div className="px-2 text-right font-mono-code text-[11.5px] text-[var(--text-muted)] tabular-nums truncate">
+                      {apkBytes != null && apkBytes > 0 ? formatBytes(apkBytes) : '—'}
                     </div>
                   )}
 
-                  {/* Calm Semantic Status Indicator */}
+                  {/* Semantic Status Dot + Label */}
                   <div className="px-2 flex items-center gap-1.5 min-w-0">
                     <span
                       aria-hidden="true"
-                      className={`w-[6px] h-[6px] rounded-full shrink-0 ${statusDotCls}`}
+                      className={`w-[5.5px] h-[5.5px] rounded-full shrink-0 ${statusDotCls}`}
                     />
-                    <span className={`text-[13px] font-medium truncate ${statusTextCls}`}>
+                    <span className={`text-[12px] font-medium truncate ${statusTextCls}`}>
                       {stateLabel(row.state, lang)}
                     </span>
                   </div>
 
-                  {/* Safety Tier Badge */}
+                  {/* Quiet Precision Safety Indicator (dot + semantic ink; zero noisy badge wall) */}
                   <div className="px-2 flex items-center min-w-0">
-                    <PillBadge
-                      label={rowTierLabel(row, lang)}
-                      tone={rowBadgeTone(row)}
-                      title={rowTierTooltip(row, lang)}
-                    />
+                    {row.safetyLocked ? (
+                      <PillBadge
+                        label={rowTierLabel(row, lang)}
+                        tone="danger"
+                        title={rowTierTooltip(row, lang)}
+                      />
+                    ) : (
+                      <span
+                        title={rowTierTooltip(row, lang)}
+                        className={`inline-flex items-center gap-1.5 text-[12px] font-medium truncate ${safetyTextCls}`}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={`w-[5.5px] h-[5.5px] rounded-full shrink-0 ${safetyDotCls}`}
+                        />
+                        <span className="truncate">{rowTierLabel(row, lang)}</span>
+                      </span>
+                    )}
                   </div>
                 </div>
               );

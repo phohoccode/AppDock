@@ -392,13 +392,13 @@ export function App() {
 
   return (
     <MotionConfig reducedMotion={reducedEffects ? 'always' : 'user'}>
-      <div className="h-screen w-screen flex flex-col overflow-hidden bg-[var(--bg-surface)] text-[var(--text-primary)]">
+      <div className="h-screen w-screen flex flex-col overflow-hidden bg-[var(--bg-shell)] text-[var(--text-primary)]">
         <TitleBar />
 
         <div className="flex-1 min-h-0 flex overflow-hidden">
           <Sidebar />
 
-          <main className="relative flex-1 min-w-0 h-full flex flex-col overflow-hidden">
+          <main className="precision-workspace-frame relative flex-1 min-w-0 h-full flex flex-col overflow-hidden">
             {unresolvedCount > 0 && (
               <div className="mx-5 mt-3 px-3.5 py-2 rounded-[var(--radius-panel)] bg-[var(--warning-soft)] border border-[color-mix(in_srgb,var(--warning)_40%,transparent)] flex flex-wrap items-center justify-between gap-2 shrink-0">
                 <span className="type-subheadline font-semibold text-[var(--warning)]">

@@ -151,7 +151,7 @@ export function ReviewChangesModal({
             </h2>
 
             {/* Calm Target Banner */}
-            <div className="mt-3 rounded-[var(--radius-panel)] bg-[var(--bg-surface)] border border-[var(--border)] px-3.5 py-2.5">
+            <div className="mt-3 rounded-[var(--radius-panel)] bg-[var(--bg-elevated)] border border-[var(--border)] px-3.5 py-2.5">
               <div className="type-subheadline font-semibold text-[var(--text-primary)]">
                 {report.deviceModel} · {formatProfileLabel(report.userId, lang)}
               </div>

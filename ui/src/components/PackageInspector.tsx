@@ -46,7 +46,6 @@ import {
   AppleDisclosure,
   AppleIconButton,
   PillBadge,
-  SegmentedControl,
 } from './AppleControls';
 import { ContextMenu, type ContextMenuItem } from './ContextMenu';
 import { rowBadgeTone } from './PackageTable';
@@ -303,20 +302,20 @@ export function PackageInspector({
       transition={reduced ? INSTANT_TRANSITION : SPRING_SHEET}
       className={`${panelClasses} flex flex-col overflow-hidden`}
     >
-      {/* Fixed Identity Header + 2-Tab Navigation */}
-      <div className="shrink-0 px-4 pt-4 pb-3 border-b border-[var(--border)]">
-        <div className="flex items-start gap-3">
+      {/* Fixed Precision Identity Header + Clean Underline 2-Tab Navigation */}
+      <div className="shrink-0 px-4 pt-3.5 pb-0 border-b border-[var(--border)]">
+        <div className="flex items-start gap-2.5">
           <AppIcon
             packageId={row.packageId}
             friendlyName={row.friendlyName}
             origin={row.origin}
             cacheKey={iconInfo?.status === 'ready' ? iconInfo.cacheKey : undefined}
-            size={48}
+            size={40}
           />
           <div className="min-w-0 flex-1">
             <h2
               title={row.friendlyName}
-              className="type-title-2 text-[var(--text-primary)] leading-snug line-clamp-2 break-words"
+              className="text-[15px] font-semibold tracking-[-0.015em] text-[var(--text-primary)] leading-snug line-clamp-2 break-words"
             >
               {row.friendlyName}
             </h2>
@@ -324,10 +323,10 @@ export function PackageInspector({
               type="button"
               onClick={() => void handleCopyId()}
               title={t(lang, 'Click to copy app ID', 'Nhấn để sao chép mã ứng dụng')}
-              className="mt-0.5 inline-flex items-center gap-1 max-w-full font-mono-code text-[12.5px] text-[var(--text-muted)] hover:text-[var(--accent)] transition-colors cursor-pointer text-left"
+              className="mt-0.5 inline-flex items-center gap-1 max-w-full font-mono-code text-[11.5px] text-[var(--text-muted)] hover:text-[var(--accent-text)] transition-colors cursor-pointer text-left"
             >
               <span className="truncate">{row.packageId}</span>
-              <Copy size={11} className="shrink-0 opacity-70" />
+              <Copy size={10.5} className="shrink-0 opacity-70" />
             </button>
           </div>
           <AppleIconButton
@@ -336,11 +335,11 @@ export function PackageInspector({
             title={t(lang, 'Hide Info (Ctrl+I)', 'Ẩn chi tiết (Ctrl+I)')}
             onClick={() => setInspectorOpen(false)}
           >
-            <X size={15} />
+            <X size={14.5} />
           </AppleIconButton>
         </div>
 
-        {/* Classification Badges */}
+        {/* Quiet Metadata Badges */}
         <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
           <PillBadge
             label={rowTierLabel(row, lang)}
@@ -355,11 +354,11 @@ export function PackageInspector({
 
         {/* Oversized APK manual icon loader */}
         {iconInfo?.status === 'tooLarge' && row.baseApkPath && (
-          <div className="mt-2.5">
+          <div className="mt-2">
             <AppleButton
               variant="secondary"
               size="compact"
-              icon={<Download size={13} className="text-[var(--text-muted)]" />}
+              icon={<Download size={12.5} className="text-[var(--text-muted)]" />}
               onClick={() => {
                 clearIconStateFor(row.packageId);
                 void desktopApi.requestPackageIcon(row.packageId, row.baseApkPath, true);
@@ -370,19 +369,43 @@ export function PackageInspector({
           </div>
         )}
 
-        {/* 2-Tab Sub-Navigation */}
-        <div className="mt-3">
-          <SegmentedControl
-            layoutId="inspector-sub-tab"
-            ariaLabel={t(lang, 'Inspector sections', 'Mục chi tiết ứng dụng')}
-            fullWidth
-            value={subTab}
-            onChange={setSubTab}
-            options={[
-              { value: 'overview', label: t(lang, 'Overview', 'Tổng quan') },
-              { value: 'controls', label: t(lang, 'Permissions & Data', 'Quyền & Dữ liệu') },
-            ]}
-          />
+        {/* Figma-style Clean Underline 2-Tab Navigation */}
+        <div
+          role="tablist"
+          aria-label={t(lang, 'Inspector sections', 'Mục chi tiết ứng dụng')}
+          className="mt-3 flex items-center gap-4 -mb-px"
+        >
+          {(
+            [
+              ['overview', t(lang, 'Overview', 'Tổng quan')],
+              ['controls', t(lang, 'Permissions & Data', 'Quyền & Dữ liệu')],
+            ] as const
+          ).map(([val, label]) => {
+            const active = subTab === val;
+            return (
+              <button
+                key={val}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setSubTab(val)}
+                className={`relative pb-2 text-[12.5px] font-medium cursor-pointer transition-colors duration-100 ${
+                  active
+                    ? 'text-[var(--text-primary)] font-semibold'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                {label}
+                {active && (
+                  <motion.span
+                    layoutId={reduced ? undefined : 'inspector-underline'}
+                    transition={reduced ? INSTANT_TRANSITION : SPRING_SHEET}
+                    className="absolute left-0 right-0 bottom-0 h-[2px] rounded-full bg-[var(--accent-bright)]"
+                  />
+                )}
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -680,55 +703,59 @@ export function PackageInspector({
               </div>
 
               {row.state !== 'uninstalledForUser' && (
-                <div className="grid grid-cols-2 gap-1.5">
+                <div className="grid grid-cols-2 gap-1 p-1 rounded-[var(--radius-panel)] bg-[var(--bg-elevated)] border border-[var(--hairline)]">
                   {row.state === 'enabled' && (
                     <>
                       <AppleButton
-                        variant="secondary"
+                        variant="ghost"
                         size="compact"
                         disabled={loadingPackages || batchRunning}
-                        icon={<Play size={13} className="text-[var(--text-muted)]" />}
+                        icon={<Play size={12.5} className="text-[var(--text-muted)]" />}
                         onClick={() => void desktopApi.launchPackage(row.packageId)}
+                        className="justify-start px-2 text-[var(--text-secondary)]"
                       >
                         {t(lang, 'Open', 'Mở')}
                       </AppleButton>
                       <AppleButton
-                        variant="secondary"
+                        variant="ghost"
                         size="compact"
                         disabled={loadingPackages || batchRunning}
-                        icon={<Square size={12} className="text-[var(--text-muted)]" />}
+                        icon={<Square size={11.5} className="text-[var(--text-muted)]" />}
                         title={t(lang, 'Force stop app', 'Buộc dừng ứng dụng')}
                         onClick={() => void desktopApi.forceStopPackage(row.packageId)}
+                        className="justify-start px-2 text-[var(--text-secondary)]"
                       >
                         {t(lang, 'Force Stop', 'Buộc dừng')}
                       </AppleButton>
                     </>
                   )}
                   <AppleButton
-                    variant="secondary"
+                    variant="ghost"
                     size="compact"
                     disabled={loadingPackages || batchRunning}
-                    icon={<Download size={13} className="text-[var(--text-muted)]" />}
+                    icon={<Download size={12.5} className="text-[var(--text-muted)]" />}
                     title={t(
                       lang,
                       'Saves install files only (.apk/.apks). Does not include app data.',
                       'Chỉ lưu tệp cài đặt (.apk/.apks), không bao gồm dữ liệu ứng dụng.',
                     )}
                     onClick={() => void handleExportApk()}
+                    className="justify-start px-2 text-[var(--text-secondary)]"
                   >
                     {t(lang, 'Export APK', 'Xuất APK')}
                   </AppleButton>
                   <AppleButton
-                    variant="secondary"
+                    variant="ghost"
                     size="compact"
                     disabled={loadingPackages || batchRunning}
-                    icon={<ExternalLink size={13} className="text-[var(--text-muted)]" />}
+                    icon={<ExternalLink size={12.5} className="text-[var(--text-muted)]" />}
                     title={t(
                       lang,
                       'Open Android App Info screen on the phone',
                       'Mở trang Thông tin ứng dụng ngay trên điện thoại',
                     )}
                     onClick={() => void desktopApi.openAppInfo(row.packageId)}
+                    className="justify-start px-2 text-[var(--text-secondary)]"
                   >
                     {t(lang, 'App Info', 'Cài đặt máy')}
                   </AppleButton>
@@ -737,8 +764,8 @@ export function PackageInspector({
             </section>
 
             {/* Safety & Classification Group */}
-            <section className="pt-3 border-t border-[var(--border)]">
-              <h3 className="type-caption uppercase tracking-wide text-[var(--text-muted)] mb-1.5">
+            <section className="pt-3 border-t border-[var(--hairline)]">
+              <h3 className="type-section-label mb-1.5">
                 {t(lang, 'Safety & Classification', 'Đánh giá & An toàn')}
               </h3>
               {summary && (
@@ -762,17 +789,15 @@ export function PackageInspector({
                     value={confidenceLabel(row.confidence, lang)}
                   />
                 )}
-                <InspectorKvRow
-                  label={t(lang, 'Recovery', 'Khả năng phục hồi')}
-                  value={recoveryCapabilityText(row.origin, row.state, row.safetyLocked, lang)}
-                  wrapValue
-                />
               </div>
+              <p className="mt-2 pt-2 border-t border-[var(--hairline)] type-footnote text-[var(--text-muted)] leading-relaxed">
+                {recoveryCapabilityText(row.origin, row.state, row.safetyLocked, lang)}
+              </p>
             </section>
 
             {/* Application Information Group */}
-            <section className="pt-3 border-t border-[var(--border)]">
-              <h3 className="type-caption uppercase tracking-wide text-[var(--text-muted)] mb-1.5">
+            <section className="pt-3 border-t border-[var(--hairline)]">
+              <h3 className="type-section-label mb-1.5">
                 {t(lang, 'Application Information', 'Thông tin ứng dụng')}
               </h3>
 
@@ -783,7 +808,8 @@ export function PackageInspector({
                 />
                 <InspectorKvRow
                   label={t(lang, 'APK Size', 'Tệp APK')}
-                  value={apkBytes != null ? formatBytes(apkBytes) : '-'}
+                  value={apkBytes != null ? formatBytes(apkBytes) : '—'}
+                  mono
                 />
                 {details ? (
                   <>
@@ -794,8 +820,9 @@ export function PackageInspector({
                           ? details.versionCode != null
                             ? `${details.versionName} (${details.versionCode})`
                             : details.versionName
-                          : '-'
+                          : '—'
                       }
+                      mono
                     />
                     <InspectorKvRow
                       label={t(lang, 'Install Source', 'Nguồn cài đặt')}

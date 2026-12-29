@@ -343,16 +343,21 @@ export function SystemPage({
       ? `${deviceHealth.windowAnimationScale.toFixed(1)}×`
       : '-';
 
+  const maxProcPss = useMemo(
+    () => runningProcesses.slice(0, 25).reduce((m, p) => Math.max(m, p.pssKb), 1),
+    [runningProcesses],
+  );
+
   return (
-    <div className="flex-1 h-full overflow-y-auto px-6 py-5">
-      <div className="max-w-[840px] mx-auto flex flex-col gap-5 pb-8">
+    <div className="flex-1 h-full overflow-y-auto px-6 py-5 bg-[var(--bg-canvas)]">
+      <div className="max-w-[860px] mx-auto flex flex-col gap-5 pb-8">
         {/* Page Header with Refresh Health + Single Safe Reboot Action */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
           <div>
             <h1 className="type-large-title text-[var(--text-primary)]">
               {t(lang, 'System', 'Hệ thống')}
             </h1>
-            <p className="type-footnote text-[var(--text-muted)] mt-0.5">
+            <p className="type-footnote text-[var(--text-muted)] mt-0.5 tabular-nums">
               {activeDevice.displayName} · Android {activeDevice.androidRelease} (SDK{' '}
               {activeDevice.sdkInt})
               {deviceHealth?.securityPatch
@@ -431,7 +436,7 @@ export function SystemPage({
                   </AppleButton>
                 )}
                 <AppleButton
-                  variant="primary"
+                  variant={deviceAudit && deviceAudit.bloatRamHogs.length > 0 ? 'secondary' : 'primary'}
                   disabled={loadingAudit}
                   icon={
                     loadingAudit ? (
@@ -472,24 +477,24 @@ export function SystemPage({
               return (
                 <>
                   {/* Summary + Optional Before -> After Impact Banner */}
-                  <div className="px-4 py-2.5 bg-[var(--bg-surface)] flex flex-wrap items-center justify-between gap-2 text-[13px]">
-                    <div className="flex flex-wrap items-center gap-3 tabular-nums text-[var(--text-muted)]">
+                  <div className="px-4 py-2.5 bg-[var(--bg-elevated)]/70 flex flex-wrap items-center justify-between gap-2 text-[12.5px]">
+                    <div className="flex flex-wrap items-center gap-4 tabular-nums text-[var(--text-muted)]">
                       <span>
                         {t(lang, 'Free RAM', 'RAM trống')}:{' '}
-                        <strong className="text-[var(--text-primary)]">
+                        <strong className="font-mono-code text-[12.5px] font-semibold text-[var(--text-primary)]">
                           {formatKb(deviceAudit.memAvailableKb)}
                         </strong>
                       </span>
                       <span>
                         {t(lang, 'Background tasks', 'Tác vụ nền')}:{' '}
-                        <strong className="text-[var(--text-primary)]">
+                        <strong className="font-mono-code text-[12.5px] font-semibold text-[var(--text-primary)]">
                           {deviceAudit.activeServicesCount}
                         </strong>
                       </span>
                       {deviceAudit.totalReclaimableKb > 0 && (
                         <span>
                           {t(lang, 'Reclaimable', 'Có thể giải phóng')}:{' '}
-                          <strong className="text-[var(--accent)]">
+                          <strong className="font-mono-code text-[12.5px] font-semibold text-[var(--accent-text)]">
                             ~{(deviceAudit.totalReclaimableKb / 1024).toFixed(0)} MB
                           </strong>
                         </span>
@@ -746,77 +751,85 @@ export function SystemPage({
           <h2 className="type-section-label px-1 mb-1.5">
             {t(lang, 'Device Health', 'Sức khỏe thiết bị')}
           </h2>
-          <AppleCard padded={false} className="divide-y divide-[var(--border)]">
-            <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-[var(--border)]">
+          <AppleCard padded={false} className="divide-y divide-[var(--hairline)]">
+            <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-[var(--hairline)]">
               {/* Battery */}
-              <div className="px-4 py-3 flex flex-col gap-1">
+              <div className="px-4 py-3.5 flex flex-col gap-1.5">
                 <div className="flex items-center justify-between">
-                  <span className="type-footnote font-semibold text-[var(--text-muted)] flex items-center gap-1.5">
-                    <BatteryCharging size={13.5} className="text-[var(--success)]" />
+                  <span className="type-footnote font-medium text-[var(--text-muted)] flex items-center gap-1.5">
+                    <BatteryCharging size={14} className="text-[var(--success)]" />
                     {t(lang, 'Battery', 'Pin')}
                   </span>
-                  <span className="text-[16.5px] font-semibold text-[var(--text-primary)] tabular-nums">
-                    {deviceHealth?.batteryLevel != null ? `${deviceHealth.batteryLevel}%` : '-'}
+                  <span className="font-mono-code text-[18px] font-semibold text-[var(--text-primary)] tabular-nums">
+                    {deviceHealth?.batteryLevel != null ? `${deviceHealth.batteryLevel}%` : '—'}
                   </span>
                 </div>
-                <div className="type-footnote text-[var(--text-muted)] tabular-nums">
-                  {deviceHealth?.batteryTempC != null
-                    ? `${deviceHealth.batteryTempC.toFixed(1)} °C`
-                    : '-'}
-                  {deviceHealth?.batteryVoltageMv != null
-                    ? ` · ${(deviceHealth.batteryVoltageMv / 1000).toFixed(2)} V`
-                    : ''}
+                <div className="h-[3px] w-full rounded-full bg-[var(--bg-control)] overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-[var(--success)] transition-[width] duration-300"
+                    style={{ width: `${Math.max(0, Math.min(100, deviceHealth?.batteryLevel ?? 0))}%` }}
+                  />
                 </div>
-                <div className="type-footnote text-[var(--text-muted)]">
-                  {[
-                    formatBatteryStatus(deviceHealth?.batteryStatus, lang),
-                    formatBatteryHealth(deviceHealth?.batteryHealth, lang),
-                  ]
-                    .filter(Boolean)
-                    .join(' · ') || '-'}
+                <div className="flex items-center justify-between gap-2 type-footnote text-[var(--text-muted)] tabular-nums">
+                  <span>
+                    {deviceHealth?.batteryTempC != null
+                      ? `${deviceHealth.batteryTempC.toFixed(1)} °C`
+                      : '—'}
+                    {deviceHealth?.batteryVoltageMv != null
+                      ? ` · ${(deviceHealth.batteryVoltageMv / 1000).toFixed(2)} V`
+                      : ''}
+                  </span>
+                  <span className="truncate">
+                    {[
+                      formatBatteryStatus(deviceHealth?.batteryStatus, lang),
+                      formatBatteryHealth(deviceHealth?.batteryHealth, lang),
+                    ]
+                      .filter(Boolean)
+                      .join(' · ') || '—'}
+                  </span>
                 </div>
               </div>
 
               {/* RAM */}
-              <div className="px-4 py-3 flex flex-col gap-1.5">
+              <div className="px-4 py-3.5 flex flex-col gap-1.5">
                 <div className="flex items-center justify-between">
-                  <span className="type-footnote font-semibold text-[var(--text-muted)] flex items-center gap-1.5">
-                    <Cpu size={13.5} className="text-[var(--accent)]" />
+                  <span className="type-footnote font-medium text-[var(--text-muted)] flex items-center gap-1.5">
+                    <Cpu size={14} className="text-[var(--accent-bright)]" />
                     RAM
                   </span>
-                  <span className="text-[16px] font-semibold text-[var(--text-primary)] tabular-nums">
-                    {memUsedKb != null ? `${memPct}%` : '-'}
+                  <span className="font-mono-code text-[18px] font-semibold text-[var(--text-primary)] tabular-nums">
+                    {memUsedKb != null ? `${memPct}%` : '—'}
                   </span>
                 </div>
-                <div className="h-[4px] w-full rounded-full bg-[var(--bg-control)] overflow-hidden">
+                <div className="h-[3px] w-full rounded-full bg-[var(--bg-control)] overflow-hidden">
                   <div
-                    className="h-full rounded-full bg-[var(--accent)] transition-[width] duration-300"
+                    className="h-full rounded-full bg-[var(--accent-bright)] transition-[width] duration-300"
                     style={{ width: `${memPct}%` }}
                   />
                 </div>
-                <div className="type-footnote text-[var(--text-muted)] tabular-nums">
+                <div className="font-mono-code text-[11.5px] text-[var(--text-muted)] tabular-nums">
                   {formatKb(memUsedKb)} / {formatKb(deviceHealth?.memTotalKb)}
                 </div>
               </div>
 
               {/* /data Storage */}
-              <div className="px-4 py-3 flex flex-col gap-1.5">
+              <div className="px-4 py-3.5 flex flex-col gap-1.5">
                 <div className="flex items-center justify-between">
-                  <span className="type-footnote font-semibold text-[var(--text-muted)] flex items-center gap-1.5">
-                    <HardDrive size={13.5} className="text-[var(--warning)]" />
+                  <span className="type-footnote font-medium text-[var(--text-muted)] flex items-center gap-1.5">
+                    <HardDrive size={14} className="text-[var(--warning)]" />
                     {t(lang, 'Internal Storage', 'Bộ nhớ trong')}
                   </span>
-                  <span className="text-[16px] font-semibold text-[var(--text-primary)] tabular-nums">
-                    {dataUsedKb != null ? `${dataPct}%` : '-'}
+                  <span className="font-mono-code text-[18px] font-semibold text-[var(--text-primary)] tabular-nums">
+                    {dataUsedKb != null ? `${dataPct}%` : '—'}
                   </span>
                 </div>
-                <div className="h-[4px] w-full rounded-full bg-[var(--bg-control)] overflow-hidden">
+                <div className="h-[3px] w-full rounded-full bg-[var(--bg-control)] overflow-hidden">
                   <div
                     className="h-full rounded-full bg-[var(--warning)] transition-[width] duration-300"
                     style={{ width: `${dataPct}%` }}
                   />
                 </div>
-                <div className="type-footnote text-[var(--text-muted)] tabular-nums">
+                <div className="font-mono-code text-[11.5px] text-[var(--text-muted)] tabular-nums">
                   {formatKb(dataUsedKb)} / {formatKb(deviceHealth?.dataTotalKb)} (
                   {formatKb(deviceHealth?.dataFreeKb)} {t(lang, 'free', 'trống')})
                 </div>
@@ -1176,8 +1189,21 @@ export function SystemPage({
                           {proc.packageId}
                         </div>
                       </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <span className="font-mono-code text-[13px] font-semibold text-[var(--text-primary)] tabular-nums min-w-[66px] text-right mr-1">
+                      <div className="flex items-center gap-2 shrink-0">
+                        <div className="hidden sm:flex items-center gap-2">
+                          <div className="w-[56px] h-[3px] rounded-full bg-[var(--bg-control)] overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-[var(--accent-bright)]"
+                              style={{
+                                width: `${Math.max(6, Math.min(100, Math.round((proc.pssKb / maxProcPss) * 100)))}%`,
+                              }}
+                            />
+                          </div>
+                          <span className="font-mono-code text-[12px] font-medium text-[var(--text-primary)] tabular-nums min-w-[60px] text-right">
+                            {(proc.pssKb / 1024).toFixed(1)} MB
+                          </span>
+                        </div>
+                        <span className="sm:hidden font-mono-code text-[12px] font-medium text-[var(--text-primary)] tabular-nums">
                           {(proc.pssKb / 1024).toFixed(1)} MB
                         </span>
                         <AppleButton
