@@ -4,17 +4,23 @@ import { open, save } from '@tauri-apps/plugin-dialog';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import type {
   ActionItemInput,
+  BatchRestrictReportDto,
   CatalogStatusDto,
   ControlAction,
   ControlPlanPreviewDto,
   CuratedProfileSummaryDto,
+  DeviceHealthSnapshotDto,
   DryRunReportDto,
+  ForegroundOverlayReportDto,
   InstallApksInput,
   ProfileEvalDto,
   RiskSignalsDto,
+  RunningProcessRamDto,
   SafetyMode,
   SnapshotDiffDto,
   StorageOverviewDto,
+  SystemTweakAction,
+  TweakPlanPreviewDto,
   UndoProposalDto,
   UpdateCheckResultDto,
   WirelessServiceDto,
@@ -110,6 +116,20 @@ export const desktopApi = {
   openAppInfo: (packageId: string) => invoke<void>('open_app_info', { packageId }),
   checkAppUpdate: () => invoke<UpdateCheckResultDto>('check_app_update'),
 
+  // Deep System Control (No-Root ADB Power Tools — strictly safety-gated in Rust)
+  probeDeviceHealth: () => invoke<DeviceHealthSnapshotDto>('probe_device_health'),
+  findPopupAdCulprit: () => invoke<ForegroundOverlayReportDto>('find_popup_ad_culprit'),
+  loadRunningProcesses: () => invoke<RunningProcessRamDto[]>('load_running_processes'),
+  buildTweakPlan: (action: SystemTweakAction) =>
+    invoke<TweakPlanPreviewDto>('build_tweak_plan', { action }),
+  executeTweakPlan: (planId: string) => invoke<void>('execute_tweak_plan', { planId }),
+  batchRestrictBackground: (input: { packageIds: string[]; mode: SafetyMode }) =>
+    invoke<BatchRestrictReportDto>('batch_restrict_background', { input }),
+  captureDeviceScreenshot: (destPath: string) =>
+    invoke<number>('capture_device_screenshot', { destPath }),
+  readPackageLogcat: (packageId: string, maxLines = 200) =>
+    invoke<string>('read_package_logcat', { packageId, maxLines }),
+
   // Native OS file/folder pickers (only dialog plugin is granted!)
   pickApkFiles: async (): Promise<string[] | null> => {
     const res = await open({
@@ -134,6 +154,12 @@ export const desktopApi = {
     return save({
       defaultPath: defaultName,
       filters: [{ name: 'AppDock Profile', extensions: ['json'] }],
+    });
+  },
+  savePngFile: async (defaultName: string): Promise<string | null> => {
+    return save({
+      defaultPath: defaultName,
+      filters: [{ name: 'PNG Image', extensions: ['png'] }],
     });
   },
 

@@ -33,10 +33,12 @@ import { ReviewChangesModal } from './components/ReviewChangesModal';
 import { Sidebar } from './components/Sidebar';
 import { TitleBar } from './components/TitleBar';
 import { ToastStack } from './components/ToastStack';
+import { TweakReviewModal } from './components/TweakReviewModal';
 import { AppsPage } from './pages/AppsPage';
 import { ProfilesPage } from './pages/ProfilesPage';
 import { RecoveryPage } from './pages/RecoveryPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { SystemPage } from './pages/SystemPage';
 
 function isEditableElement(el: EventTarget | null): boolean {
   if (!(el instanceof HTMLElement)) return false;
@@ -55,8 +57,6 @@ export function App() {
   const reducedEffects = useAppStore((s) => s.reducedEffects);
   const windowFocused = useAppStore((s) => s.windowFocused);
   const activeTab = useAppStore((s) => s.activeTab);
-  const safetyMode = useAppStore((s) => s.safetyMode);
-  const downgradeInSafe = useAppStore((s) => s.downgradeSystemUninstallInSafe);
   const unresolvedCount = useAppStore((s) => s.unresolvedJournalCount);
   const dryRunLoading = useAppStore((s) => s.dryRunLoading);
   const activeTask = useAppStore((s) => s.activeTask);
@@ -128,6 +128,8 @@ export function App() {
       const state = useAppStore.getState();
       const modalOpen =
         Boolean(state.dryRunReport) ||
+        Boolean(state.controlPlanPreview) ||
+        Boolean(state.tweakPlanPreview) ||
         Boolean(state.pendingApkInstallPaths && state.pendingApkInstallPaths.length > 0) ||
         state.batchProgress.running ||
         state.apkInstall.running;
@@ -166,6 +168,9 @@ export function App() {
       } else if (key === '4') {
         e.preventDefault();
         state.setActiveTab('settings');
+      } else if (key === '5') {
+        e.preventDefault();
+        state.setActiveTab('system');
       } else if (key === 'i') {
         e.preventDefault();
         if (state.activeTab === 'apps') {
@@ -249,27 +254,24 @@ export function App() {
     };
   }, []);
 
-  const handleRequestDryRun = useCallback(
-    async (items: ActionItemInput[]) => {
-      const store = useAppStore.getState();
-      if (store.dryRunLoading || store.batchProgress.running) return;
-      store.setDryRunLoading(true);
-      store.setPendingDryRunItems(items);
-      try {
-        const report = await desktopApi.buildDryRun({
-          mode: safetyMode,
-          downgradeSystemUninstall: downgradeInSafe,
-          items,
-        });
-        store.setDryRunReport(report);
-      } catch (e) {
-        store.pushToast({ level: 'error', en: String(e), vi: String(e) });
-      } finally {
-        store.setDryRunLoading(false);
-      }
-    },
-    [safetyMode, downgradeInSafe],
-  );
+  const handleRequestDryRun = useCallback(async (items: ActionItemInput[]) => {
+    const store = useAppStore.getState();
+    if (store.dryRunLoading || store.batchProgress.running) return;
+    store.setDryRunLoading(true);
+    store.setPendingDryRunItems(items);
+    try {
+      const report = await desktopApi.buildDryRun({
+        mode: store.safetyMode,
+        downgradeSystemUninstall: store.downgradeSystemUninstallInSafe,
+        items,
+      });
+      store.setDryRunReport(report);
+    } catch (e) {
+      store.pushToast({ level: 'error', en: String(e), vi: String(e) });
+    } finally {
+      store.setDryRunLoading(false);
+    }
+  }, []);
 
   const showLightweightStrip =
     !batchRunning && !apkInstallRunning && (dryRunLoading || activeTask !== null);
@@ -327,6 +329,7 @@ export function App() {
               className="flex-1 min-h-0 flex overflow-hidden"
             >
               {activeTab === 'apps' && <AppsPage onRequestDryRun={handleRequestDryRun} />}
+              {activeTab === 'system' && <SystemPage />}
               {activeTab === 'recovery' && <RecoveryPage onRequestDryRun={handleRequestDryRun} />}
               {activeTab === 'profiles' && <ProfilesPage onRequestDryRun={handleRequestDryRun} />}
               {activeTab === 'settings' && <SettingsPage />}
@@ -353,6 +356,7 @@ export function App() {
 
         <ReviewChangesModal onRequestDryRun={handleRequestDryRun} />
         <ControlReviewModal />
+        <TweakReviewModal />
         <InstallApkModal />
         <ProgressModal />
         <ToastStack />

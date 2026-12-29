@@ -13,10 +13,12 @@ import type {
   CoverageDto,
   CuratedProfileSummaryDto,
   DeviceDto,
+  DeviceHealthSnapshotDto,
   DeviceSelectedDto,
   DevicesUpdatedDto,
   DryRunReportDto,
   DynamicProtectionDto,
+  ForegroundOverlayReportDto,
   HistoryLoadedDto,
   HistoryOperationDto,
   IconEventDto,
@@ -32,6 +34,7 @@ import type {
   ProfileEvalDto,
   ResizableColumnId,
   RiskSignalsDto,
+  RunningProcessRamDto,
   SafetyMode,
   ServerInfoDto,
   SnapshotDiffDto,
@@ -42,6 +45,7 @@ import type {
   TableColumnWidths,
   TableDensity,
   ThemeMode,
+  TweakPlanPreviewDto,
   UndoProposalDto,
   UpdateCheckResultDto,
   UserDto,
@@ -362,6 +366,10 @@ export interface AppStoreState {
   riskSignals: RiskSignalsDto | null;
   curatedProfiles: CuratedProfileSummaryDto[];
   controlPlanPreview: ControlPlanPreviewDto | null;
+  tweakPlanPreview: TweakPlanPreviewDto | null;
+  deviceHealth: DeviceHealthSnapshotDto | null;
+  foregroundReport: ForegroundOverlayReportDto | null;
+  runningProcesses: RunningProcessRamDto[];
   updateCheckResult: UpdateCheckResultDto | null;
   showStorageColumn: boolean;
   showCacheColumn: boolean;
@@ -416,6 +424,10 @@ export interface AppStoreState {
   setRiskSignals: (sig: RiskSignalsDto | null) => void;
   setCuratedProfiles: (list: CuratedProfileSummaryDto[]) => void;
   setControlPlanPreview: (plan: ControlPlanPreviewDto | null) => void;
+  setTweakPlanPreview: (plan: TweakPlanPreviewDto | null) => void;
+  setDeviceHealth: (h: DeviceHealthSnapshotDto | null) => void;
+  setForegroundReport: (r: ForegroundOverlayReportDto | null) => void;
+  setRunningProcesses: (list: RunningProcessRamDto[]) => void;
   setUpdateCheckResult: (res: UpdateCheckResultDto | null) => void;
   toggleColumnVisibility: (col: 'storage' | 'cache' | 'version' | 'installer') => void;
   pushToast: (notice: NoticeDto) => void;
@@ -529,6 +541,10 @@ export function createInitialStoreState(overrides?: Partial<PersistedPrefs>) {
     riskSignals: null as RiskSignalsDto | null,
     curatedProfiles: [] as CuratedProfileSummaryDto[],
     controlPlanPreview: null as ControlPlanPreviewDto | null,
+    tweakPlanPreview: null as TweakPlanPreviewDto | null,
+    deviceHealth: null as DeviceHealthSnapshotDto | null,
+    foregroundReport: null as ForegroundOverlayReportDto | null,
+    runningProcesses: [] as RunningProcessRamDto[],
     updateCheckResult: null as UpdateCheckResultDto | null,
     showStorageColumn: overrides?.visibleColumns?.storage ?? INITIAL_PREFS.visibleColumns.storage,
     showCacheColumn: overrides?.visibleColumns?.cache ?? INITIAL_PREFS.visibleColumns.cache,
@@ -720,6 +736,10 @@ export const useAppStore = create<AppStoreState>((set) => ({
   setRiskSignals: (riskSignals) => set({ riskSignals }),
   setCuratedProfiles: (curatedProfiles) => set({ curatedProfiles }),
   setControlPlanPreview: (controlPlanPreview) => set({ controlPlanPreview }),
+  setTweakPlanPreview: (tweakPlanPreview) => set({ tweakPlanPreview }),
+  setDeviceHealth: (deviceHealth) => set({ deviceHealth }),
+  setForegroundReport: (foregroundReport) => set({ foregroundReport }),
+  setRunningProcesses: (runningProcesses) => set({ runningProcesses }),
   setUpdateCheckResult: (updateCheckResult) => set({ updateCheckResult }),
   toggleColumnVisibility: (col) =>
     set((s) => {
@@ -778,6 +798,10 @@ export const useAppStore = create<AppStoreState>((set) => ({
       dryRunReport: null,
       pendingApkInstallPaths: null,
       loadingPackages: false,
+      tweakPlanPreview: null,
+      deviceHealth: null,
+      foregroundReport: null,
+      runningProcesses: [],
     }),
   onDeviceSelected: (d) =>
     set((s) => {
@@ -800,6 +824,10 @@ export const useAppStore = create<AppStoreState>((set) => ({
         storageOverview: null,
         riskSignals: null,
         controlPlanPreview: null,
+        tweakPlanPreview: null,
+        deviceHealth: null,
+        foregroundReport: null,
+        runningProcesses: [],
         pendingDryRunItems: null,
         dryRunReport: null,
         activeSnapshotDiff: null,

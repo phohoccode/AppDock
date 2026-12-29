@@ -1,11 +1,12 @@
 export type Language = 'en' | 'vi';
 export type ThemeMode = 'system' | 'light' | 'dark';
-export type NavTab = 'apps' | 'recovery' | 'profiles' | 'settings';
+export type NavTab = 'apps' | 'system' | 'recovery' | 'profiles' | 'settings';
 export type SafetyMode = 'safe' | 'expert';
 export type CategoryFilter =
   | 'all'
   | 'launcher'
   | 'safeToClean'
+  | 'risk'
   | 'user'
   | 'system'
   | 'disabled'
@@ -226,6 +227,75 @@ export interface UpdateCheckResultDto {
   changelogExcerpt: string;
   publishedAt: string | null;
   sourceNote: string;
+}
+
+export interface DeviceHealthSnapshotDto {
+  batteryLevel: number | null;
+  batteryTempC: number | null;
+  batteryVoltageMv: number | null;
+  batteryStatus: string | null;
+  batteryHealth: string | null;
+  memTotalKb: number | null;
+  memAvailableKb: number | null;
+  dataTotalKb: number | null;
+  dataFreeKb: number | null;
+  securityPatch: string | null;
+  abi: string | null;
+  hardware: string | null;
+  wmPhysicalSize: string | null;
+  wmOverrideSize: string | null;
+  wmPhysicalDensity: number | null;
+  wmOverrideDensity: number | null;
+  privateDnsMode: string | null;
+  privateDnsSpecifier: string | null;
+  windowAnimationScale: number | null;
+  transitionAnimationScale: number | null;
+  animatorDurationScale: number | null;
+}
+
+export interface OverlayWindowEntryDto {
+  packageId: string;
+  windowType: string;
+  isVisible: boolean;
+}
+
+export interface ForegroundOverlayReportDto {
+  focusedPackage: string | null;
+  focusedActivity: string | null;
+  overlayWindows: OverlayWindowEntryDto[];
+}
+
+export interface RunningProcessRamDto {
+  packageId: string;
+  pid: number | null;
+  pssKb: number;
+  category: string;
+}
+
+export type PrivateDnsMode = 'off' | 'opportunistic' | 'hostname';
+export type RebootTarget = 'normal' | 'recovery' | 'bootloader';
+
+export type SystemTweakAction =
+  | { kind: 'setPrivateDns'; mode: PrivateDnsMode; hostname: string | null }
+  | { kind: 'setAnimationScales'; window: number; transition: number; animator: number }
+  | { kind: 'setDisplayDensity'; dpi: number }
+  | { kind: 'resetDisplayOverrides' }
+  | { kind: 'safeReboot'; target: RebootTarget };
+
+export interface TweakPlanPreviewDto {
+  planId: string;
+  deviceModel: string;
+  actionLabel: string;
+  previousState: string | null;
+  warningEn: string | null;
+  warningVi: string | null;
+  adbCommands: string[];
+}
+
+export interface BatchRestrictReportDto {
+  succeeded: string[];
+  blocked: Array<{ packageId: string; reason: string }>;
+  failed: Array<{ packageId: string; reason: string }>;
 }
 
 export interface PackageDetailsDto {

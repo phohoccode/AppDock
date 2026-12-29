@@ -5,25 +5,28 @@
 //! extraction live strictly in Rust — the React frontend is treated as untrusted.
 
 use crate::dto::{
-    ActiveTaskDto, ApkInstallStatusDto, BatchFinishedDto, BatchProgressDto, CatalogInfoDto,
-    CatalogStatusDto, ControlPlanRequestInput, CountsDto, CoverageDto, DeviceDto,
-    DeviceSelectedDto, DevicesUpdatedDto, DryRunReportDto, DryRunRequestInput,
-    DynamicProtectionDto, ExecuteControlPlanInput, ExecutePlanInput, ExportApkInput,
-    ExportProfileInput, HistoryLoadedDto, HistoryOperationDto, IconEventDto, NoticeDto,
-    PackageDeltaDto, PackageDetailsDto, PackageRowDto, PackagesLoadedDto, ProfileEvalDto,
-    RiskSignalsDto, ServerInfoDto, SnapshotDiffDto, SnapshotDto, StorageOverviewDto,
-    UndoProposalDto, UserDto, WirelessServiceDto, humanize_package_id, notice_from_export,
-    notice_from_reconcile, notice_from_recovery_scripts, origin_str, parse_export_format,
-    parse_package_action, parse_safety_mode, state_str,
+    ActiveTaskDto, ApkInstallStatusDto, BatchFinishedDto, BatchProgressDto, BatchRestrictErrorDto,
+    BatchRestrictInput, BatchRestrictReportDto, CatalogInfoDto, CatalogStatusDto,
+    ControlPlanRequestInput, CountsDto, CoverageDto, DeviceDto, DeviceSelectedDto,
+    DevicesUpdatedDto, DryRunReportDto, DryRunRequestInput, DynamicProtectionDto,
+    ExecuteControlPlanInput, ExecutePlanInput, ExportApkInput, ExportProfileInput,
+    HistoryLoadedDto, HistoryOperationDto, IconEventDto, NoticeDto, PackageDeltaDto,
+    PackageDetailsDto, PackageRowDto, PackagesLoadedDto, ProfileEvalDto, RiskSignalsDto,
+    ServerInfoDto, SnapshotDiffDto, SnapshotDto, StorageOverviewDto, UndoProposalDto, UserDto,
+    WirelessServiceDto, humanize_package_id, notice_from_export, notice_from_reconcile,
+    notice_from_recovery_scripts, origin_str, parse_export_format, parse_package_action,
+    parse_safety_mode, state_str,
 };
 use appdock_adb::{
     AdbClient, AdbConnectionKind, AdbDeviceState, AdbTransport, discover_wireless_services,
 };
 use appdock_android::{
-    DeviceFingerprint, DeviceRiskSignals, LogicalDevice, PackageId, PackageOrigin, ScannedPackage,
-    StorageOverview, deduplicate_devices, discover_users, inspect_package_details,
-    probe_device_fingerprint, probe_device_risk_signals, probe_storage_overview,
-    scan_packages_for_user,
+    DeviceFingerprint, DeviceHealthSnapshot, DeviceRiskSignals, ForegroundOverlayReport,
+    LogicalDevice, PackageId, PackageOrigin, RunningProcessRam, ScannedPackage, StandbyBucket,
+    StorageOverview, capture_device_screenshot, deduplicate_devices, discover_users,
+    inspect_package_details, probe_device_fingerprint, probe_device_health,
+    probe_device_risk_signals, probe_live_foreground_and_overlays, probe_running_ram_processes,
+    probe_storage_overview, read_package_logcat, scan_packages_for_user,
 };
 use appdock_classify::{
     CatalogManager, ClassificationEngine, OFFICIAL_UAD_NG_JSON_URL, fetch_bounded_https,
@@ -34,16 +37,18 @@ use appdock_core::{
     CuratedProfileSummary, DeviceLockRegistry, DryRunPlanner, ExecutionOptions,
     ICON_CACHE_MAX_BYTES, ICON_CACHE_MAX_ENTRIES, MANUAL_ICON_MAX_APK_BYTES, ProfileEngine,
     RecoveryEngine, SinglePackageLiveState, SnapshotEngine, StepExecutionOutcome,
-    UpdateCheckResult, analyze_app_risk, build_control_preview, compute_icon_cache_key_scoped,
-    execute_control_plan, extract_icon_and_label_from_apk_file, extract_icon_from_split_apk_file,
-    force_stop_package, launch_package, list_curated_profiles, load_cached_app_label,
-    load_cached_icon_png_bytes, open_app_info_settings, parse_release_response_bytes,
-    resolve_curated_profile_candidates, verify_device_physical_serial, verify_single_package_state,
+    UpdateCheckResult, analyze_app_risk, build_control_preview, build_tweak_preview,
+    compute_icon_cache_key_scoped, execute_control_plan, execute_tweak_plan,
+    extract_icon_and_label_from_apk_file, extract_icon_from_split_apk_file, force_stop_package,
+    launch_package, list_curated_profiles, load_cached_app_label, load_cached_icon_png_bytes,
+    open_app_info_settings, parse_release_response_bytes, resolve_curated_profile_candidates,
+    verify_device_physical_serial, verify_single_package_state,
 };
 use appdock_safety::{
-    ControlAcknowledgments, ControlPlanPreview, DynamicProtectionSnapshot, OperationTarget,
-    PackageAction, PlanItemRequest, PlanRequest, ValidatedControlPlan, ValidatedExecutionPlan,
-    probe_dynamic_protections, validate_control_plan,
+    AppOpMode, ControlAcknowledgments, ControlAction, ControlPlanPreview,
+    DynamicProtectionSnapshot, ManagedAppOp, OperationTarget, PackageAction, PlanItemRequest,
+    PlanRequest, SystemTweakAction, TweakPlanPreview, ValidatedControlPlan, ValidatedExecutionPlan,
+    ValidatedTweakPlan, probe_dynamic_protections, validate_control_plan, validate_tweak_plan,
 };
 use appdock_store::{AppDockStore, IconCacheEntry};
 use serde::Serialize;
@@ -256,6 +261,36 @@ pub enum BackendCmd {
     },
     CheckAppUpdate {
         reply: oneshot::Sender<Result<UpdateCheckResult, String>>,
+    },
+    ProbeDeviceHealth {
+        reply: oneshot::Sender<Result<DeviceHealthSnapshot, String>>,
+    },
+    FindPopupAdCulprit {
+        reply: oneshot::Sender<Result<ForegroundOverlayReport, String>>,
+    },
+    LoadRunningProcesses {
+        reply: oneshot::Sender<Result<Vec<RunningProcessRam>, String>>,
+    },
+    BuildTweakPlan {
+        action: SystemTweakAction,
+        reply: oneshot::Sender<Result<TweakPlanPreview, String>>,
+    },
+    ExecuteTweakPlan {
+        plan_id: String,
+        reply: oneshot::Sender<Result<(), String>>,
+    },
+    BatchRestrictBackground {
+        input: BatchRestrictInput,
+        reply: oneshot::Sender<Result<BatchRestrictReportDto, String>>,
+    },
+    CaptureDeviceScreenshot {
+        dest_path: PathBuf,
+        reply: oneshot::Sender<Result<u64, String>>,
+    },
+    ReadPackageLogcat {
+        package_id: PackageId,
+        max_lines: u32,
+        reply: oneshot::Sender<Result<String, String>>,
     },
 }
 
@@ -585,6 +620,79 @@ impl DesktopController {
         rx.await
             .map_err(|_| "Backend closed before update check finished".to_string())?
     }
+
+    pub async fn probe_device_health(&self) -> Result<DeviceHealthSnapshot, String> {
+        let (tx, rx) = oneshot::channel();
+        self.send(BackendCmd::ProbeDeviceHealth { reply: tx })?;
+        rx.await
+            .map_err(|_| "Backend closed before device health probe finished".to_string())?
+    }
+
+    pub async fn find_popup_ad_culprit(&self) -> Result<ForegroundOverlayReport, String> {
+        let (tx, rx) = oneshot::channel();
+        self.send(BackendCmd::FindPopupAdCulprit { reply: tx })?;
+        rx.await
+            .map_err(|_| "Backend closed before foreground probe finished".to_string())?
+    }
+
+    pub async fn load_running_processes(&self) -> Result<Vec<RunningProcessRam>, String> {
+        let (tx, rx) = oneshot::channel();
+        self.send(BackendCmd::LoadRunningProcesses { reply: tx })?;
+        rx.await
+            .map_err(|_| "Backend closed before RAM process probe finished".to_string())?
+    }
+
+    pub async fn build_tweak_plan(
+        &self,
+        action: SystemTweakAction,
+    ) -> Result<TweakPlanPreview, String> {
+        let (tx, rx) = oneshot::channel();
+        self.send(BackendCmd::BuildTweakPlan { action, reply: tx })?;
+        rx.await
+            .map_err(|_| "Backend closed before tweak preview finished".to_string())?
+    }
+
+    pub async fn execute_tweak_plan(&self, plan_id: String) -> Result<(), String> {
+        let (tx, rx) = oneshot::channel();
+        self.send(BackendCmd::ExecuteTweakPlan { plan_id, reply: tx })?;
+        rx.await
+            .map_err(|_| "Backend closed before tweak execution finished".to_string())?
+    }
+
+    pub async fn batch_restrict_background(
+        &self,
+        input: BatchRestrictInput,
+    ) -> Result<BatchRestrictReportDto, String> {
+        let (tx, rx) = oneshot::channel();
+        self.send(BackendCmd::BatchRestrictBackground { input, reply: tx })?;
+        rx.await
+            .map_err(|_| "Backend closed before batch restrict finished".to_string())?
+    }
+
+    pub async fn capture_device_screenshot(&self, dest_path: PathBuf) -> Result<u64, String> {
+        let (tx, rx) = oneshot::channel();
+        self.send(BackendCmd::CaptureDeviceScreenshot {
+            dest_path,
+            reply: tx,
+        })?;
+        rx.await
+            .map_err(|_| "Backend closed before screenshot finished".to_string())?
+    }
+
+    pub async fn read_package_logcat(
+        &self,
+        package_id: PackageId,
+        max_lines: u32,
+    ) -> Result<String, String> {
+        let (tx, rx) = oneshot::channel();
+        self.send(BackendCmd::ReadPackageLogcat {
+            package_id,
+            max_lines,
+            reply: tx,
+        })?;
+        rx.await
+            .map_err(|_| "Backend closed before logcat read finished".to_string())?
+    }
 }
 
 /// Persistent `host:track-devices-l` hotplug watcher that notifies [`DesktopActor`]
@@ -665,6 +773,9 @@ struct DesktopActor {
     pending_plans: HashMap<String, ValidatedExecutionPlan>,
     /// Sealed control plans (permissions / AppOps / standby / Clear Cache / Clear Data).
     pending_control_plans: HashMap<String, ValidatedControlPlan>,
+    /// Sealed system tweak plans (Private DNS, animation scales, DPI, Safe Reboot).
+    pending_tweak_plans: HashMap<String, ValidatedTweakPlan>,
+    cached_health: Option<DeviceHealthSnapshot>,
     cached_storage: Option<StorageOverview>,
     cached_risk_signals: Option<DeviceRiskSignals>,
     view_cancel: CancellationToken,
@@ -711,6 +822,8 @@ impl DesktopActor {
             cached_labels: HashMap::new(),
             pending_plans: HashMap::new(),
             pending_control_plans: HashMap::new(),
+            pending_tweak_plans: HashMap::new(),
+            cached_health: None,
             cached_storage: None,
             cached_risk_signals: None,
             view_cancel: CancellationToken::new(),
@@ -746,6 +859,8 @@ impl DesktopActor {
         self.view_cancel = CancellationToken::new();
         self.pending_plans.clear();
         self.pending_control_plans.clear();
+        self.pending_tweak_plans.clear();
+        self.cached_health = None;
         self.cached_storage = None;
         self.cached_risk_signals = None;
         self.active_view_gen.fetch_add(1, Ordering::SeqCst) + 1
@@ -898,7 +1013,343 @@ impl DesktopActor {
                     let _ = reply.send(res);
                 });
             }
+            BackendCmd::ProbeDeviceHealth { reply } => {
+                let res = self.cmd_probe_device_health().await;
+                let _ = reply.send(res);
+            }
+            BackendCmd::FindPopupAdCulprit { reply } => {
+                let res = self.cmd_find_popup_ad_culprit().await;
+                let _ = reply.send(res);
+            }
+            BackendCmd::LoadRunningProcesses { reply } => {
+                let res = self.cmd_load_running_processes().await;
+                let _ = reply.send(res);
+            }
+            BackendCmd::BuildTweakPlan { action, reply } => {
+                let res = self.cmd_build_tweak_plan(action);
+                let _ = reply.send(res);
+            }
+            BackendCmd::ExecuteTweakPlan { plan_id, reply } => {
+                let res = self.cmd_execute_tweak_plan(&plan_id).await;
+                let _ = reply.send(res);
+            }
+            BackendCmd::BatchRestrictBackground { input, reply } => {
+                let res = self.cmd_batch_restrict_background(input).await;
+                let _ = reply.send(res);
+            }
+            BackendCmd::CaptureDeviceScreenshot { dest_path, reply } => {
+                let res = self.cmd_capture_device_screenshot(&dest_path).await;
+                let _ = reply.send(res);
+            }
+            BackendCmd::ReadPackageLogcat {
+                package_id,
+                max_lines,
+                reply,
+            } => {
+                let res = self.cmd_read_package_logcat(&package_id, max_lines).await;
+                let _ = reply.send(res);
+            }
         }
+    }
+
+    async fn cmd_probe_device_health(&mut self) -> Result<DeviceHealthSnapshot, String> {
+        let Some(dev) = self.selected_device.clone() else {
+            return Err("Connect a device first.".into());
+        };
+        let snap = probe_device_health(
+            self.transport.as_ref(),
+            &dev.transport_serial,
+            self.view_cancel.clone(),
+        )
+        .await
+        .map_err(|e| format!("Device health scan failed: {e}"))?;
+        self.cached_health = Some(snap.clone());
+        Ok(snap)
+    }
+
+    async fn cmd_find_popup_ad_culprit(&mut self) -> Result<ForegroundOverlayReport, String> {
+        let Some(dev) = self.selected_device.clone() else {
+            return Err("Connect a device first.".into());
+        };
+        probe_live_foreground_and_overlays(
+            self.transport.as_ref(),
+            &dev.transport_serial,
+            self.view_cancel.clone(),
+        )
+        .await
+        .map_err(|e| format!("Foreground/overlay scan failed: {e}"))
+    }
+
+    async fn cmd_load_running_processes(&mut self) -> Result<Vec<RunningProcessRam>, String> {
+        let Some(dev) = self.selected_device.clone() else {
+            return Err("Connect a device first.".into());
+        };
+        probe_running_ram_processes(
+            self.transport.as_ref(),
+            &dev.transport_serial,
+            self.view_cancel.clone(),
+        )
+        .await
+        .map_err(|e| format!("RAM process scan failed: {e}"))
+    }
+
+    fn cmd_build_tweak_plan(
+        &mut self,
+        action: SystemTweakAction,
+    ) -> Result<TweakPlanPreview, String> {
+        let Some(dev) = self.selected_device.clone() else {
+            return Err("Connect a device first.".into());
+        };
+        let uid = self.selected_user_id.unwrap_or(0);
+        let prev = self.cached_health.as_ref().map(|h| match &action {
+            SystemTweakAction::SetPrivateDns { .. } => format!(
+                "mode={}, host={}",
+                h.private_dns_mode.as_deref().unwrap_or("default"),
+                h.private_dns_specifier.as_deref().unwrap_or("none")
+            ),
+            SystemTweakAction::SetAnimationScales { .. } => format!(
+                "{:.2}/{:.2}/{:.2}",
+                h.window_animation_scale.unwrap_or(1.0),
+                h.transition_animation_scale.unwrap_or(1.0),
+                h.animator_duration_scale.unwrap_or(1.0)
+            ),
+            SystemTweakAction::SetDisplayDensity { .. }
+            | SystemTweakAction::ResetDisplayOverrides => format!(
+                "physical={:?}, override={:?}",
+                h.wm_physical_density, h.wm_override_density
+            ),
+            SystemTweakAction::SafeReboot { .. } => "online".to_string(),
+        });
+        let target = OperationTarget {
+            physical_serial: dev.physical_serial.clone(),
+            transport_serial: dev.transport_serial.clone(),
+            session_generation: self.session_gen.load(Ordering::SeqCst),
+            user_id: uid,
+        };
+        let plan = validate_tweak_plan(target, &dev, action, prev, jiff::Timestamp::now())
+            .map_err(|e| e.to_string())?;
+        let preview = build_tweak_preview(&plan, &dev.display_name);
+        self.pending_tweak_plans
+            .insert(plan.plan_id().to_string(), plan);
+        Ok(preview)
+    }
+
+    async fn cmd_execute_tweak_plan(&mut self, plan_id: &str) -> Result<(), String> {
+        let Some(plan) = self.pending_tweak_plans.remove(plan_id) else {
+            return Err("Tweak plan not found or already executed. Please preview again.".into());
+        };
+        let Some(dev) = self.selected_device.clone() else {
+            return Err("No active device connected.".into());
+        };
+        let cur_sess = self.session_gen.load(Ordering::SeqCst);
+        let label = plan.action().as_journal_label();
+        execute_tweak_plan(
+            self.transport.as_ref(),
+            &mut self.store,
+            &self.locks,
+            &plan,
+            &dev.display_name,
+            cur_sess,
+            Duration::from_secs(15),
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+        self.emit(
+            "appdock://notice",
+            &NoticeDto::success(
+                format!("Applied system tweak: {label}."),
+                format!("Đã áp dụng tinh chỉnh hệ thống ({label})."),
+            ),
+        );
+        self.cmd_refresh_history();
+        Ok(())
+    }
+
+    async fn cmd_batch_restrict_background(
+        &mut self,
+        input: BatchRestrictInput,
+    ) -> Result<BatchRestrictReportDto, String> {
+        let (Some(dev), Some(uid)) = (self.selected_device.clone(), self.selected_user_id) else {
+            return Err("Connect a device and profile first.".into());
+        };
+        if input.package_ids.is_empty() {
+            return Err("Select at least one app first.".into());
+        }
+        let mode = parse_safety_mode(&input.mode)?;
+        let dynamic = probe_dynamic_protections(
+            self.transport.as_ref(),
+            &dev.transport_serial,
+            uid,
+            dev.sdk_int,
+            self.view_cancel.clone(),
+        )
+        .await
+        .unwrap_or_default();
+
+        let cur_sess = self.session_gen.load(Ordering::SeqCst);
+        let mut succeeded = Vec::new();
+        let mut blocked = Vec::new();
+        let mut failed = Vec::new();
+
+        for raw_pid in input.package_ids.into_iter().take(60) {
+            let Ok(pid) = PackageId::parse(&raw_pid) else {
+                blocked.push(BatchRestrictErrorDto {
+                    package_id: raw_pid,
+                    reason: "Invalid package ID".into(),
+                });
+                continue;
+            };
+            let Some(live_pkg) = self
+                .last_packages
+                .iter()
+                .find(|p| p.package_id == pid)
+                .cloned()
+            else {
+                blocked.push(BatchRestrictErrorDto {
+                    package_id: raw_pid,
+                    reason: "Not found on active profile".into(),
+                });
+                continue;
+            };
+            let target = OperationTarget {
+                physical_serial: dev.physical_serial.clone(),
+                transport_serial: dev.transport_serial.clone(),
+                session_generation: cur_sess,
+                user_id: uid,
+            };
+            // Step 1: RUN_ANY_IN_BACKGROUND = ignore (strictly safety-gated!)
+            let op_plan = match validate_control_plan(
+                &target,
+                mode,
+                &dev,
+                &live_pkg,
+                None,
+                &dynamic,
+                ControlAction::SetAppOp {
+                    op: ManagedAppOp::RunAnyInBackground,
+                    mode: AppOpMode::Ignore,
+                },
+                jiff::Timestamp::now(),
+            ) {
+                Ok(p) => p,
+                Err(e) => {
+                    blocked.push(BatchRestrictErrorDto {
+                        package_id: raw_pid,
+                        reason: e.to_string(),
+                    });
+                    continue;
+                }
+            };
+            let ack = ControlAcknowledgments {
+                data_loss_acknowledged: false,
+                expert_acknowledged: true,
+            };
+            if let Err(e) = execute_control_plan(
+                self.transport.as_ref(),
+                &mut self.store,
+                &self.locks,
+                &op_plan,
+                &ack,
+                cur_sess,
+                Duration::from_secs(12),
+            )
+            .await
+            {
+                failed.push(BatchRestrictErrorDto {
+                    package_id: raw_pid,
+                    reason: e.to_string(),
+                });
+                continue;
+            }
+            // Step 2: Standby Bucket = Restricted (best-effort on Android 9+)
+            if (dev.sdk_int == 0 || dev.sdk_int >= 28)
+                && let Ok(sb_plan) = validate_control_plan(
+                    &target,
+                    mode,
+                    &dev,
+                    &live_pkg,
+                    None,
+                    &dynamic,
+                    ControlAction::SetStandbyBucket {
+                        bucket: StandbyBucket::Restricted,
+                    },
+                    jiff::Timestamp::now(),
+                )
+            {
+                let _ = execute_control_plan(
+                    self.transport.as_ref(),
+                    &mut self.store,
+                    &self.locks,
+                    &sb_plan,
+                    &ack,
+                    cur_sess,
+                    Duration::from_secs(12),
+                )
+                .await;
+            }
+            succeeded.push(raw_pid);
+        }
+
+        let ok_n = succeeded.len();
+        let blk_n = blocked.len();
+        let err_n = failed.len();
+        self.emit(
+            "appdock://notice",
+            &NoticeDto::success(
+                format!("Restricted background activity for {ok_n} app(s) ({blk_n} protected/skipped, {err_n} failed)."),
+                format!("Đã chặn chạy ngầm cho {ok_n} ứng dụng ({blk_n} được bảo vệ/bỏ qua, {err_n} lỗi)."),
+            ),
+        );
+        self.cmd_refresh_history();
+        Ok(BatchRestrictReportDto {
+            succeeded,
+            blocked,
+            failed,
+        })
+    }
+
+    async fn cmd_capture_device_screenshot(&mut self, dest_path: &Path) -> Result<u64, String> {
+        let Some(dev) = self.selected_device.clone() else {
+            return Err("Connect a device first.".into());
+        };
+        let bytes = capture_device_screenshot(
+            self.transport.as_ref(),
+            &dev.transport_serial,
+            dest_path,
+            self.view_cancel.clone(),
+        )
+        .await
+        .map_err(|e| format!("Screenshot failed: {e}"))?;
+        self.emit(
+            "appdock://notice",
+            &NoticeDto::success(
+                format!("Saved phone screenshot to {}", dest_path.display()),
+                format!(
+                    "Đã lưu ảnh chụp màn hình điện thoại tại {}",
+                    dest_path.display()
+                ),
+            ),
+        );
+        Ok(bytes)
+    }
+
+    async fn cmd_read_package_logcat(
+        &mut self,
+        package_id: &PackageId,
+        max_lines: u32,
+    ) -> Result<String, String> {
+        let Some(dev) = self.selected_device.clone() else {
+            return Err("Connect a device first.".into());
+        };
+        read_package_logcat(
+            self.transport.as_ref(),
+            &dev.transport_serial,
+            package_id,
+            max_lines,
+            self.view_cancel.clone(),
+        )
+        .await
+        .map_err(|e| format!("Could not read logcat: {e}"))
     }
 
     async fn cmd_load_storage_overview(&mut self) -> Result<StorageOverviewDto, String> {

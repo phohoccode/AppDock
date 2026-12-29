@@ -35,6 +35,8 @@ export function ReviewChangesModal({
   const report = useAppStore((s) => s.dryRunReport);
   const pendingDryRunItems = useAppStore((s) => s.pendingDryRunItems);
   const dryRunLoading = useAppStore((s) => s.dryRunLoading);
+  const safetyMode = useAppStore((s) => s.safetyMode);
+  const setSafetyMode = useAppStore((s) => s.setSafetyMode);
   const setDryRunReport = useAppStore((s) => s.setDryRunReport);
   const iconStates = useAppStore((s) => s.iconStates);
   const reduced = useAppStore((s) => s.reducedEffects);
@@ -55,6 +57,22 @@ export function ReviewChangesModal({
   const keepDataActive = Boolean(
     report?.executableSteps.some((s) => s.effectiveAction === 'removeKeepData'),
   );
+  const safeModeDowngraded = Boolean(
+    safetyMode === 'safe' &&
+      pendingDryRunItems?.some(
+        (it) =>
+          it.action === 'remove' ||
+          it.action === 'removeKeepData' ||
+          it.action === 'uninstallKeepData',
+      ) &&
+      report?.executableSteps.some((s) => s.effectiveAction === 'disable'),
+  );
+
+  const handleSwitchToExpertAndReplan = () => {
+    if (!pendingDryRunItems || submitting || dryRunLoading) return;
+    setSafetyMode('expert');
+    onRequestDryRun(pendingDryRunItems);
+  };
 
   const handleToggleKeepData = (nextKeepData: boolean) => {
     if (!pendingDryRunItems || submitting || dryRunLoading) return;
@@ -225,6 +243,26 @@ export function ReviewChangesModal({
                       <li key={i}>• {lang === 'vi' ? w.vi : w.en}</li>
                     ))}
                   </ul>
+                </div>
+              )}
+
+              {safeModeDowngraded && (
+                <div className="mt-2 rounded-[var(--radius-inner)] bg-[var(--accent-soft)] border border-[color-mix(in_srgb,var(--accent)_30%,transparent)] px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <span className="type-footnote text-[var(--text-primary)] leading-snug flex-1 min-w-[200px]">
+                    {t(
+                      lang,
+                      'Safe Mode automatically chose Disable for system app(s) so you can re-enable them easily. Need to uninstall for this user profile instead?',
+                      'Chế độ An toàn tự chuyển ứng dụng hệ thống sang Tắt để dễ bật lại. Bạn muốn gỡ hẳn khỏi hồ sơ người dùng này?',
+                    )}
+                  </span>
+                  <AppleButton
+                    variant="secondary"
+                    size="compact"
+                    disabled={submitting || dryRunLoading}
+                    onClick={handleSwitchToExpertAndReplan}
+                  >
+                    {t(lang, 'Switch to Expert Mode', 'Chuyển Chế độ Chuyên gia')}
+                  </AppleButton>
                 </div>
               )}
 

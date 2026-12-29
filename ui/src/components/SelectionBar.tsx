@@ -1,5 +1,7 @@
-import { Ban, Play, RotateCcw, Trash2, X } from 'lucide-react';
+import { useState } from 'react';
+import { Ban, Loader2, Play, RotateCcw, ShieldBan, Trash2, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
+import { desktopApi } from '../api/tauri';
 import { t } from '../lib/i18n';
 import { INSTANT_TRANSITION, SPRING_SHEET } from '../lib/motion';
 import { useAppStore } from '../store/useAppStore';
@@ -15,9 +17,12 @@ export function SelectionBar({
   const rows = useAppStore((s) => s.rows);
   const selectedPackages = useAppStore((s) => s.selectedPackages);
   const clearSelection = useAppStore((s) => s.clearSelection);
+  const safetyMode = useAppStore((s) => s.safetyMode);
   const batchRunning = useAppStore((s) => s.batchProgress.running);
   const dryRunLoading = useAppStore((s) => s.dryRunLoading);
   const reduced = useAppStore((s) => s.reducedEffects);
+  const pushToast = useAppStore((s) => s.pushToast);
+  const [restricting, setRestricting] = useState(false);
 
   const selectedIds = Object.keys(selectedPackages);
   const count = selectedIds.length;
@@ -32,10 +37,26 @@ export function SelectionBar({
     else if (r.origin !== 'user') hasRestorableSys = true;
   }
   const hasRemovable = hasEnabled || hasDisabled;
-  const busy = batchRunning || dryRunLoading;
+  const busy = batchRunning || dryRunLoading || restricting;
 
   const trigger = (action: string) => {
     onRequestDryRun(selectedIds.map((packageId) => ({ packageId, action })));
+  };
+
+  const handleBatchRestrict = async () => {
+    if (busy || selectedIds.length === 0) return;
+    setRestricting(true);
+    try {
+      await desktopApi.batchRestrictBackground({
+        packageIds: selectedIds,
+        mode: safetyMode,
+      });
+      clearSelection();
+    } catch (e) {
+      pushToast({ level: 'error', en: String(e), vi: String(e) });
+    } finally {
+      setRestricting(false);
+    }
   };
 
   return (
@@ -86,14 +107,35 @@ export function SelectionBar({
               </AppleButton>
             )}
             {hasEnabled && (
-              <AppleButton
-                variant="primary"
-                disabled={busy}
-                icon={<Ban size={14} />}
-                onClick={() => trigger('disable')}
-              >
-                {t(lang, 'Disable', 'Tắt')}
-              </AppleButton>
+              <>
+                <AppleButton
+                  variant="secondary"
+                  disabled={busy}
+                  icon={
+                    restricting ? (
+                      <Loader2 size={14} className="animate-spin text-[var(--accent)]" />
+                    ) : (
+                      <ShieldBan size={14} className="text-[var(--warning)]" />
+                    )
+                  }
+                  title={t(
+                    lang,
+                    'Stop selected apps from running in the background and put them into Restricted Standby (Safety Engine gated).',
+                    'Chặn chạy ngầm và đưa các app đã chọn về mức chờ Hạn chế (kiểm duyệt bởi Safety Engine).',
+                  )}
+                  onClick={() => void handleBatchRestrict()}
+                >
+                  {t(lang, 'Restrict Background', 'Chặn chạy ngầm')}
+                </AppleButton>
+                <AppleButton
+                  variant="primary"
+                  disabled={busy}
+                  icon={<Ban size={14} />}
+                  onClick={() => trigger('disable')}
+                >
+                  {t(lang, 'Disable', 'Tắt')}
+                </AppleButton>
+              </>
             )}
             {hasRemovable && (
               <AppleButton

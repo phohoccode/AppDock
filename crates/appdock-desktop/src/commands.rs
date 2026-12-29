@@ -345,3 +345,67 @@ pub async fn check_app_update(
 ) -> Result<appdock_core::UpdateCheckResult, String> {
     ctrl.check_app_update().await
 }
+
+#[tauri::command]
+pub async fn probe_device_health(
+    ctrl: State<'_, DesktopController>,
+) -> Result<appdock_android::DeviceHealthSnapshot, String> {
+    ctrl.probe_device_health().await
+}
+
+#[tauri::command]
+pub async fn find_popup_ad_culprit(
+    ctrl: State<'_, DesktopController>,
+) -> Result<appdock_android::ForegroundOverlayReport, String> {
+    ctrl.find_popup_ad_culprit().await
+}
+
+#[tauri::command]
+pub async fn load_running_processes(
+    ctrl: State<'_, DesktopController>,
+) -> Result<Vec<appdock_android::RunningProcessRam>, String> {
+    ctrl.load_running_processes().await
+}
+
+#[tauri::command]
+pub async fn build_tweak_plan(
+    ctrl: State<'_, DesktopController>,
+    action: appdock_safety::SystemTweakAction,
+) -> Result<appdock_safety::TweakPlanPreview, String> {
+    ctrl.build_tweak_plan(action).await
+}
+
+#[tauri::command]
+pub async fn execute_tweak_plan(
+    ctrl: State<'_, DesktopController>,
+    plan_id: String,
+) -> Result<(), String> {
+    ctrl.execute_tweak_plan(plan_id).await
+}
+
+#[tauri::command]
+pub async fn batch_restrict_background(
+    ctrl: State<'_, DesktopController>,
+    input: crate::dto::BatchRestrictInput,
+) -> Result<crate::dto::BatchRestrictReportDto, String> {
+    ctrl.batch_restrict_background(input).await
+}
+
+#[tauri::command]
+pub async fn capture_device_screenshot(
+    ctrl: State<'_, DesktopController>,
+    dest_path: String,
+) -> Result<u64, String> {
+    ctrl.capture_device_screenshot(PathBuf::from(dest_path))
+        .await
+}
+
+#[tauri::command]
+pub async fn read_package_logcat(
+    ctrl: State<'_, DesktopController>,
+    package_id: String,
+    max_lines: u32,
+) -> Result<String, String> {
+    let pid = PackageId::parse(&package_id).map_err(|e| format!("Invalid package ID: {e}"))?;
+    ctrl.read_package_logcat(pid, max_lines).await
+}

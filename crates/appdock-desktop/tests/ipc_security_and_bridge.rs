@@ -1192,3 +1192,93 @@ async fn apk_install_error_emits_single_status_event_without_duplicate_notice() 
     assert_eq!(failed_events, 1);
     assert_eq!(error_notices, 0);
 }
+
+#[tokio::test]
+async fn system_tweaks_and_batch_restrict_enforce_safety_bounds_and_no_replay() {
+    use appdock_desktop::dto::BatchRestrictInput;
+    use appdock_safety::{PrivateDnsMode, SystemTweakAction};
+
+    let mock = Arc::new(Mutex::new(MockAdbState::new()));
+    let port = spawn_mock_adb(Arc::clone(&mock)).await;
+    let adb = Arc::new(AdbClient::new(
+        format!("127.0.0.1:{port}"),
+        None,
+        AdbLimits::default(),
+    ));
+    let store = AppDockStore::open_in_memory().unwrap();
+    let classify = ClassificationEngine::with_cleanroom_baseline().unwrap();
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let ctrl = DesktopController::spawn_for_tests(
+        adb,
+        store,
+        classify,
+        None,
+        Arc::new(RecordingSink { tx }),
+    );
+
+    ctrl.send(BackendCmd::RefreshDevices).unwrap();
+    wait_event(&mut rx, "appdock://packages-loaded").await;
+
+    // 1. Forged tweak plan ID MUST fail
+    assert!(
+        ctrl.execute_tweak_plan("forged-tweak-id".into())
+            .await
+            .is_err()
+    );
+
+    // 2. Out-of-bounds DPI and DNS command injection MUST be rejected at validation time
+    assert!(
+        ctrl.build_tweak_plan(SystemTweakAction::SetDisplayDensity { dpi: 999 })
+            .await
+            .is_err()
+    );
+    assert!(
+        ctrl.build_tweak_plan(SystemTweakAction::SetPrivateDns {
+            mode: PrivateDnsMode::Hostname,
+            hostname: Some("dns.adguard.com; rm -rf /".into()),
+        })
+        .await
+        .is_err()
+    );
+
+    // 3. Valid Private DNS tweak succeeds ONCE, then replay MUST fail
+    let preview = ctrl
+        .build_tweak_plan(SystemTweakAction::SetPrivateDns {
+            mode: PrivateDnsMode::Hostname,
+            hostname: Some("dns.adguard-dns.com".into()),
+        })
+        .await
+        .expect("valid DNS tweak should plan");
+    assert!(
+        preview
+            .adb_commands
+            .iter()
+            .any(|c| c.contains("dns.adguard-dns.com"))
+    );
+    ctrl.execute_tweak_plan(preview.plan_id.clone())
+        .await
+        .expect("sealed tweak plan should execute once");
+    assert!(
+        ctrl.execute_tweak_plan(preview.plan_id).await.is_err(),
+        "replaying executed tweak plan must fail"
+    );
+
+    // 4. Batch Restrict Background MUST block hard-blocklisted `android` while allowing user app
+    let report = ctrl
+        .batch_restrict_background(BatchRestrictInput {
+            package_ids: vec!["android".into(), "com.example.userapp".into()],
+            mode: "safe".into(),
+        })
+        .await
+        .expect("batch restrict should return report");
+    assert!(
+        report.blocked.iter().any(|b| b.package_id == "android"),
+        "hard-blocklisted `android` must be blocked by Safety Engine"
+    );
+    assert!(
+        report
+            .succeeded
+            .contains(&"com.example.userapp".to_string()),
+        "user app should be restricted cleanly"
+    );
+}

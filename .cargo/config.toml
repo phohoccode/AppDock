@@ -3,10 +3,10 @@
 [alias]
 fc = "check --locked --lib --bins"
 dev-test = "test --locked --lib"
-dev-run = "run --locked -p appdock-gui --bin appdock"
+dev-run = "run --locked -p appdock-desktop --bin appdock-desktop"
 dev-desktop = "run --locked -p appdock-desktop --bin appdock-desktop"
 dev-desktop-hmr = "run --locked --no-default-features -p appdock-desktop --bin appdock-desktop"
 verify-lint = "clippy --locked --workspace --all-targets -- -D warnings"
 verify-test = "test --locked --workspace --all-targets"
-build-rel = "build --release --locked -p appdock-gui -p appdock-cli"
+build-rel = "build --release --locked -p appdock-desktop -p appdock-cli"
 build-desktop-rel = "build --release --locked -p appdock-desktop -p appdock-cli"

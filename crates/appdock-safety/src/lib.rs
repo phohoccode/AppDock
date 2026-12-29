@@ -15,6 +15,7 @@ pub mod engine;
 pub mod error;
 pub mod plan;
 pub mod probes;
+pub mod tweaks;
 
 pub use blocklist::hard_block_reason;
 pub use controls::{
@@ -30,4 +31,8 @@ pub use plan::{
 pub use probes::{
     DynamicProtectionSnapshot, ProbeHealth, parse_dynamic_protection_probe,
     probe_dynamic_protections,
+};
+pub use tweaks::{
+    MAX_SAFE_DPI, MIN_SAFE_DPI, PrivateDnsMode, RebootTarget, SystemTweakAction, TweakPlanPreview,
+    ValidatedTweakPlan, build_tweak_commands, validate_dns_hostname, validate_tweak_plan,
 };

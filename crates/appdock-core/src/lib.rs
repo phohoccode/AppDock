@@ -36,7 +36,8 @@ pub use commands::{
     launch_package, verify_device_physical_serial, verify_single_package_state,
 };
 pub use controls::{
-    build_control_commands, build_control_preview, execute_control_plan, open_app_info_settings,
+    build_control_commands, build_control_preview, build_tweak_preview, execute_control_plan,
+    execute_tweak_plan, open_app_info_settings,
 };
 pub use curated_profiles::{
     CuratedProfileSummary, list_curated_profiles, resolve_curated_profile_candidates,

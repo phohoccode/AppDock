@@ -293,6 +293,28 @@ impl From<&PackageDetails> for PackageDetailsDto {
     }
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BatchRestrictReportDto {
+    pub succeeded: Vec<String>,
+    pub blocked: Vec<BatchRestrictErrorDto>,
+    pub failed: Vec<BatchRestrictErrorDto>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BatchRestrictErrorDto {
+    pub package_id: String,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BatchRestrictInput {
+    pub package_ids: Vec<String>,
+    pub mode: String,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ControlPlanRequestInput {

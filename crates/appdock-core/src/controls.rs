@@ -7,7 +7,8 @@ use crate::executor::DeviceLockRegistry;
 use appdock_adb::AdbTransport;
 use appdock_android::{PackageId, inspect_package_details};
 use appdock_safety::{
-    ControlAcknowledgments, ControlAction, ControlPlanPreview, ValidatedControlPlan,
+    ControlAcknowledgments, ControlAction, ControlPlanPreview, TweakPlanPreview,
+    ValidatedControlPlan, ValidatedTweakPlan, build_tweak_commands,
 };
 use appdock_store::{AppDockStore, JournalOperationRecord, JournalOperationStatus, NewJournalItem};
 use jiff::Timestamp;
@@ -259,4 +260,142 @@ pub async fn execute_control_plan<T: AdbTransport + ?Sized>(
     store.mark_item_committed(item_id, &after_summary, Some(out.stdout.trim()), None)?;
     store.update_operation_status(&op_id, JournalOperationStatus::Completed, true)?;
     Ok(after_summary)
+}
+
+/// Builds a serializable preview for a sealed [`ValidatedTweakPlan`].
+pub fn build_tweak_preview(plan: &ValidatedTweakPlan, device_model: &str) -> TweakPlanPreview {
+    TweakPlanPreview {
+        plan_id: plan.plan_id().to_string(),
+        device_model: device_model.to_string(),
+        action_label: plan.action().as_journal_label(),
+        previous_state: plan.previous_state().map(ToString::to_string),
+        warning_en: plan.warning_en().map(ToString::to_string),
+        warning_vi: plan.warning_vi().map(ToString::to_string),
+        adb_commands: build_tweak_commands(plan.action()),
+    }
+}
+
+/// Executes a sealed [`ValidatedTweakPlan`] with serial verification, WAL journaling,
+/// freshness/replay guards, and zero blind retries.
+pub async fn execute_tweak_plan<T: AdbTransport + ?Sized>(
+    transport: &T,
+    store: &mut AppDockStore,
+    locks: &DeviceLockRegistry,
+    plan: &ValidatedTweakPlan,
+    device_model: &str,
+    current_session_generation: u64,
+    timeout: Duration,
+) -> CoreResult<()> {
+    let target = plan.target();
+    if plan.is_stale(Timestamp::now()) {
+        return Err(CoreError::InvalidState(
+            "Tweak plan expired. Please preview and confirm again.".into(),
+        ));
+    }
+    if target.session_generation != current_session_generation {
+        return Err(CoreError::SessionGenerationMismatch {
+            expected: target.session_generation,
+            actual: current_session_generation,
+        });
+    }
+    if store.operation_exists(plan.plan_id())? {
+        return Err(CoreError::DuplicateOperation {
+            op_id: plan.plan_id().to_string(),
+        });
+    }
+
+    let sem = locks.global_semaphore();
+    let _global = sem
+        .acquire()
+        .await
+        .map_err(|_| CoreError::InvalidState("Device lock closed".into()))?;
+    let dev_mutex = locks.device_mutex(&target.physical_serial);
+    let _dev_guard = dev_mutex.lock().await;
+
+    let live_serial = verify_device_physical_serial(
+        transport,
+        &target.transport_serial,
+        timeout,
+        CancellationToken::new(),
+    )
+    .await?;
+    if live_serial != target.physical_serial {
+        return Err(CoreError::DeviceIdentityMismatch {
+            transport: target.transport_serial.clone(),
+            expected: target.physical_serial.clone(),
+            actual: live_serial,
+        });
+    }
+
+    let op_id = plan.plan_id().to_string();
+    let op_rec = JournalOperationRecord {
+        op_id: op_id.clone(),
+        physical_serial: target.physical_serial.clone(),
+        transport_serial: target.transport_serial.clone(),
+        user_id: target.user_id,
+        device_model: device_model.to_string(),
+        snapshot_id: None,
+        status: JournalOperationStatus::Running,
+        created_at: Timestamp::now().to_string(),
+        finished_at: None,
+    };
+    store.create_operation(&op_rec)?;
+
+    let action_label = plan.action().as_journal_label();
+    let cmds = build_tweak_commands(plan.action());
+    let item_id = store.append_operation_item(&NewJournalItem {
+        op_id: &op_id,
+        seq_no: 0,
+        package_id: "device.system",
+        action: &action_label,
+        before_state: plan.previous_state().unwrap_or("Unknown"),
+        wanted_state: "TweakApplied",
+        adb_commands: &cmds,
+    })?;
+    store.mark_item_executing(item_id)?;
+
+    let is_reboot = matches!(
+        plan.action(),
+        appdock_safety::SystemTweakAction::SafeReboot { .. }
+    );
+    for cmd in &cmds {
+        match transport
+            .shell(
+                &target.transport_serial,
+                cmd,
+                Some(timeout),
+                CancellationToken::new(),
+            )
+            .await
+        {
+            Ok(out) => {
+                if !is_reboot
+                    && let Some(err) =
+                        classify_oem_command_error(&out.stdout, &out.stderr, out.exit_code)
+                {
+                    store.mark_item_failed(item_id, None, Some(out.stdout.trim()), &err)?;
+                    store.update_operation_status(
+                        &op_id,
+                        JournalOperationStatus::PartialFailure,
+                        true,
+                    )?;
+                    return Err(CoreError::InvalidState(err));
+                }
+            }
+            Err(e) => {
+                if is_reboot {
+                    // Expected: device disconnects immediately when rebooting.
+                    break;
+                }
+                let msg = format!("Transport error during '{cmd}' (NOT retried): {e}");
+                store.mark_item_uncertain(item_id, &msg)?;
+                store.update_operation_status(&op_id, JournalOperationStatus::Interrupted, true)?;
+                return Err(CoreError::InvalidState(msg));
+            }
+        }
+    }
+
+    store.mark_item_committed(item_id, "applied", None, None)?;
+    store.update_operation_status(&op_id, JournalOperationStatus::Completed, true)?;
+    Ok(())
 }

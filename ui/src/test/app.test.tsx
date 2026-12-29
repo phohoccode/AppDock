@@ -1267,4 +1267,264 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
       expect(m.sortMs).toBeLessThan(2000);
     }
   });
+
+  it('navigates to SystemPage, shows Device Health, catches Popup Ad Culprit into Inspector, and confirms Private DNS via TweakReviewModal', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(desktopApi, 'probeDeviceHealth').mockResolvedValue({
+      batteryLevel: 84,
+      batteryTempC: 32.5,
+      batteryVoltageMv: 4180,
+      batteryStatus: 'Discharging',
+      batteryHealth: 'Good',
+      memTotalKb: 8_000_000,
+      memAvailableKb: 3_200_000,
+      dataTotalKb: 120_000_000,
+      dataFreeKb: 42_000_000,
+      securityPatch: '2026-10-05',
+      abi: 'arm64-v8a',
+      hardware: 'mt6877',
+      wmPhysicalSize: '1080x2400',
+      wmOverrideSize: null,
+      wmPhysicalDensity: 480,
+      wmOverrideDensity: null,
+      privateDnsMode: 'opportunistic',
+      privateDnsSpecifier: null,
+      windowAnimationScale: 1.0,
+      transitionAnimationScale: 1.0,
+      animatorDurationScale: 1.0,
+    });
+    vi.spyOn(desktopApi, 'findPopupAdCulprit').mockResolvedValue({
+      focusedPackage: 'com.example.demo',
+      focusedActivity: 'com.example.demo/.AdActivity',
+      overlayWindows: [
+        { packageId: 'com.example.demo', windowType: 'APPLICATION_OVERLAY', isVisible: true },
+      ],
+    });
+    const buildTweakSpy = vi.spyOn(desktopApi, 'buildTweakPlan').mockResolvedValue({
+      planId: 'tweak-dns-1',
+      deviceModel: 'OPPO Reno6 5G',
+      actionLabel: 'SetPrivateDns(hostname: dns.adguard-dns.com)',
+      previousState: 'mode=opportunistic, host=none',
+      warningEn: 'Enables DNS-over-TLS ad blocking.',
+      warningVi: 'Bật DNS-over-TLS chặn quảng cáo.',
+      adbCommands: [
+        'settings put global private_dns_mode hostname',
+        'settings put global private_dns_specifier dns.adguard-dns.com',
+      ],
+    });
+    const execTweakSpy = vi.spyOn(desktopApi, 'executeTweakPlan').mockResolvedValue();
+
+    render(<App />);
+
+    // Open System tab via Sidebar
+    await user.click(screen.getByRole('button', { name: 'System' }));
+    expect(await screen.findByText('84%')).toBeInTheDocument();
+    expect(screen.getByText('arm64-v8a')).toBeInTheDocument();
+
+    // Trigger AdGuard DNS preset -> opens TweakReviewModal -> confirm executes sealed plan
+    await user.click(screen.getByRole('button', { name: 'AdGuard DNS' }));
+    expect(buildTweakSpy).toHaveBeenCalledWith({
+      kind: 'setPrivateDns',
+      mode: 'hostname',
+      hostname: 'dns.adguard-dns.com',
+    });
+    const tweakDialog = await screen.findByRole('dialog', { name: /Confirm System Tweak/i });
+    await user.click(within(tweakDialog).getByRole('button', { name: /Apply Tweak/i }));
+    await waitFor(() => {
+      expect(execTweakSpy).toHaveBeenCalledWith('tweak-dns-1');
+    });
+
+    // Catch popup ad culprit and jump directly to Apps Inspector
+    await user.click(screen.getByRole('button', { name: /Detect Active App & Overlays/i }));
+    expect(await screen.findByText('com.example.demo/.AdActivity')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Inspect App' }));
+
+    expect(await screen.findByRole('heading', { name: 'Apps' })).toBeInTheDocument();
+    expect(useAppStore.getState().focusedPackage).toBe('com.example.demo');
+    expect(useAppStore.getState().inspectorOpen).toBe(true);
+  });
+
+  it('supports batch Restrict Background from SelectionBar through safety-gated IPC', async () => {
+    const user = userEvent.setup();
+    const restrictSpy = vi.spyOn(desktopApi, 'batchRestrictBackground').mockResolvedValue({
+      succeeded: ['com.example.demo'],
+      blocked: [],
+      failed: [],
+    });
+
+    act(() => {
+      useAppStore.getState().toggleSelectPackage('com.example.demo');
+    });
+
+    render(<App />);
+
+    const bar = screen.getByRole('region', { name: /Selected apps actions/i });
+    await user.click(within(bar).getByRole('button', { name: /Restrict Background/i }));
+
+    await waitFor(() => {
+      expect(restrictSpy).toHaveBeenCalledWith({
+        packageIds: ['com.example.demo'],
+        mode: 'safe',
+      });
+    });
+  });
+
+  it('exposes all 8 allowlisted AppOps, Per-App Logcat viewer, and single-source Privacy link in Inspector', async () => {
+    const user = userEvent.setup();
+    const logcatSpy = vi
+      .spyOn(desktopApi, 'readPackageLogcat')
+      .mockResolvedValue('12-29 14:00:01.000 I/DemoApp: Started cleanly');
+
+    act(() => {
+      useAppStore.getState().setFocusedPackage('com.example.demo', true);
+      useAppStore.getState().onPackageDetails({
+        viewGen: 1,
+        details: {
+          packageId: 'com.example.demo',
+          versionName: '1.0.0',
+          versionCode: 10,
+          totalApkSizeBytes: 1_200_000,
+          installerPackage: 'com.android.vending',
+          lastUpdateTime: '2026-12-01 10:00:00',
+          grantedPermissions: ['android.permission.CAMERA'],
+          runtimePermissions: [
+            { name: 'android.permission.CAMERA', granted: true, flags: [], isFixed: false },
+          ],
+          appOps: [],
+          clearCacheSupported: true,
+        },
+      });
+    });
+
+    render(<App />);
+
+    // Overview links cleanly to Privacy tab (no duplicate inline permissions disclosure)
+    const privacyJump = screen.getByRole('button', { name: /Permissions & Privacy \(1\)/i });
+    await user.click(privacyJump);
+    expect(screen.getByText(/Runtime Permissions/i)).toBeInTheDocument();
+
+    // Switch back to Overview -> Technical Details -> Read Logcat
+    await user.click(screen.getByRole('tab', { name: 'Overview' }));
+    await user.click(screen.getByRole('button', { name: /Technical Details/i }));
+    await user.click(screen.getByRole('button', { name: /Read Logcat/i }));
+    await waitFor(() => {
+      expect(logcatSpy).toHaveBeenCalledWith('com.example.demo', 200);
+    });
+    expect(await screen.findByText(/Started cleanly/i)).toBeInTheDocument();
+
+    // Switch to Storage tab -> verify all 8 allowlisted AppOps controls are present
+    await user.click(screen.getByRole('tab', { name: 'Storage' }));
+    const expectedOps = [
+      'Draw over apps',
+      'Install other apps',
+      'Run in background',
+      'Run any in background',
+      'Start foreground service',
+      'Post notifications',
+      'Modify system settings',
+      'Usage access',
+    ];
+    for (const label of expectedOps) {
+      expect(screen.getByRole('combobox', { name: label })).toBeInTheDocument();
+    }
+  });
+
+  it('offers 1-click Switch to Expert Mode when Safe Mode downgrades system uninstall to Disable', async () => {
+    const user = userEvent.setup();
+    const dryRunSpy = vi.spyOn(desktopApi, 'buildDryRun').mockResolvedValue({
+      planId: 'expert-plan-2',
+      deviceModel: 'OPPO Reno6 5G',
+      userId: 0,
+      executableSteps: [
+        {
+          packageId: 'com.facebook.system',
+          friendlyName: 'Meta App Installer',
+          effectiveAction: 'remove',
+          reversibility: 'reversibleViaInstallExisting',
+          adbCommands: ['pm uninstall --user 0 com.facebook.system'],
+        },
+      ],
+      blockedItems: [],
+      warnings: [],
+      requiresExpertAck: true,
+      requiresSystemUninstallAck: true,
+      requiresUserDataLossAck: false,
+    });
+
+    act(() => {
+      useAppStore.getState().setPendingDryRunItems([
+        { packageId: 'com.facebook.system', action: 'remove' },
+      ]);
+      useAppStore.getState().setDryRunReport({
+        planId: 'safe-downgraded-1',
+        deviceModel: 'OPPO Reno6 5G',
+        userId: 0,
+        executableSteps: [
+          {
+            packageId: 'com.facebook.system',
+            friendlyName: 'Meta App Installer',
+            effectiveAction: 'disable',
+            reversibility: 'reversibleViaEnable',
+            adbCommands: ['pm disable-user --user 0 com.facebook.system'],
+          },
+        ],
+        blockedItems: [],
+        warnings: [
+          {
+            en: 'Safe Mode downgraded system uninstall to Disable.',
+            vi: 'Chế độ An toàn đã chuyển gỡ app hệ thống sang Tắt.',
+          },
+        ],
+        requiresExpertAck: false,
+        requiresSystemUninstallAck: false,
+        requiresUserDataLossAck: false,
+      });
+    });
+
+    render(<App />);
+    const switchBtn = await screen.findByRole('button', { name: /Switch to Expert Mode/i });
+    await user.click(switchBtn);
+
+    await waitFor(() => {
+      expect(useAppStore.getState().safetyMode).toBe('expert');
+      expect(dryRunSpy).toHaveBeenCalledWith({
+        mode: 'expert',
+        downgradeSystemUninstall: true,
+        items: [{ packageId: 'com.facebook.system', action: 'remove' }],
+      });
+    });
+  });
+
+  it('quick-filters Ad / Risk apps and runs Find Active Ad directly from AppsPage', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(desktopApi, 'findPopupAdCulprit').mockResolvedValue({
+      focusedPackage: 'com.example.demo',
+      focusedActivity: 'com.example.demo/.PopupAd',
+      overlayWindows: [],
+    });
+
+    act(() => {
+      useAppStore.getState().setInspectorOpen(false);
+      useAppStore.getState().setRiskSignals({
+        accessibilityPackages: ['com.example.demo'],
+        notificationListenerPackages: [],
+        deviceAdminPackages: [],
+      });
+    });
+
+    render(<App />);
+
+    // Ad / Risk segment appears automatically when signals exist
+    const riskTab = screen.getByRole('tab', { name: /Ad \/ Risk \(1\)/i });
+    await user.click(riskTab);
+    expect(screen.getByText('Demo User App')).toBeInTheDocument();
+    expect(screen.queryByText('Meta App Installer')).not.toBeInTheDocument();
+
+    // Quick Find Active Ad button focuses culprit and opens Inspector
+    await user.click(screen.getByRole('button', { name: /Find Active Ad/i }));
+    await waitFor(() => {
+      expect(useAppStore.getState().focusedPackage).toBe('com.example.demo');
+      expect(useAppStore.getState().inspectorOpen).toBe(true);
+    });
+  });
 });

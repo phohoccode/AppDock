@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import {
   Ban,
+  ChevronRight,
   Copy,
   Download,
   ExternalLink,
@@ -13,6 +14,7 @@ import {
   RotateCcw,
   ShieldAlert,
   Square,
+  Terminal,
   Trash2,
   X,
 } from 'lucide-react';
@@ -29,7 +31,6 @@ import {
   PERMISSION_GROUPS,
   classifyPermissionGroup,
   formatPermission,
-  formatPermissionList,
 } from '../lib/permissions';
 import { useAppStore } from '../store/useAppStore';
 import type {
@@ -83,8 +84,9 @@ export function PackageInspector({
   const pushToast = useAppStore((s) => s.pushToast);
 
   const [subTab, setSubTab] = useState<'overview' | 'privacy' | 'storage'>('overview');
-  const [permsOpen, setPermsOpen] = useState(false);
   const [techOpen, setTechOpen] = useState(false);
+  const [logcatText, setLogcatText] = useState<string | null>(null);
+  const [logcatLoading, setLogcatLoading] = useState(false);
   const [controlBusy, setControlBusy] = useState(false);
   const [moreMenuPos, setMoreMenuPos] = useState<{ x: number; y: number } | null>(null);
   const moreBtnRef = useRef<HTMLButtonElement>(null);
@@ -129,8 +131,9 @@ export function PackageInspector({
   }, [activeDevice, focusedPackage, detailsCache, inspectingPackages, detailsErrors, markInspecting]);
 
   useEffect(() => {
-    setPermsOpen(false);
     setTechOpen(false);
+    setLogcatText(null);
+    setLogcatLoading(false);
     setSubTab('overview');
     setMoreMenuPos(null);
   }, [focusedPackage]);
@@ -182,18 +185,6 @@ export function PackageInspector({
         icon: <FolderOpen size={14} className="text-[var(--text-muted)]" />,
         disabled: busy,
         onSelect: () => void handleExport(true),
-      });
-    }
-
-    if (row.origin === 'updatedSystem' && row.state !== 'uninstalledForUser') {
-      list.push({
-        id: 'more-reset-updates',
-        label: t(lang, 'Reset System Updates...', 'Gỡ bản cập nhật hệ thống...'),
-        icon: <RotateCcw size={14} className="text-[var(--text-muted)]" />,
-        disabled: lockedOrBusy,
-        title: lockTip,
-        dividerBefore: list.length > 0,
-        onSelect: () => onRequestDryRun([{ packageId: row.packageId, action: 'resetUpdates' }]),
       });
     }
 
@@ -644,6 +635,11 @@ export function PackageInspector({
                     ['systemAlertWindow', 'SYSTEM_ALERT_WINDOW', t(lang, 'Draw over apps', 'Hiển thị đè màn hình')],
                     ['requestInstallPackages', 'REQUEST_INSTALL_PACKAGES', t(lang, 'Install other apps', 'Cài ứng dụng khác')],
                     ['runInBackground', 'RUN_IN_BACKGROUND', t(lang, 'Run in background', 'Chạy nền')],
+                    ['runAnyInBackground', 'RUN_ANY_IN_BACKGROUND', t(lang, 'Run any in background', 'Chạy ngầm sâu')],
+                    ['startForeground', 'START_FOREGROUND', t(lang, 'Start foreground service', 'Dịch vụ chạy trước')],
+                    ['postNotification', 'POST_NOTIFICATION', t(lang, 'Post notifications', 'Gửi thông báo')],
+                    ['writeSettings', 'WRITE_SETTINGS', t(lang, 'Modify system settings', 'Sửa cài đặt hệ thống')],
+                    ['getUsageStats', 'GET_USAGE_STATS', t(lang, 'Usage access', 'Theo dõi thời gian dùng')],
                   ] as Array<[ManagedAppOp, string, string]>
                 ).map(([opKey, rawOp, lbl]) => {
                   const curMode =
@@ -948,36 +944,17 @@ export function PackageInspector({
               </div>
 
               {details && (
-                <AppleDisclosure
-                  className="mt-3"
-                  title={`${t(lang, 'Granted Permissions', 'Quyền đã cấp')} (${details.grantedPermissions.length})`}
-                  open={permsOpen}
-                  onToggle={() => setPermsOpen((v) => !v)}
+                <button
+                  type="button"
+                  onClick={() => setSubTab('privacy')}
+                  className="mt-3 w-full px-3 py-2 rounded-[var(--radius-inner)] bg-[var(--bg-surface)] border border-[var(--border)] hover:border-[var(--accent)]/40 flex items-center justify-between text-[12.5px] font-medium text-[var(--text-primary)] cursor-pointer transition-colors"
                 >
-                  <ul className="pl-3.5 flex flex-col gap-1.5 text-[12px] text-[var(--text-secondary)]">
-                    {details.grantedPermissions.length === 0 ? (
-                      <li className="text-[var(--text-muted)]">{t(lang, 'None', 'Không có')}</li>
-                    ) : (
-                      formatPermissionList(details.grantedPermissions, lang).map((perm) => (
-                        <li
-                          key={perm.raw}
-                          title={perm.raw}
-                          className="flex items-start gap-2 leading-snug"
-                        >
-                          <span
-                            aria-hidden="true"
-                            className={`w-1.5 h-1.5 rounded-full shrink-0 mt-[6px] ${
-                              perm.sensitive
-                                ? 'bg-[var(--warning)]'
-                                : 'bg-[var(--text-muted)]/45'
-                            }`}
-                          />
-                          <span className="min-w-0 break-words">{perm.label}</span>
-                        </li>
-                      ))
-                    )}
-                  </ul>
-                </AppleDisclosure>
+                  <span>
+                    {t(lang, 'Permissions & Privacy', 'Quyền truy cập & Riêng tư')} (
+                    {details.grantedPermissions.length})
+                  </span>
+                  <ChevronRight size={14} className="text-[var(--text-muted)]" />
+                </button>
               )}
             </section>
 
@@ -1031,6 +1008,63 @@ export function PackageInspector({
                     ))}
                   </div>
                 )}
+
+                {/* Bounded Per-App Logcat Viewer */}
+                <div className="mt-3 pl-2 flex flex-col gap-2">
+                  <div className="flex items-center gap-2">
+                    <AppleButton
+                      variant="secondary"
+                      size="compact"
+                      disabled={logcatLoading || busy}
+                      icon={
+                        logcatLoading ? (
+                          <Loader2 size={12} className="animate-spin text-[var(--accent)]" />
+                        ) : (
+                          <Terminal size={12} className="text-[var(--text-muted)]" />
+                        )
+                      }
+                      onClick={async () => {
+                        setLogcatLoading(true);
+                        try {
+                          const text = await desktopApi.readPackageLogcat(row.packageId, 200);
+                          setLogcatText(text);
+                        } catch (e) {
+                          pushToast({ level: 'error', en: String(e), vi: String(e) });
+                        } finally {
+                          setLogcatLoading(false);
+                        }
+                      }}
+                    >
+                      {t(lang, 'Read Logcat (200 lines)', 'Đọc Logcat (200 dòng)')}
+                    </AppleButton>
+                    {logcatText && (
+                      <AppleButton
+                        variant="secondary"
+                        size="compact"
+                        icon={<Copy size={12} className="text-[var(--text-muted)]" />}
+                        onClick={async () => {
+                          try {
+                            await navigator.clipboard?.writeText(logcatText);
+                            pushToast({
+                              level: 'info',
+                              en: 'Copied logcat output.',
+                              vi: 'Đã sao chép nội dung logcat.',
+                            });
+                          } catch {
+                            /* ignore */
+                          }
+                        }}
+                      >
+                        {t(lang, 'Copy', 'Sao chép')}
+                      </AppleButton>
+                    )}
+                  </div>
+                  {logcatText !== null && (
+                    <pre className="max-h-[180px] overflow-auto rounded-[var(--radius-inner)] bg-[var(--bg-surface)] border border-[var(--border)] p-2 font-mono-code text-[10.5px] leading-snug text-[var(--text-secondary)] whitespace-pre-wrap break-all">
+                      {logcatText || t(lang, 'No recent log lines for this app.', 'Chưa có nhật ký gần đây cho ứng dụng này.')}
+                    </pre>
+                  )}
+                </div>
               </AppleDisclosure>
             </section>
           </div>

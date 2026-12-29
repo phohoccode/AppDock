@@ -15,6 +15,7 @@ import {
   Loader2,
   PanelRightClose,
   PanelRightOpen,
+  Radar,
   SlidersHorizontal,
   Smartphone,
   X,
@@ -101,11 +102,13 @@ export function AppsPage({
   const rows = useAppStore((s) => s.rows);
   const counts = useAppStore((s) => s.counts);
   const loadingPackages = useAppStore((s) => s.loadingPackages);
-  const loadingStorage = useAppStore((s) => s.loadingStorage);
   const setLoadingStorage = useAppStore((s) => s.setLoadingStorage);
   const storageOverview = useAppStore((s) => s.storageOverview);
   const setStorageOverview = useAppStore((s) => s.setStorageOverview);
+  const riskSignals = useAppStore((s) => s.riskSignals);
   const setRiskSignals = useAppStore((s) => s.setRiskSignals);
+  const setForegroundReport = useAppStore((s) => s.setForegroundReport);
+  const setFocusedPackage = useAppStore((s) => s.setFocusedPackage);
   const detailsCache = useAppStore((s) => s.detailsCache);
   const iconStates = useAppStore((s) => s.iconStates);
   const visibleColumns = useAppStore((s) => s.visibleColumns);
@@ -134,6 +137,7 @@ export function AppsPage({
   const pushToast = useAppStore((s) => s.pushToast);
 
   const [gplConsent, setGplConsent] = useState(false);
+  const [findingAd, setFindingAd] = useState(false);
   const [draggingInspector, setDraggingInspector] = useState(false);
   const [viewportWidth, setViewportWidth] = useState<number>(() =>
     typeof window !== 'undefined' ? window.innerWidth : 1280,
@@ -247,6 +251,39 @@ export function AppsPage({
     return () => window.removeEventListener('appdock:focus-search', onFocusSearch);
   }, []);
 
+  const handleQuickFindActiveAd = useCallback(async () => {
+    if (!activeDevice || findingAd) return;
+    setFindingAd(true);
+    try {
+      const rep = await desktopApi.findPopupAdCulprit();
+      setForegroundReport(rep);
+      const culprit = rep.overlayWindows[0]?.packageId ?? rep.focusedPackage;
+      if (culprit) {
+        setFocusedPackage(culprit);
+        setInspectorOpen(true);
+        pushToast({
+          level: 'info',
+          en: `Detected active app: ${culprit}${
+            rep.overlayWindows.length > 0 ? ` (${rep.overlayWindows.length} overlay window(s))` : ''
+          }`,
+          vi: `Phát hiện app đang nổi: ${culprit}${
+            rep.overlayWindows.length > 0 ? ` (${rep.overlayWindows.length} cửa sổ phủ)` : ''
+          }`,
+        });
+      } else {
+        pushToast({
+          level: 'info',
+          en: 'No active foreground app or overlay window detected.',
+          vi: 'Chưa phát hiện ứng dụng nổi hoặc lớp phủ nào.',
+        });
+      }
+    } catch (e) {
+      pushToast({ level: 'error', en: String(e), vi: String(e) });
+    } finally {
+      setFindingAd(false);
+    }
+  }, [activeDevice, findingAd, setForegroundReport, setFocusedPackage, setInspectorOpen, pushToast]);
+
   const safeToCleanCount = useMemo(
     () =>
       rows.filter(
@@ -258,6 +295,30 @@ export function AppsPage({
   const launcherCount = useMemo(
     () => rows.filter((r) => Boolean(r.hasLauncher)).length,
     [rows],
+  );
+
+  const riskPackageSet = useMemo(() => {
+    const set = new Set<string>();
+    if (riskSignals) {
+      for (const p of riskSignals.accessibilityPackages) set.add(p);
+      for (const p of riskSignals.notificationListenerPackages) set.add(p);
+      for (const p of riskSignals.deviceAdminPackages) set.add(p);
+    }
+    for (const [pid, d] of Object.entries(detailsCache)) {
+      if (
+        d.risk?.popupAdCandidate ||
+        d.risk?.level === 'high' ||
+        d.risk?.level === 'elevated'
+      ) {
+        set.add(pid);
+      }
+    }
+    return set;
+  }, [riskSignals, detailsCache]);
+
+  const riskCount = useMemo(
+    () => rows.filter((r) => riskPackageSet.has(r.packageId)).length,
+    [rows, riskPackageSet],
   );
 
   const searchIndex = useMemo(() => {
@@ -280,6 +341,8 @@ export function AppsPage({
         catOk = Boolean(r.hasLauncher);
       } else if (categoryFilter === 'safeToClean') {
         catOk = !r.safetyLocked && r.tier === 'recommended' && r.state === 'enabled';
+      } else if (categoryFilter === 'risk') {
+        catOk = riskPackageSet.has(r.packageId);
       } else if (categoryFilter === 'user') {
         catOk = r.origin === 'user';
       } else if (categoryFilter === 'system') {
@@ -381,6 +444,7 @@ export function AppsPage({
     detailsCache,
     iconStates,
     storageOverview,
+    riskPackageSet,
   ]);
 
   const segVal: CategoryFilter =
@@ -393,6 +457,10 @@ export function AppsPage({
     launcherCount > 0
       ? `${t(lang, 'Home Screen', 'Màn hình chính')} (${launcherCount})`
       : t(lang, 'Home Screen', 'Màn hình chính');
+  const riskLabel =
+    riskCount > 0
+      ? `${t(lang, 'Ad / Risk', 'Nghi quảng cáo')} (${riskCount})`
+      : t(lang, 'Ad / Risk', 'Nghi quảng cáo');
 
   return (
     <div className="relative flex-1 min-w-0 h-full flex overflow-hidden">
@@ -412,6 +480,25 @@ export function AppsPage({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <AppleButton
+              variant="secondary"
+              disabled={!activeDevice || loadingPackages || findingAd}
+              icon={
+                findingAd ? (
+                  <Loader2 size={14} className="animate-spin text-[var(--accent)]" />
+                ) : (
+                  <Radar size={14} className="text-[var(--warning)]" />
+                )
+              }
+              title={t(
+                lang,
+                'Identify the app currently showing on screen or drawing pop-up overlays.',
+                'Bắt nhanh ứng dụng đang hiển thị trên màn hình hoặc vẽ lớp phủ quảng cáo.',
+              )}
+              onClick={() => void handleQuickFindActiveAd()}
+            >
+              <span className="hidden xl:inline">{t(lang, 'Find Active Ad', 'Bắt quảng cáo')}</span>
+            </AppleButton>
             <ColumnsPopover onLoadStorage={() => void handleScanStorageAndRisk()} />
             <AppleButton
               variant="secondary"
@@ -461,6 +548,9 @@ export function AppsPage({
               { value: 'all', label: t(lang, 'All', 'Tất cả') },
               ...(launcherCount > 0 ? [{ value: 'launcher' as const, label: launcherLabel }] : []),
               { value: 'safeToClean', label: safeLabel },
+              ...(riskCount > 0 || categoryFilter === 'risk'
+                ? [{ value: 'risk' as const, label: riskLabel }]
+                : []),
               { value: 'user', label: t(lang, 'User', 'Người dùng') },
               { value: 'system', label: t(lang, 'System', 'Hệ thống') },
               { value: 'disabled', label: t(lang, 'Disabled', 'Đã tắt') },
@@ -544,19 +634,6 @@ export function AppsPage({
                 }
               >
                 {t(lang, 'Removed', 'Đã gỡ')} ({counts.uninstalledForUser})
-              </AppleButton>
-              <span className="h-4 w-px bg-[var(--border)]" />
-              <AppleButton
-                variant="secondary"
-                size="compact"
-                disabled={!activeDevice || loadingStorage || loadingPackages}
-                onClick={() => void handleScanStorageAndRisk()}
-              >
-                {loadingStorage
-                  ? t(lang, 'Measuring...', 'Đang đo...')
-                  : storageOverview
-                    ? t(lang, 'Refresh Storage & Risk', 'Đo lại dung lượng & quyền')
-                    : t(lang, 'Load Storage & Risk', 'Đo dung lượng & rủi ro')}
               </AppleButton>
             </motion.div>
           )}

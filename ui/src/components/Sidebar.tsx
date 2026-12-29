@@ -1,4 +1,5 @@
 import {
+  Cpu,
   Layers,
   LayoutGrid,
   PanelLeftClose,
@@ -30,6 +31,7 @@ export function Sidebar() {
 
   const items: Array<{ id: NavTab; icon: typeof LayoutGrid; label: string; shortcut: string }> = [
     { id: 'apps', icon: LayoutGrid, label: t(lang, 'Apps', 'Ứng dụng'), shortcut: 'Ctrl+1' },
+    { id: 'system', icon: Cpu, label: t(lang, 'System', 'Hệ thống'), shortcut: 'Ctrl+5' },
     { id: 'recovery', icon: RotateCcw, label: t(lang, 'Recovery', 'Khôi phục'), shortcut: 'Ctrl+2' },
     { id: 'profiles', icon: Layers, label: t(lang, 'Profiles', 'Cấu hình'), shortcut: 'Ctrl+3' },
     { id: 'settings', icon: Settings, label: t(lang, 'Settings', 'Cài đặt'), shortcut: 'Ctrl+4' },
