@@ -90,16 +90,17 @@ jobs:
           if ($m.Success) {
             $body = $m.Groups[1].Value.Trim()
           } else {
-            $body = "Portable Windows x86_64 release for AppDock $tag (`appdock-desktop.exe` + `appdock-cli.exe`)."
+            $body = "Portable Windows x86_64 release for AppDock $tag (``appdock-desktop.exe`` + ``appdock-cli.exe``)."
           }
-          $footer = @"
-
-### Portable Package Contents (Windows x86_64)
-- ``AppDock-$tag-windows-x86_64.zip`` — contains ``appdock-desktop.exe``, ``appdock-cli.exe``, licenses, and READMEs
-- ``SHA256SUMS.txt`` — SHA-256 verification checksums
-
-> **Requirements:** Windows 10 / 11 (x86_64), Microsoft Edge WebView2 Runtime (preinstalled on Windows 11), and Android SDK Platform Tools (``adb``). Binaries are currently unsigned; verify ``SHA256SUMS.txt`` before launching.
-"@
+          $footerLines = @(
+            "",
+            "### Portable Package Contents (Windows x86_64)",
+            "- ``AppDock-$tag-windows-x86_64.zip`` — contains ``appdock-desktop.exe``, ``appdock-cli.exe``, licenses, and READMEs",
+            "- ``SHA256SUMS.txt`` — SHA-256 verification checksums",
+            "",
+            "> **Requirements:** Windows 10 / 11 (x86_64), Microsoft Edge WebView2 Runtime (preinstalled on Windows 11), and Android SDK Platform Tools (``adb``). Binaries are currently unsigned; verify ``SHA256SUMS.txt`` before launching."
+          )
+          $footer = $footerLines -join "`n"
           Set-Content -Path $notesPath -Value ($body + "`n" + $footer) -Encoding UTF8
           echo "path=$notesPath" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
