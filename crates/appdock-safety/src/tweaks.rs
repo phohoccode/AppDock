@@ -257,7 +257,7 @@ pub fn validate_tweak_plan(
         SystemTweakAction::SetDisplayDensity { dpi } => {
             if !(MIN_SAFE_DPI..=MAX_SAFE_DPI).contains(&dpi) {
                 return Err(SafetyError::InvalidTarget(format!(
-                    "Display DPI {dpi} is outside safe bounds ({MIN_SAFE_DPI}–{MAX_SAFE_DPI})."
+                    "Display DPI {dpi} is outside safe bounds ({MIN_SAFE_DPI}-{MAX_SAFE_DPI})."
                 )));
             }
             (

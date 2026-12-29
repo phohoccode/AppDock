@@ -134,9 +134,20 @@ pub fn classify_oem_command_error(stdout: &str, stderr: &str, exit_code: i32) ->
             "OEM restricted package modification (Failure [-1000] / DELETE_FAILED_INTERNAL_ERROR, common on ColorOS/OPlus). Raw: {trimmed}"
         ));
     }
+    if combined.contains("MANAGE_APP_OPS_MODES") {
+        return Some(
+            "OEM blocked ADB AppOps changes (MANAGE_APP_OPS_MODES). On OPPO/ColorOS/Realme/OnePlus, enable 'Disable permission monitoring' in Developer Options."
+                .to_string(),
+        );
+    }
     if combined.contains("SecurityException") || combined.contains("Permission denied") {
+        let brief = trimmed
+            .lines()
+            .map(str::trim)
+            .find(|l| !l.is_empty() && !l.starts_with("at "))
+            .unwrap_or("SecurityException");
         return Some(format!(
-            "Insufficient shell permissions / SELinux or system policy denied action. Raw: {trimmed}"
+            "Insufficient shell permissions / OEM policy denied action: {brief}"
         ));
     }
     if combined.contains("Failure")
@@ -144,8 +155,13 @@ pub fn classify_oem_command_error(stdout: &str, stderr: &str, exit_code: i32) ->
         || combined.contains("Error:")
         || exit_code != 0
     {
+        let brief = trimmed
+            .lines()
+            .map(str::trim)
+            .find(|l| !l.is_empty() && !l.starts_with("at "))
+            .unwrap_or(trimmed);
         return Some(format!(
-            "ADB package command failed (exit_code={exit_code}): {trimmed}"
+            "ADB command failed (exit_code={exit_code}): {brief}"
         ));
     }
 

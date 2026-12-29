@@ -404,43 +404,65 @@ pub async fn probe_running_ram_processes<T: AdbTransport + ?Sized>(
     serial: &str,
     cancel: CancellationToken,
 ) -> AndroidResult<Vec<RunningProcessRam>> {
+    // Do NOT truncate with `head -n`: on Android 12+ / OEM ROMs, `Total RSS by process:`
+    // precedes `Total PSS by process:` by 500+ lines. Full summary output is ~50-100 KB.
     let out = transport
         .shell(
             serial,
-            "dumpsys meminfo 2>/dev/null | head -n 220",
-            Some(Duration::from_secs(15)),
+            "dumpsys meminfo 2>/dev/null",
+            Some(Duration::from_secs(20)),
             cancel,
         )
         .await?;
     Ok(parse_meminfo_processes(&out.stdout))
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MeminfoSection {
+    None,
+    PssByProc,
+    PssByOom,
+    RssByProc,
+    RssByOom,
+}
+
 pub fn parse_meminfo_processes(raw: &str) -> Vec<RunningProcessRam> {
-    let mut in_by_proc = false;
-    let mut in_by_oom = false;
+    let mut section = MeminfoSection::None;
     let mut cur_oom_cat = "Running".to_string();
-    let mut cat_by_pkg: BTreeMap<String, String> = BTreeMap::new();
-    let mut by_pkg: BTreeMap<String, RunningProcessRam> = BTreeMap::new();
+    let mut pss_cat_by_pkg: BTreeMap<String, String> = BTreeMap::new();
+    let mut rss_cat_by_pkg: BTreeMap<String, String> = BTreeMap::new();
+    let mut pss_by_pkg: BTreeMap<String, RunningProcessRam> = BTreeMap::new();
+    let mut rss_by_pkg: BTreeMap<String, RunningProcessRam> = BTreeMap::new();
 
     for line in raw.lines() {
         let t = line.trim().trim_end_matches('\r');
         if t.starts_with("Total PSS by process:") {
-            in_by_proc = true;
-            in_by_oom = false;
+            section = MeminfoSection::PssByProc;
             continue;
         }
         if t.starts_with("Total PSS by OOM adjustment:") {
-            in_by_proc = false;
-            in_by_oom = true;
+            section = MeminfoSection::PssByOom;
+            cur_oom_cat = "Running".to_string();
             continue;
         }
-        if t.starts_with("Total PSS by category:") || t.starts_with("Total RAM:") {
-            in_by_proc = false;
-            in_by_oom = false;
+        if t.starts_with("Total RSS by process:") {
+            section = MeminfoSection::RssByProc;
+            continue;
+        }
+        if t.starts_with("Total RSS by OOM adjustment:") {
+            section = MeminfoSection::RssByOom;
+            cur_oom_cat = "Running".to_string();
+            continue;
+        }
+        if t.starts_with("Total PSS by category:")
+            || t.starts_with("Total RSS by category:")
+            || t.starts_with("Total RAM:")
+        {
+            section = MeminfoSection::None;
             continue;
         }
 
-        if in_by_oom
+        if matches!(section, MeminfoSection::PssByOom | MeminfoSection::RssByOom)
             && !t.contains("(pid")
             && let Some((_, cat)) = t.split_once(':')
         {
@@ -451,7 +473,7 @@ pub fn parse_meminfo_processes(raw: &str) -> Vec<RunningProcessRam> {
             }
         }
 
-        if !in_by_proc && !in_by_oom {
+        if section == MeminfoSection::None {
             continue;
         }
 
@@ -460,10 +482,10 @@ pub fn parse_meminfo_processes(raw: &str) -> Vec<RunningProcessRam> {
             continue;
         };
         let pss_digits: String = left.chars().filter(char::is_ascii_digit).collect();
-        let Ok(pss_kb) = pss_digits.parse::<u64>() else {
+        let Ok(mem_kb) = pss_digits.parse::<u64>() else {
             continue;
         };
-        if pss_kb == 0 {
+        if mem_kb == 0 {
             continue;
         }
 
@@ -480,30 +502,62 @@ pub fn parse_meminfo_processes(raw: &str) -> Vec<RunningProcessRam> {
             .and_then(|rest| rest.split(|c: char| !c.is_ascii_digit()).next())
             .and_then(|d| d.parse::<u32>().ok());
 
-        if in_by_oom {
-            cat_by_pkg
-                .entry(pkg_part.to_string())
-                .or_insert_with(|| cur_oom_cat.clone());
-        } else {
-            let entry = by_pkg
-                .entry(pkg_part.to_string())
-                .or_insert_with(|| RunningProcessRam {
-                    package_id: pkg_part.to_string(),
-                    pid,
-                    pss_kb: 0,
-                    category: "Running".to_string(),
-                });
-            entry.pss_kb = entry.pss_kb.saturating_add(pss_kb);
-            if entry.pid.is_none() {
-                entry.pid = pid;
+        match section {
+            MeminfoSection::PssByOom => {
+                pss_cat_by_pkg
+                    .entry(pkg_part.to_string())
+                    .or_insert_with(|| cur_oom_cat.clone());
             }
+            MeminfoSection::RssByOom => {
+                rss_cat_by_pkg
+                    .entry(pkg_part.to_string())
+                    .or_insert_with(|| cur_oom_cat.clone());
+            }
+            MeminfoSection::PssByProc => {
+                let entry =
+                    pss_by_pkg
+                        .entry(pkg_part.to_string())
+                        .or_insert_with(|| RunningProcessRam {
+                            package_id: pkg_part.to_string(),
+                            pid,
+                            pss_kb: 0,
+                            category: "Running".to_string(),
+                        });
+                entry.pss_kb = entry.pss_kb.saturating_add(mem_kb);
+                if entry.pid.is_none() {
+                    entry.pid = pid;
+                }
+            }
+            MeminfoSection::RssByProc => {
+                let entry =
+                    rss_by_pkg
+                        .entry(pkg_part.to_string())
+                        .or_insert_with(|| RunningProcessRam {
+                            package_id: pkg_part.to_string(),
+                            pid,
+                            pss_kb: 0,
+                            category: "Running".to_string(),
+                        });
+                entry.pss_kb = entry.pss_kb.saturating_add(mem_kb);
+                if entry.pid.is_none() {
+                    entry.pid = pid;
+                }
+            }
+            MeminfoSection::None => {}
         }
     }
 
-    let mut list: Vec<RunningProcessRam> = by_pkg
+    // Prefer exact PSS; fall back to RSS when a device/ROM omits the PSS section.
+    let (chosen_procs, chosen_cats) = if pss_by_pkg.is_empty() {
+        (rss_by_pkg, rss_cat_by_pkg)
+    } else {
+        (pss_by_pkg, pss_cat_by_pkg)
+    };
+
+    let mut list: Vec<RunningProcessRam> = chosen_procs
         .into_values()
         .map(|mut item| {
-            if let Some(cat) = cat_by_pkg.get(&item.package_id) {
+            if let Some(cat) = chosen_cats.get(&item.package_id) {
                 item.category = cat.clone();
             }
             item
@@ -732,5 +786,50 @@ Total RAM: 8,000,000K
         assert_eq!(list[0].category, "Foreground");
         assert_eq!(list[1].package_id, "com.example.chat");
         assert_eq!(list[1].category, "Services");
+    }
+
+    #[test]
+    fn parses_android12_rss_then_pss_and_falls_back_to_rss_when_pss_absent() {
+        // Android 12+ / ColorOS outputs Total RSS sections before Total PSS sections.
+        let both = "\
+Total RSS by process:
+    416,388K: system (pid 1876)
+    352,340K: com.google.android.gms (pid 18344)
+Total RSS by OOM adjustment:
+    352,340K: Persistent
+        352,340K: com.google.android.gms (pid 18344)
+Total RSS by category:
+    500,000K: Native
+Total PSS by process:
+    142,086K: com.android.chrome (pid 16922)
+     72,416K: com.google.android.gms (pid 18344)
+Total PSS by OOM adjustment:
+    142,086K: Foreground
+        142,086K: com.android.chrome (pid 16922)
+Total PSS by category:
+    300,000K: Native
+Total RAM: 7,731,480K
+";
+        let list = parse_meminfo_processes(both);
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].package_id, "com.android.chrome");
+        assert_eq!(list[0].pss_kb, 142_086);
+        assert_eq!(list[0].category, "Foreground");
+        assert_eq!(list[1].package_id, "com.google.android.gms");
+        assert_eq!(list[1].pss_kb, 72_416);
+
+        // RSS-only fallback when PSS section is omitted.
+        let rss_only = "\
+Total RSS by process:
+    242,376K: com.android.chrome (pid 16922)
+Total RSS by OOM adjustment:
+    242,376K: Foreground
+        242,376K: com.android.chrome (pid 16922)
+";
+        let fallback = parse_meminfo_processes(rss_only);
+        assert_eq!(fallback.len(), 1);
+        assert_eq!(fallback[0].package_id, "com.android.chrome");
+        assert_eq!(fallback[0].pss_kb, 242_376);
+        assert_eq!(fallback[0].category, "Foreground");
     }
 }

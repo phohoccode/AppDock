@@ -339,3 +339,69 @@ fn malformed_catalogs_and_oversized_feeds_fail_cleanly() {
         Err(ClassifyError::FileTooLarge { .. })
     ));
 }
+
+#[test]
+fn conservative_baseline_overrides_risky_uad_recommended_entries() {
+    let mut engine = ClassificationEngine::with_cleanroom_baseline().unwrap();
+    let feed_json = r#"{
+        "com.android.vendors.bridge.softsim": {
+            "list": "Oem",
+            "description": "Needed for virtual SIM.",
+            "removal": "Recommended"
+        },
+        "com.tencent.soter.soterserver": {
+            "list": "Oem",
+            "description": "Tencent Soter biometric auth",
+            "removal": "Recommended"
+        },
+        "com.oplus.portrait": {
+            "list": "Oem",
+            "description": "AOD Canvas",
+            "removal": "Recommended"
+        },
+        "com.coloros.sceneservice": {
+            "list": "Oem",
+            "description": "Breeno smart service",
+            "removal": "Recommended"
+        },
+        "com.example.community.only": {
+            "list": "Misc",
+            "description": "Community only entry",
+            "removal": "Recommended"
+        }
+    }"#;
+    engine.set_external_feed(Some(
+        ExternalUadFeed::from_json_str(feed_json, "uad_lists.json", true).unwrap(),
+    ));
+
+    let oppo = sample_device("OPPO", "OPPO", RomFamily::ColorOs, 33);
+
+    // Risky OEM/feature packages are protected from being downgraded to Recommended by UAD-NG.
+    let softsim = engine.classify(&pkg("com.android.vendors.bridge.softsim"), &oppo, None);
+    assert_eq!(softsim.tier, ClassificationTier::Advanced);
+
+    for pid in [
+        "com.tencent.soter.soterserver",
+        "com.oplus.portrait",
+        "com.coloros.sceneservice",
+        "com.coloros.healthcheck",
+        "com.oplus.postmanservice",
+        "com.oplus.eid",
+    ] {
+        let res = engine.classify(&pkg(pid), &oppo, None);
+        assert_eq!(
+            res.tier,
+            ClassificationTier::Optional,
+            "expected {pid} to remain Optional rather than Recommended"
+        );
+    }
+
+    // Community-only entries retain Community confidence so UI can gate Safe to Clean strictly.
+    let comm = engine.classify(&pkg("com.example.community.only"), &oppo, None);
+    assert_eq!(comm.tier, ClassificationTier::Recommended);
+    assert_eq!(comm.confidence, ClassificationConfidence::Community);
+    assert!(matches!(
+        comm.source,
+        ClassificationSource::ExternalUadNgFeed { .. }
+    ));
+}

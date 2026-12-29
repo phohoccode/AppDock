@@ -8,24 +8,27 @@ import {
 } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import {
-  AlertTriangle,
   ArrowDown,
   ArrowUp,
   Ban,
-  CheckCircle2,
-  CircleDot,
   Copy,
   Download,
-  HelpCircle,
   Lock,
   Play,
   RotateCcw,
-  ShieldAlert,
   Square,
   Trash2,
 } from 'lucide-react';
 import { desktopApi } from '../api/tauri';
-import { formatBytes, shortOriginLabel, stateLabel, t, tierLabel } from '../lib/i18n';
+import {
+  formatBytes,
+  isCommunityRecommended,
+  rowTierLabel,
+  rowTierTooltip,
+  shortOriginLabel,
+  stateLabel,
+  t,
+} from '../lib/i18n';
 import { useAppStore } from '../store/useAppStore';
 import type {
   ActionItemInput,
@@ -54,28 +57,10 @@ export function tierTone(tier: ClassificationTier) {
   }
 }
 
-export function TierGlyph({
-  tier,
-  locked,
-  size = 11,
-}: {
-  tier: ClassificationTier;
-  locked?: boolean;
-  size?: number;
-}) {
-  if (locked || tier === 'unsafe') return <Lock size={size} strokeWidth={2.2} />;
-  switch (tier) {
-    case 'recommended':
-      return <CheckCircle2 size={size} strokeWidth={2.2} />;
-    case 'optional':
-      return <CircleDot size={size} strokeWidth={2.2} />;
-    case 'advanced':
-      return <AlertTriangle size={size} strokeWidth={2.2} />;
-    case 'expert':
-      return <ShieldAlert size={size} strokeWidth={2.2} />;
-    case 'unknown':
-      return <HelpCircle size={size} strokeWidth={2.1} />;
-  }
+export function rowBadgeTone(row: Pick<PackageRowDto, 'tier' | 'safetyLocked' | 'sourceKind' | 'confidence'>) {
+  if (row.safetyLocked) return 'danger' as const;
+  if (isCommunityRecommended(row)) return 'accent' as const;
+  return tierTone(row.tier);
 }
 
 export function PackageTable({
@@ -127,8 +112,8 @@ export function PackageTable({
   }, []);
 
   const gridTemplate = showApkSize
-    ? '40px minmax(200px,1fr) 88px 92px 128px'
-    : '40px minmax(200px,1fr) 92px 128px';
+    ? '40px minmax(200px,1fr) 94px 100px 144px'
+    : '40px minmax(200px,1fr) 100px 144px';
 
   // Reset icon queue & close context menu whenever device/user view generation changes
   useEffect(() => {
@@ -139,7 +124,7 @@ export function PackageTable({
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => parentRef.current,
-    estimateSize: () => 48,
+    estimateSize: () => 52,
     overscan: 8,
   });
 
@@ -494,7 +479,7 @@ export function PackageTable({
                   }}
                   className={`grid items-center px-1 cursor-pointer transition-colors duration-100 ${
                     isFocused
-                      ? 'bg-[var(--accent-soft)]'
+                      ? 'bg-[var(--accent-soft)] shadow-[inset_0_1px_0_var(--accent-border),inset_0_-1px_0_var(--accent-border)]'
                       : striped
                         ? 'bg-[var(--bg-row-alt)] hover:bg-[var(--bg-row-hover)]'
                         : 'bg-[var(--bg-card)] hover:bg-[var(--bg-row-hover)]'
@@ -537,7 +522,7 @@ export function PackageTable({
                     <div className="min-w-0 flex flex-col justify-center">
                       <span
                         title={row.friendlyName}
-                        className={`text-[13.5px] font-semibold leading-tight truncate ${
+                        className={`text-[14.5px] font-semibold leading-tight truncate ${
                           isFocused ? 'text-[var(--accent)]' : 'text-[var(--text-primary)]'
                         }`}
                       >
@@ -545,17 +530,17 @@ export function PackageTable({
                       </span>
                       <span
                         title={row.packageId}
-                        className="text-[11px] text-[var(--text-muted)] leading-tight truncate mt-0.5"
+                        className="text-[12px] text-[var(--text-muted)] leading-tight truncate mt-0.5"
                       >
-                        <span className="font-mono-code text-[11px]">{row.packageId}</span> ·{' '}
+                        <span className="font-mono-code text-[12px]">{row.packageId}</span> ·{' '}
                         {shortOriginLabel(row.origin, lang)}
                       </span>
                     </div>
                   </div>
 
                   {showApkSize && (
-                    <div className="px-2 text-right text-[12px] text-[var(--text-muted)] tabular-nums truncate">
-                      {apkBytes != null && apkBytes > 0 ? formatBytes(apkBytes) : '—'}
+                    <div className="px-2 text-right text-[13px] text-[var(--text-muted)] tabular-nums truncate">
+                      {apkBytes != null && apkBytes > 0 ? formatBytes(apkBytes) : '-'}
                     </div>
                   )}
 
@@ -565,7 +550,7 @@ export function PackageTable({
                       aria-hidden="true"
                       className={`w-[6px] h-[6px] rounded-full shrink-0 ${statusDotCls}`}
                     />
-                    <span className={`text-[12px] font-medium truncate ${statusTextCls}`}>
+                    <span className={`text-[13px] font-medium truncate ${statusTextCls}`}>
                       {stateLabel(row.state, lang)}
                     </span>
                   </div>
@@ -573,9 +558,9 @@ export function PackageTable({
                   {/* Safety Tier Badge */}
                   <div className="px-2 flex items-center min-w-0">
                     <PillBadge
-                      label={tierLabel(row.tier, lang)}
-                      tone={row.safetyLocked ? 'danger' : tierTone(row.tier)}
-                      icon={<TierGlyph tier={row.tier} locked={row.safetyLocked} />}
+                      label={rowTierLabel(row, lang)}
+                      tone={rowBadgeTone(row)}
+                      title={rowTierTooltip(row, lang)}
                     />
                   </div>
                 </div>

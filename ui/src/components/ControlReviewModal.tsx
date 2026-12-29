@@ -6,7 +6,7 @@ import { useFocusTrap } from '../lib/useFocusTrap';
 import { t } from '../lib/i18n';
 import { INSTANT_TRANSITION, SPRING_SHEET } from '../lib/motion';
 import { useAppStore } from '../store/useAppStore';
-import { AppleButton, AppleCheckbox, AppleDisclosure } from './AppleControls';
+import { AdbCommandBlock, AppleButton, AppleCheckbox, AppleDisclosure } from './AppleControls';
 
 export function ControlReviewModal() {
   const lang = useAppStore((s) => s.lang);
@@ -107,8 +107,8 @@ export function ControlReviewModal() {
               </div>
             </div>
 
-            <div className="mt-3 rounded-[var(--radius-panel)] bg-[var(--bg-surface)] border border-[var(--border)] p-3 flex flex-col gap-1 text-[13px]">
-              <div className="font-mono-code text-[12px] text-[var(--text-muted)] break-all">
+            <div className="mt-3 rounded-[var(--radius-panel)] bg-[var(--bg-surface)] border border-[var(--border)] p-3 flex flex-col gap-1 text-[14px]">
+              <div className="font-mono-code text-[13px] text-[var(--text-muted)] break-all">
                 {plan.packageId}
               </div>
               <div className="font-semibold text-[var(--text-primary)]">{plan.actionLabel}</div>
@@ -121,7 +121,7 @@ export function ControlReviewModal() {
 
             {(plan.warningEn || plan.warningVi) && (
               <p
-                className={`mt-3 text-[13px] leading-relaxed rounded-[var(--radius-inner)] px-3 py-2 border ${
+                className={`mt-3 text-[14px] leading-relaxed rounded-[var(--radius-inner)] px-3 py-2 border ${
                   plan.requiresDataLossAck
                     ? 'bg-[var(--danger-soft)] border-[color-mix(in_srgb,var(--danger)_30%,transparent)] text-[var(--danger)]'
                     : 'bg-[var(--warning-soft)] border-[color-mix(in_srgb,var(--warning)_30%,transparent)] text-[var(--text-primary)]'
@@ -137,11 +137,25 @@ export function ControlReviewModal() {
               open={showCmds}
               onToggle={() => setShowCmds((v) => !v)}
             >
-              <div className="pl-3 flex flex-col gap-1 font-mono-code text-[11.5px] text-[var(--text-muted)] break-all">
-                {plan.adbCommands.map((c) => (
-                  <code key={c}>{c}</code>
-                ))}
-              </div>
+              <AdbCommandBlock
+                commands={plan.adbCommands}
+                copyLabel={t(lang, 'Copy', 'Sao chép')}
+                copiedLabel={t(lang, 'Copied', 'Đã chép')}
+                onCopied={() =>
+                  pushToast({
+                    level: 'info',
+                    en: 'Copied ADB command(s) to clipboard.',
+                    vi: 'Đã sao chép lệnh ADB vào bộ nhớ tạm.',
+                  })
+                }
+                onCopyFailed={() =>
+                  pushToast({
+                    level: 'error',
+                    en: 'Could not copy ADB commands to clipboard.',
+                    vi: 'Không thể sao chép lệnh ADB vào bộ nhớ tạm.',
+                  })
+                }
+              />
             </AppleDisclosure>
 
             {(plan.requiresDataLossAck || plan.requiresExpertAck) && (
@@ -151,7 +165,7 @@ export function ControlReviewModal() {
                     align="start"
                     checked={dataLossAck}
                     onChange={setDataLossAck}
-                    className="text-[13px] text-[var(--danger)] font-medium"
+                    className="text-[14px] text-[var(--danger)] font-medium"
                     label={t(
                       lang,
                       'I understand this permanently deletes app data and cannot be undone by Snapshot.',
@@ -164,7 +178,7 @@ export function ControlReviewModal() {
                     align="start"
                     checked={expertAck}
                     onChange={setExpertAck}
-                    className="text-[13px] text-[var(--text-primary)]"
+                    className="text-[14px] text-[var(--text-primary)]"
                     label={t(
                       lang,
                       'I confirm changing this setting for a system application.',

@@ -26,7 +26,7 @@ export function ToastStack() {
 
     for (const toast of toasts) {
       if (!timersRef.current.has(toast.id)) {
-        const ms = toast.level === 'error' ? 7000 : 4500;
+        const ms = toast.level === 'error' ? 9500 : 4500;
         const timerId = window.setTimeout(() => {
           timersRef.current.delete(toast.id);
           dismissToast(toast.id);
@@ -74,7 +74,7 @@ export function ToastStack() {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={reduced ? undefined : { opacity: 0, y: 8, scale: 0.96 }}
               transition={reduced ? INSTANT_TRANSITION : SPRING_SNAPPY}
-              className="apple-glass-popover pointer-events-auto flex items-start gap-2.5 px-3.5 py-2.5 rounded-[var(--radius-menu)] border text-[13px] overflow-hidden"
+              className="apple-glass-popover pointer-events-auto flex items-start gap-2.5 px-3.5 py-2.5 rounded-[var(--radius-menu)] border text-[14px] overflow-hidden"
             >
               <Icon size={16} strokeWidth={2} className={`${iconCol} shrink-0 mt-0.5`} />
               <span className="text-[var(--text-primary)] leading-snug flex-1 min-w-0 break-words">

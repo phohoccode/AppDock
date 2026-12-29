@@ -49,9 +49,9 @@ export function formatInstallerName(
 }
 
 export function formatShortTimestamp(raw: string | null | undefined, lang: Language): string {
-  if (!raw) return '—';
+  if (!raw) return '-';
   const trimmed = raw.trim();
-  if (!trimmed) return '—';
+  if (!trimmed) return '-';
   // dumpsys outputs "YYYY-MM-DD HH:MM:SS"
   const m = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (!m) return trimmed;
@@ -85,8 +85,8 @@ export function recoveryCapabilityText(
   if (safetyLocked) {
     return t(
       lang,
-      'Locked by Safety Engine — modifications are blocked to protect device stability.',
-      'Được khóa bởi hệ thống an toàn — chặn mọi thay đổi để tránh lỗi máy.',
+      'Locked by Safety Engine - modifications are blocked to protect device stability.',
+      'Được khóa bởi hệ thống an toàn - chặn mọi thay đổi để tránh lỗi máy.',
     );
   }
   if (origin === 'user') {
@@ -99,13 +99,13 @@ export function recoveryCapabilityText(
   if (state === 'uninstalledForUser') {
     return t(
       lang,
-      'System app — can be restored for this user profile without factory reset.',
-      'Ứng dụng hệ thống — có thể khôi phục lại cho hồ sơ này mà không cần đặt lại máy.',
+      'System app - can be restored for this user profile without factory reset.',
+      'Ứng dụng hệ thống - có thể khôi phục lại cho hồ sơ này mà không cần đặt lại máy.',
     );
   }
   return t(
     lang,
-    'System app — disabling or removing for user can be restored via Recovery (app data is not backed up).',
-    'Ứng dụng hệ thống — tắt hoặc gỡ đều có thể khôi phục lại trong mục Khôi phục (không sao lưu dữ liệu bên trong).',
+    'System app - disabling or removing for user can be restored via Recovery (app data is not backed up).',
+    'Ứng dụng hệ thống - tắt hoặc gỡ đều có thể khôi phục lại trong mục Khôi phục (không sao lưu dữ liệu bên trong).',
   );
 }

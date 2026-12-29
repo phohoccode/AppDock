@@ -506,7 +506,7 @@ async fn split_apk_install_multi_user_failure_abandon_and_uncertain_commit() {
         assert!(
             g.shell_log
                 .iter()
-                .any(|c| c.starts_with("pm install-create --user 10 -r -S"))
+                .any(|c| c.starts_with("pm install-create --user 10 -r -t -S"))
         );
     }
     let op = store.get_operation(&rep.op_id).unwrap().unwrap();

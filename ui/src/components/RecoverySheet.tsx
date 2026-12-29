@@ -175,7 +175,7 @@ export function RecoverySheet({
               {activeUndo && (
                 <div className="rounded-[var(--radius-panel)] bg-[var(--accent-soft)]/55 border border-[color-mix(in_srgb,var(--accent)_28%,transparent)] px-3.5 py-3 flex flex-col gap-2">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[13.5px] font-semibold text-[var(--accent)]">
+                    <span className="text-[14.5px] font-semibold text-[var(--accent)]">
                       {t(lang, 'Undo Ready', 'Sẵn sàng hoàn tác')}
                     </span>
                     <div className="flex items-center gap-1.5">
@@ -201,14 +201,14 @@ export function RecoverySheet({
                   </div>
                   {(activeUndo.reversibleItems.length > 0 ||
                     activeUndo.nonReversibleNotes.length > 0) && (
-                    <ul className="flex flex-col gap-0.5 text-[12.5px] text-[var(--text-primary)]">
+                    <ul className="flex flex-col gap-0.5 text-[13.5px] text-[var(--text-primary)]">
                       {activeUndo.reversibleItems.map((it) => (
                         <li key={it.packageId}>
                           • {it.packageId} → {actionLabel(it.action, lang)}
                         </li>
                       ))}
                       {activeUndo.nonReversibleNotes.map((note, idx) => (
-                        <li key={idx} className="text-[var(--warning)]">
+                        <li key={idx} className="text-[var(--text-secondary)]">
                           • {note}
                         </li>
                       ))}
@@ -279,10 +279,10 @@ export function RecoverySheet({
                               size={26}
                             />
                             <div className="min-w-0">
-                              <div className="text-[13px] font-semibold text-[var(--text-primary)] truncate">
+                              <div className="text-[14px] font-semibold text-[var(--text-primary)] truncate">
                                 {row.friendlyName}
                               </div>
-                              <div className="font-mono-code text-[11px] text-[var(--text-muted)] truncate">
+                              <div className="font-mono-code text-[12px] text-[var(--text-muted)] truncate">
                                 {row.packageId}
                               </div>
                             </div>
@@ -333,7 +333,7 @@ export function RecoverySheet({
                         <div key={op.opId} className="py-3 flex flex-col gap-1.5">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="flex flex-wrap items-center gap-2">
-                              <span className="text-[13px] font-semibold text-[var(--text-primary)] tabular-nums">
+                              <span className="text-[14px] font-semibold text-[var(--text-primary)] tabular-nums">
                                 {formatFriendlyDate(op.createdAt, lang)}
                               </span>
                               <PillBadge
@@ -369,12 +369,27 @@ export function RecoverySheet({
                             </AppleButton>
                           </div>
 
-                          <ul className="flex flex-col gap-0.5 text-[12.5px] text-[var(--text-muted)]">
-                            {shown.map((it, idx) => (
-                              <li key={`${it.packageId}-${idx}`}>
-                                • {it.friendlyName} — {historyActionLabel(it.action, lang)}
-                              </li>
-                            ))}
+                          <ul className="flex flex-col gap-1 text-[13.5px] text-[var(--text-muted)]">
+                            {shown.map((it, idx) => {
+                              const errText = lang === 'vi' ? it.errorVi : it.errorEn;
+                              return (
+                                <li key={`${it.packageId}-${idx}`} className="leading-snug">
+                                  <span>
+                                    • {it.friendlyName} - {historyActionLabel(it.action, lang)}
+                                  </span>
+                                  {it.failed && (
+                                    <span className="ml-1.5 text-[var(--danger)] font-medium">
+                                      ({t(lang, 'Failed', 'Lỗi')})
+                                    </span>
+                                  )}
+                                  {it.failed && errText && (
+                                    <div className="pl-3 mt-0.5 text-[12.5px] text-[var(--text-secondary)]">
+                                      {errText}
+                                    </div>
+                                  )}
+                                </li>
+                              );
+                            })}
                           </ul>
 
                           {op.items.length > HISTORY_COLLAPSE_LIMIT && (

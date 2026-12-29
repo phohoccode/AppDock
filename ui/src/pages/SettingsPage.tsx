@@ -22,6 +22,7 @@ import {
   AppleIconButton,
   AppleInput,
   AppleProgressBar,
+  AppleSwitch,
   FormRow,
   PillBadge,
   SegmentedControl,
@@ -35,6 +36,8 @@ export function SettingsPage() {
   const setTheme = useAppStore((s) => s.setTheme);
   const safetyMode = useAppStore((s) => s.safetyMode);
   const setSafetyMode = useAppStore((s) => s.setSafetyMode);
+  const includeCommunitySafeToClean = useAppStore((s) => s.includeCommunitySafeToClean);
+  const setIncludeCommunitySafeToClean = useAppStore((s) => s.setIncludeCommunitySafeToClean);
   const setActiveUtilitySheet = useAppStore((s) => s.setActiveUtilitySheet);
   const coverage = useAppStore((s) => s.coverage);
   const catalogs = useAppStore((s) => s.installedCatalogs);
@@ -265,21 +268,19 @@ export function SettingsPage() {
                 />
                 <AppleButton
                   variant="primary"
-                  size="compact"
-                  icon={<Wifi size={13} />}
+                  icon={<Wifi size={15} />}
                   onClick={() => void handleConnectWifi()}
                 >
                   {t(lang, 'Connect', 'Kết nối')}
                 </AppleButton>
                 <AppleButton
                   variant="secondary"
-                  size="compact"
                   disabled={mdnsScanning}
                   icon={
                     mdnsScanning ? (
-                      <Loader2 size={13} className="animate-spin text-[var(--accent)]" />
+                      <Loader2 size={15} className="animate-spin text-[var(--accent)]" />
                     ) : (
-                      <Radar size={13} className="text-[var(--text-muted)]" />
+                      <Radar size={15} className="text-[var(--text-muted)]" />
                     )
                   }
                   onClick={() => void handleDiscoverMdns()}
@@ -303,10 +304,10 @@ export function SettingsPage() {
                   {discoveredServices.map((svc) => (
                     <div
                       key={`${svc.kind}-${svc.endpoint}`}
-                      className="flex flex-wrap items-center justify-between gap-2 py-1 text-[13px]"
+                      className="flex flex-wrap items-center justify-between gap-2 py-1 text-[14px]"
                     >
                       <div className="flex items-center gap-2 min-w-0">
-                        <span className="font-mono-code text-[12.5px] text-[var(--text-primary)]">
+                        <span className="font-mono-code text-[13.5px] text-[var(--text-primary)]">
                           {svc.endpoint}
                         </span>
                         <PillBadge
@@ -368,8 +369,7 @@ export function SettingsPage() {
                 />
                 <AppleButton
                   variant="secondary"
-                  size="compact"
-                  icon={<Wifi size={13} className="text-[var(--text-muted)]" />}
+                  icon={<Wifi size={15} className="text-[var(--text-muted)]" />}
                   onClick={() => void handlePairWifi()}
                 >
                   {t(lang, 'Pair', 'Ghép đôi')}
@@ -386,7 +386,7 @@ export function SettingsPage() {
               {t(lang, 'App Knowledge Database', 'Từ điển nhận diện ứng dụng')}
             </h2>
             {catalogUpdating && (
-              <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[var(--accent)]">
+              <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[var(--accent)]">
                 <Loader2 size={13} className="animate-spin" />
                 {t(lang, 'Updating...', 'Đang cập nhật...')}
               </span>
@@ -398,14 +398,14 @@ export function SettingsPage() {
               <p className="type-footnote text-[var(--text-muted)] leading-relaxed">
                 {t(
                   lang,
-                  'Explains what each app does and assigns safety labels (Safe to Clean, Caution, Protected) in the Apps list. Reference only — never disables or removes apps automatically.',
-                  'Giải thích chức năng từng ứng dụng và gắn nhãn an toàn (Nên dọn, Cẩn thận, Được bảo vệ) trong bảng Ứng dụng. Từ điển chỉ dùng để tra cứu — không tự ý tắt hay gỡ app.',
+                  'Explains what each app does and assigns safety labels (Safe to Clean, Caution, Protected) in the Apps list. Reference only - never disables or removes apps automatically.',
+                  'Giải thích chức năng từng ứng dụng và gắn nhãn an toàn (Nên dọn, Cẩn thận, Được bảo vệ) trong bảng Ứng dụng. Từ điển chỉ dùng để tra cứu - không tự ý tắt hay gỡ app.',
                 )}
               </p>
 
               {coverage.totalPackages > 0 && (
                 <div>
-                  <div className="flex items-center justify-between gap-2 text-[12.5px] font-medium text-[var(--text-primary)] tabular-nums">
+                  <div className="flex items-center justify-between gap-2 text-[13.5px] font-medium text-[var(--text-primary)] tabular-nums">
                     <span>
                       {t(lang, 'Recognized on this phone', 'Độ nhận diện trên máy này')}
                     </span>
@@ -455,9 +455,8 @@ export function SettingsPage() {
                     <div className="flex items-center gap-1.5 shrink-0">
                       <AppleButton
                         variant="secondary"
-                        size="compact"
                         disabled={catalogUpdating}
-                        icon={<Download size={13} className="text-[var(--text-muted)]" />}
+                        icon={<Download size={15} className="text-[var(--text-muted)]" />}
                         onClick={() => void desktopApi.downloadUadCatalog(true)}
                       >
                         {t(lang, 'Update', 'Cập nhật')}
@@ -475,13 +474,32 @@ export function SettingsPage() {
                         title={t(lang, 'Disable or Remove', 'Tạm tắt hoặc Xóa')}
                         onClick={openCatalogMoreMenu}
                       >
-                        <MoreHorizontal size={15} />
+                        <MoreHorizontal size={16} />
                       </AppleIconButton>
                     </div>
                   )}
                 </div>
               );
             })}
+
+            {hasExternal && (
+              <div className="px-4 py-3">
+                <AppleSwitch
+                  checked={includeCommunitySafeToClean}
+                  onChange={setIncludeCommunitySafeToClean}
+                  label={t(
+                    lang,
+                    'Include UAD-NG suggestions in Safe to Clean',
+                    'Gộp gợi ý cộng đồng (UAD-NG) vào mục Nên dọn',
+                  )}
+                  description={t(
+                    lang,
+                    'By default, Safe to Clean only lists verified AppDock bloatware and telemetry. UAD-NG entries stay labeled Optional (UAD) until you opt in.',
+                    'Mặc định tab Nên dọn chỉ gồm bloatware/telemetry độ tin cậy cao của AppDock. Gợi ý từ UAD-NG được tách riêng với nhãn Tùy chọn (UAD) trừ khi bạn bật tùy chọn này.',
+                  )}
+                />
+              </div>
+            )}
 
             {!hasExternal && (
               <div className="px-4 py-3 flex flex-col gap-2">
@@ -499,7 +517,7 @@ export function SettingsPage() {
                   align="start"
                   checked={gplAck}
                   onChange={setGplAck}
-                  className="text-[12.5px] text-[var(--text-primary)]"
+                  className="text-[13.5px] text-[var(--text-primary)]"
                   label={t(
                     lang,
                     'I accept the GPL-3.0 license and consent to load UAD-NG data locally',
@@ -509,9 +527,8 @@ export function SettingsPage() {
                 <div className="pt-0.5">
                   <AppleButton
                     variant="primary"
-                    size="compact"
                     disabled={!gplAck || catalogUpdating}
-                    icon={<Download size={13} />}
+                    icon={<Download size={15} />}
                     onClick={() => void desktopApi.downloadUadCatalog(true)}
                   >
                     {t(lang, 'Download Latest', 'Tải bản mới nhất')}
@@ -540,13 +557,12 @@ export function SettingsPage() {
               </div>
               <AppleButton
                 variant="secondary"
-                size="compact"
                 disabled={checkingUpdate}
                 icon={
                   checkingUpdate ? (
-                    <Loader2 size={13} className="animate-spin text-[var(--accent)]" />
+                    <Loader2 size={15} className="animate-spin text-[var(--accent)]" />
                   ) : (
-                    <Download size={13} className="text-[var(--text-muted)]" />
+                    <Download size={15} className="text-[var(--text-muted)]" />
                   )
                 }
                 onClick={() => void handleCheckUpdate()}
@@ -558,7 +574,7 @@ export function SettingsPage() {
             </div>
 
             {updateResult && (
-              <div className="pt-2 border-t border-[var(--border)] text-[12.5px] flex flex-col gap-1">
+              <div className="pt-2 border-t border-[var(--border)] text-[13.5px] flex flex-col gap-1">
                 <div className="font-semibold text-[var(--text-primary)]">
                   {updateResult.updateAvailable
                     ? t(
@@ -577,7 +593,7 @@ export function SettingsPage() {
                     {updateResult.changelogExcerpt}
                   </p>
                 )}
-                <div className="text-[11.5px] text-[var(--text-muted)] break-all">
+                <div className="text-[12.5px] text-[var(--text-muted)] break-all">
                   {updateResult.releaseUrl}
                 </div>
               </div>

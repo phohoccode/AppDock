@@ -11,9 +11,11 @@ import { AppleButton } from './AppleControls';
 export function SelectionBar({
   onRequestDryRun,
   eligibleSafeIds = [],
+  communityRecommendedCount = 0,
 }: {
   onRequestDryRun: (items: ActionItemInput[]) => void;
   eligibleSafeIds?: string[];
+  communityRecommendedCount?: number;
 }) {
   const lang = useAppStore((s) => s.lang);
   const rows = useAppStore((s) => s.rows);
@@ -21,6 +23,8 @@ export function SelectionBar({
   const selectedPackages = useAppStore((s) => s.selectedPackages);
   const selectAllSafeRecommended = useAppStore((s) => s.selectAllSafeRecommended);
   const clearSelection = useAppStore((s) => s.clearSelection);
+  const includeCommunitySafeToClean = useAppStore((s) => s.includeCommunitySafeToClean);
+  const setIncludeCommunitySafeToClean = useAppStore((s) => s.setIncludeCommunitySafeToClean);
   const safetyMode = useAppStore((s) => s.safetyMode);
   const batchRunning = useAppStore((s) => s.batchProgress.running);
   const dryRunLoading = useAppStore((s) => s.dryRunLoading);
@@ -31,7 +35,8 @@ export function SelectionBar({
   const selectedIds = Object.keys(selectedPackages);
   const count = selectedIds.length;
   const isSafeTab = categoryFilter === 'safeToClean';
-  const showContextualSafePrompt = count === 0 && isSafeTab && eligibleSafeIds.length > 0;
+  const showContextualSafePrompt =
+    count === 0 && isSafeTab && (eligibleSafeIds.length > 0 || communityRecommendedCount > 0);
   const remainingSafeCount = isSafeTab
     ? eligibleSafeIds.filter((id) => !selectedPackages[id]).length
     : 0;
@@ -82,13 +87,12 @@ export function SelectionBar({
           className="shrink-0 mt-2.5 p-2 rounded-[var(--radius-bar)] bg-[var(--bg-card)] border border-[color-mix(in_srgb,var(--accent)_38%,transparent)] flex flex-wrap items-center justify-between gap-2"
         >
           <div className="flex items-center gap-2 pl-1.5">
-            <span className="text-[13.5px] font-semibold text-[var(--accent)] tabular-nums">
+            <span className="text-[14.5px] font-semibold text-[var(--accent)] tabular-nums">
               {count} {t(lang, 'selected', 'đã chọn')}
             </span>
             <AppleButton
               variant="secondary"
-              size="compact"
-              icon={<X size={13} className="text-[var(--text-muted)]" />}
+              icon={<X size={14} className="text-[var(--text-muted)]" />}
               onClick={clearSelection}
             >
               {t(lang, 'Clear', 'Bỏ chọn')}
@@ -97,7 +101,7 @@ export function SelectionBar({
               <AppleButton
                 variant="link"
                 disabled={busy}
-                icon={<Check size={13} />}
+                icon={<Check size={14} />}
                 onClick={() => selectAllSafeRecommended(eligibleSafeIds)}
               >
                 {t(lang, 'Select All Safe', 'Chọn tất cả mục an toàn')} ({eligibleSafeIds.length})
@@ -180,26 +184,61 @@ export function SelectionBar({
           transition={reduced ? INSTANT_TRANSITION : SPRING_SHEET}
           className="shrink-0 mt-2.5 px-3 py-2 rounded-[var(--radius-panel)] bg-[var(--bg-surface)] border border-[var(--border)] flex flex-wrap items-center justify-between gap-2"
         >
-          <div className="flex items-center gap-2 text-[12.5px] text-[var(--text-primary)]">
-            <CheckCircle2 size={14} className="text-[var(--success)] shrink-0" />
-            <span className="tabular-nums">
+          <div className="flex items-center gap-2 text-[13.5px] text-[var(--text-primary)] min-w-0 flex-1">
+            <CheckCircle2 size={15} className="text-[var(--success)] shrink-0" />
+            <span className="tabular-nums leading-snug">
               <strong className="font-semibold">{eligibleSafeIds.length}</strong>{' '}
-              {t(
-                lang,
-                'safe-to-clean apps eligible (protected system apps are never selected)',
-                'ứng dụng an toàn có thể chọn nhanh (không bao giờ chọn app được bảo vệ)',
+              {includeCommunitySafeToClean
+                ? t(
+                    lang,
+                    'safe-to-clean apps (includes UAD-NG community suggestions labeled Optional (UAD))',
+                    'ứng dụng có thể dọn (đang gộp cả gợi ý cộng đồng UAD-NG gắn nhãn Tùy chọn (UAD))',
+                  )
+                : t(
+                    lang,
+                    'verified AppDock bloatware/telemetry apps (protected apps are never selected)',
+                    'ứng dụng bloatware/telemetry đã kiểm chứng từ AppDock (không chọn app được bảo vệ)',
+                  )}
+              {communityRecommendedCount > 0 && !includeCommunitySafeToClean && (
+                <span className="text-[var(--text-muted)]">
+                  {' '}
+                  ·{' '}
+                  {t(
+                    lang,
+                    `${communityRecommendedCount} UAD-NG community suggestions excluded`,
+                    `đang tách riêng ${communityRecommendedCount} gợi ý cộng đồng UAD-NG`,
+                  )}
+                </span>
               )}
             </span>
           </div>
-          <AppleButton
-            variant="primary"
-            size="compact"
-            disabled={busy}
-            icon={<Check size={13} />}
-            onClick={() => selectAllSafeRecommended(eligibleSafeIds)}
-          >
-            {t(lang, 'Select All Safe', 'Chọn tất cả mục an toàn')}
-          </AppleButton>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {communityRecommendedCount > 0 && (
+              <AppleButton
+                variant="secondary"
+                disabled={busy}
+                onClick={() => setIncludeCommunitySafeToClean(!includeCommunitySafeToClean)}
+              >
+                {includeCommunitySafeToClean
+                  ? t(lang, 'AppDock Only', 'Chỉ AppDock')
+                  : t(
+                      lang,
+                      `Include UAD-NG (+${communityRecommendedCount})`,
+                      `Gộp UAD-NG (+${communityRecommendedCount})`,
+                    )}
+              </AppleButton>
+            )}
+            {eligibleSafeIds.length > 0 && (
+              <AppleButton
+                variant="primary"
+                disabled={busy}
+                icon={<Check size={14} />}
+                onClick={() => selectAllSafeRecommended(eligibleSafeIds)}
+              >
+                {t(lang, 'Select All Safe', 'Chọn tất cả mục an toàn')}
+              </AppleButton>
+            )}
+          </div>
         </motion.div>
       ) : null}
     </AnimatePresence>

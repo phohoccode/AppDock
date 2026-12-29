@@ -163,7 +163,7 @@ export function TitleBar() {
         if ((e.target as HTMLElement).closest('button, [role="menu"]')) return;
         void handleToggleMaximize();
       }}
-      className="apple-flat-bar h-[48px] shrink-0 px-3 flex items-center justify-between gap-2 select-none relative z-30"
+      className="apple-flat-bar h-[var(--titlebar-h)] shrink-0 px-3 flex items-center justify-between gap-2 select-none relative z-30"
     >
       {/* Left: Device Selector, User Selector (multi-user), Compact Refresh */}
       <div className="titlebar-chrome flex items-center gap-1.5 min-w-0 transition-opacity duration-150">
@@ -178,7 +178,7 @@ export function TitleBar() {
               setDevMenuOpen((v) => !v);
               setUserMenuOpen(false);
             }}
-            className="inline-flex items-center gap-2 h-[30px] px-2.5 rounded-[var(--radius-control)] bg-[var(--bg-card)] border border-[var(--border)] hover:bg-[var(--bg-control)] text-[13px] font-semibold text-[var(--text-primary)] max-w-[260px] cursor-pointer transition-colors"
+            className="inline-flex items-center gap-2 h-[var(--control-h-md)] px-3 rounded-[var(--radius-control)] bg-[var(--bg-card)] border border-[var(--border)] hover:bg-[var(--bg-control)] text-[14.5px] font-semibold text-[var(--text-primary)] max-w-[272px] cursor-pointer transition-colors"
           >
             <span
               aria-hidden="true"
@@ -227,16 +227,16 @@ export function TitleBar() {
                             void desktopApi.selectDevice(dev.physicalSerial);
                           }
                         }}
-                        className={`w-full flex items-center justify-between gap-2 h-[32px] px-2.5 rounded-[var(--radius-control)] text-left text-[13px] cursor-pointer transition-colors ${
+                        className={`w-full flex items-center justify-between gap-2 h-[var(--control-h-md)] px-3 rounded-[var(--radius-control)] border text-left text-[14.5px] cursor-pointer transition-colors ${
                           isCur
-                            ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-semibold'
-                            : 'text-[var(--text-primary)] hover:bg-[var(--bg-control)]'
+                            ? 'bg-[var(--accent-soft)] border-[var(--accent-border)] text-[var(--accent)] font-semibold'
+                            : 'border-transparent text-[var(--text-primary)] hover:bg-[var(--bg-control)]'
                         }`}
                       >
                         <span className="truncate leading-[1.35]">
                           {dev.displayName} · Android {dev.androidRelease}
                         </span>
-                        <span className="text-[11px] font-semibold text-[var(--text-muted)] shrink-0">
+                        <span className="text-[12px] font-semibold text-[var(--text-muted)] shrink-0">
                           {dev.connection === 'usb' ? 'USB' : 'Wi-Fi'}
                         </span>
                       </button>
@@ -250,7 +250,7 @@ export function TitleBar() {
                       setDevMenuOpen(false);
                       setActiveTab('settings');
                     }}
-                    className="w-full flex items-center gap-2 h-[32px] px-2.5 rounded-[var(--radius-control)] text-left text-[13px] text-[var(--text-primary)] hover:bg-[var(--bg-control)] cursor-pointer transition-colors"
+                    className="w-full flex items-center gap-2 h-[var(--control-h-md)] px-3 rounded-[var(--radius-control)] text-left text-[14.5px] text-[var(--text-primary)] hover:bg-[var(--bg-control)] cursor-pointer transition-colors"
                   >
                     <Wifi size={14} className="text-[var(--text-muted)] shrink-0" />
                     <span className="truncate leading-[1.35]">
@@ -276,7 +276,7 @@ export function TitleBar() {
                 setUserMenuOpen((v) => !v);
                 setDevMenuOpen(false);
               }}
-              className="inline-flex items-center gap-1.5 h-[30px] px-2.5 rounded-[var(--radius-control)] bg-[var(--bg-card)] border border-[var(--border)] hover:bg-[var(--bg-control)] text-[13px] font-semibold text-[var(--text-primary)] max-w-[176px] cursor-pointer transition-colors"
+              className="inline-flex items-center gap-1.5 h-[var(--control-h-md)] px-3 rounded-[var(--radius-control)] bg-[var(--bg-card)] border border-[var(--border)] hover:bg-[var(--bg-control)] text-[14.5px] font-semibold text-[var(--text-primary)] max-w-[184px] cursor-pointer transition-colors"
             >
               <User size={13.5} strokeWidth={1.85} className="text-[var(--text-muted)] shrink-0" />
               <span className="truncate leading-[1.3]">{userLabel}</span>
@@ -312,17 +312,17 @@ export function TitleBar() {
                               void desktopApi.selectUser(u.id);
                             }
                           }}
-                          className={`w-full flex items-center justify-between h-[32px] px-2.5 rounded-[var(--radius-control)] text-left text-[13px] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed transition-colors ${
+                          className={`w-full flex items-center justify-between h-[var(--control-h-md)] px-3 rounded-[var(--radius-control)] border text-left text-[14.5px] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed transition-colors ${
                             isCur
-                              ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-semibold'
-                              : 'text-[var(--text-primary)] hover:bg-[var(--bg-control)]'
+                              ? 'bg-[var(--accent-soft)] border-[var(--accent-border)] text-[var(--accent)] font-semibold'
+                              : 'border-transparent text-[var(--text-primary)] hover:bg-[var(--bg-control)]'
                           }`}
                         >
                           <span className="truncate leading-[1.35]">
                             {u.name} ({u.id})
                           </span>
                           {!u.accessible && (
-                            <span className="text-[11px] text-[var(--text-muted)] shrink-0">
+                            <span className="text-[12px] text-[var(--text-muted)] shrink-0">
                               {t(lang, 'Locked', 'Khóa')}
                             </span>
                           )}
@@ -367,9 +367,8 @@ export function TitleBar() {
 
         <AppleButton
           variant="primary"
-          size="compact"
           disabled={!canInstall}
-          icon={<Plus size={14} strokeWidth={2.2} />}
+          icon={<Plus size={15} strokeWidth={2.2} />}
           title={t(
             lang,
             'Install .apk or split .apks / .xapk packages onto the active device',
@@ -385,9 +384,8 @@ export function TitleBar() {
           <AppleIconButton
             aria-label={t(lang, 'Minimize', 'Thu nhỏ')}
             onClick={() => void desktopApi.window.minimize()}
-            className="w-[30px]"
           >
-            <Minus size={14} strokeWidth={1.8} />
+            <Minus size={15} strokeWidth={1.8} />
           </AppleIconButton>
           <AppleIconButton
             aria-label={
@@ -396,21 +394,19 @@ export function TitleBar() {
                 : t(lang, 'Maximize', 'Phóng to')
             }
             onClick={() => void handleToggleMaximize()}
-            className="w-[30px]"
           >
             {windowMaximized ? (
-              <Copy size={11.5} strokeWidth={1.8} />
+              <Copy size={12.5} strokeWidth={1.8} />
             ) : (
-              <Square size={12} strokeWidth={1.8} />
+              <Square size={13} strokeWidth={1.8} />
             )}
           </AppleIconButton>
           <AppleIconButton
             danger
             aria-label={t(lang, 'Close', 'Đóng')}
             onClick={() => void desktopApi.window.close()}
-            className="w-[30px]"
           >
-            <X size={15} strokeWidth={1.8} />
+            <X size={16} strokeWidth={1.8} />
           </AppleIconButton>
         </div>
       </div>

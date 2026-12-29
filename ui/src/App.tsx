@@ -239,6 +239,12 @@ export function App() {
       if (!cancelled) {
         void desktopApi.getCatalogStatus().then((c) => useAppStore.getState().onCatalogStatus(c));
         void desktopApi.refreshDevices();
+        void desktopApi
+          .checkAppUpdate()
+          .then((res) => {
+            if (!cancelled) useAppStore.getState().setUpdateCheckResult(res);
+          })
+          .catch(() => undefined);
       }
     };
 

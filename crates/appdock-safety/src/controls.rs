@@ -436,6 +436,12 @@ pub fn validate_control_plan(
             }
         }
         ControlAction::SetStandbyBucket { bucket } => {
+            if matches!(bucket, StandbyBucket::Exempted | StandbyBucket::Never) {
+                return Err(SafetyError::InvalidTarget(format!(
+                    "Standby bucket '{}' is read-only and cannot be set via ADB.",
+                    bucket.as_cli_name()
+                )));
+            }
             if let Some(det) = details
                 && let Some(cur) = det.standby_bucket
             {

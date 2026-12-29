@@ -14,6 +14,19 @@ export type ClassificationTier =
   | 'expert'
   | 'unsafe'
   | 'unknown';
+export type ClassificationConfidence =
+  | 'enforcedSafety'
+  | 'verified'
+  | 'high'
+  | 'medium'
+  | 'community'
+  | 'unverified';
+export type ClassificationSourceKind =
+  | 'dynamicProtection'
+  | 'hardBlocklist'
+  | 'appDockCatalog'
+  | 'externalUadNg'
+  | 'uncataloged';
 export type PackageOrigin = 'user' | 'system' | 'updatedSystem';
 export type PackageInstallState = 'enabled' | 'disabled' | 'uninstalledForUser';
 
@@ -71,6 +84,8 @@ export interface PackageRowDto {
   hasLauncher?: boolean;
   baseApkPath: string;
   tier: ClassificationTier;
+  confidence?: ClassificationConfidence;
+  sourceKind?: ClassificationSourceKind;
   safetyLocked: boolean;
   lockReason: string | null;
   summaryEn: string;
@@ -214,6 +229,24 @@ export interface BatchRestrictReportDto {
   failed: Array<{ packageId: string; reason: string }>;
 }
 
+export interface AppOpEntryDto {
+  op: string;
+  uidMode: string | null;
+  pkgMode: string | null;
+  effectiveMode: string;
+  lastAccess: string | null;
+  lastReject: string | null;
+}
+
+export type StandbyBucketDto =
+  | 'exempted'
+  | 'active'
+  | 'workingSet'
+  | 'frequent'
+  | 'rare'
+  | 'restricted'
+  | 'never';
+
 export interface PackageDetailsDto {
   packageId: string;
   versionName: string | null;
@@ -229,6 +262,8 @@ export interface PackageDetailsDto {
   installPermissions?: string[];
   runtimePermissions?: RuntimePermissionStateDto[];
   deniedPermissions?: string[];
+  appOps?: AppOpEntryDto[];
+  standbyBucket?: StandbyBucketDto | null;
   storageBytes?: PackageStorageBytesDto | null;
   clearCacheSupported?: boolean;
   risk?: AppRiskReportDto | null;
@@ -304,6 +339,14 @@ export interface BatchProgressDto {
   action: string | null;
 }
 
+export interface BatchStepFailureDto {
+  packageId: string;
+  friendlyName: string;
+  outcome: 'failed' | 'uncertain' | 'interrupted';
+  reasonEn: string;
+  reasonVi: string;
+}
+
 export interface BatchFinishedDto {
   opId: string;
   status: 'completed' | 'cancelled' | 'partialFailure' | 'interrupted' | 'running';
@@ -311,6 +354,7 @@ export interface BatchFinishedDto {
   succeeded: number;
   failed: number;
   unresolvedJournalCount?: number;
+  failures?: BatchStepFailureDto[];
 }
 
 export interface WirelessServiceDto {
@@ -349,6 +393,9 @@ export interface HistoryOperationDto {
     friendlyName: string;
     action: string;
     beforeState: string;
+    failed?: boolean;
+    errorEn?: string | null;
+    errorVi?: string | null;
   }>;
 }
 

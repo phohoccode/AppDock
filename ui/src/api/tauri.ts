@@ -83,6 +83,7 @@ export const desktopApi = {
   }) => invoke<string>('execute_control_plan', { input }),
   openAppInfo: (packageId: string) => invoke<void>('open_app_info', { packageId }),
   checkAppUpdate: () => invoke<UpdateCheckResultDto>('check_app_update'),
+  openExternalUrl: (url: string) => invoke<void>('open_external_url', { url }),
 
   // System Tools (strictly safety-gated in Rust)
   probeDeviceHealth: () => invoke<DeviceHealthSnapshotDto>('probe_device_health'),

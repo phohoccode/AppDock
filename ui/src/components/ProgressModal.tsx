@@ -88,7 +88,7 @@ export function ProgressModal() {
                 <div className="flex items-center gap-3">
                   <Loader2 size={20} className="animate-spin text-[var(--accent)] shrink-0" />
                   <div className="min-w-0">
-                    <div className="text-[14px] font-semibold text-[var(--text-primary)] truncate">
+                    <div className="text-[15px] font-semibold text-[var(--text-primary)] truncate">
                       {apkInstall.label ?? 'package.apk'}
                     </div>
                     <div className="type-footnote text-[var(--text-muted)]">
@@ -140,7 +140,7 @@ export function ProgressModal() {
               </div>
             ) : (
               <div className="mt-4">
-                <div className="flex items-center justify-between text-[14px] font-semibold tabular-nums">
+                <div className="flex items-center justify-between text-[15px] font-semibold tabular-nums">
                   <span className="text-[var(--text-primary)]">
                     {progressVerb(bp.action, lang)} {activeStep} / {total}
                   </span>
@@ -171,10 +171,10 @@ export function ProgressModal() {
                       size={28}
                     />
                     <div className="min-w-0">
-                      <div className="text-[13.5px] font-semibold text-[var(--text-primary)] truncate">
+                      <div className="text-[14.5px] font-semibold text-[var(--text-primary)] truncate">
                         {bp.friendlyName ?? bp.packageId}
                       </div>
-                      <div className="font-mono-code text-[11px] text-[var(--text-muted)] truncate">
+                      <div className="font-mono-code text-[12px] text-[var(--text-muted)] truncate">
                         {bp.packageId}
                       </div>
                     </div>

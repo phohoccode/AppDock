@@ -260,6 +260,7 @@ pub enum BackendCmd {
         package_id: PackageId,
     },
     CheckAppUpdate {
+        current_version: String,
         reply: oneshot::Sender<Result<UpdateCheckResult, String>>,
     },
     ProbeDeviceHealth {
@@ -614,9 +615,15 @@ impl DesktopController {
             .map_err(|_| "Backend closed before control execution finished".to_string())?
     }
 
-    pub async fn check_app_update(&self) -> Result<UpdateCheckResult, String> {
+    pub async fn check_app_update(
+        &self,
+        current_version: String,
+    ) -> Result<UpdateCheckResult, String> {
         let (tx, rx) = oneshot::channel();
-        self.send(BackendCmd::CheckAppUpdate { reply: tx })?;
+        self.send(BackendCmd::CheckAppUpdate {
+            current_version,
+            reply: tx,
+        })?;
         rx.await
             .map_err(|_| "Backend closed before update check finished".to_string())?
     }
@@ -1001,12 +1008,15 @@ impl DesktopActor {
             BackendCmd::OpenAppInfo { package_id } => {
                 self.cmd_open_app_info(&package_id).await;
             }
-            BackendCmd::CheckAppUpdate { reply } => {
+            BackendCmd::CheckAppUpdate {
+                current_version,
+                reply,
+            } => {
                 tokio::spawn(async move {
-                    let res = tokio::task::spawn_blocking(|| {
+                    let res = tokio::task::spawn_blocking(move || {
                         let bytes = fetch_bounded_https(APPDOCK_RELEASES_API_URL, 256 * 1024)
                             .map_err(|e| format!("Could not check updates: {e}"))?;
-                        parse_release_response_bytes(env!("CARGO_PKG_VERSION"), &bytes)
+                        parse_release_response_bytes(&current_version, &bytes)
                     })
                     .await
                     .unwrap_or_else(|e| Err(format!("Update check task failed: {e}")));
@@ -1176,7 +1186,7 @@ impl DesktopActor {
             return Err("Select at least one app first.".into());
         }
         let mode = parse_safety_mode(&input.mode)?;
-        let dynamic = probe_dynamic_protections(
+        let dynamic = match probe_dynamic_protections(
             self.transport.as_ref(),
             &dev.transport_serial,
             uid,
@@ -1184,10 +1194,46 @@ impl DesktopActor {
             self.view_cancel.clone(),
         )
         .await
-        .unwrap_or_default();
+        {
+            Ok(d) if d.health.all_mandatory_verified() => {
+                self.last_dynamic = Some(d.clone());
+                d
+            }
+            Ok(d) => {
+                if let Some(cached) = self
+                    .last_dynamic
+                    .as_ref()
+                    .filter(|c| c.user_id == uid && c.health.all_mandatory_verified())
+                {
+                    warn!(
+                        unverified = ?d.health.unverified_domains(),
+                        "Fresh dynamic probe was partial during batch_restrict_background; reusing verified snapshot for active user"
+                    );
+                    cached.clone()
+                } else {
+                    d
+                }
+            }
+            Err(e) => {
+                if let Some(cached) = self
+                    .last_dynamic
+                    .as_ref()
+                    .filter(|c| c.user_id == uid && c.health.all_mandatory_verified())
+                {
+                    warn!(
+                        error = %e,
+                        "Fresh dynamic probe errored during batch_restrict_background; reusing verified snapshot for active user"
+                    );
+                    cached.clone()
+                } else {
+                    return Err(format!("Dynamic safety check failed: {e}"));
+                }
+            }
+        };
 
         let cur_sess = self.session_gen.load(Ordering::SeqCst);
         let mut succeeded = Vec::new();
+        let mut standby_only_count = 0usize;
         let mut blocked = Vec::new();
         let mut failed = Vec::new();
 
@@ -1233,6 +1279,7 @@ impl DesktopActor {
             ) {
                 Ok(p) => p,
                 Err(e) => {
+                    warn!(pkg = %raw_pid, reason = %e, "batch_restrict_background blocked by safety engine");
                     blocked.push(BatchRestrictErrorDto {
                         package_id: raw_pid,
                         reason: e.to_string(),
@@ -1244,7 +1291,7 @@ impl DesktopActor {
                 data_loss_acknowledged: false,
                 expert_acknowledged: true,
             };
-            if let Err(e) = execute_control_plan(
+            let appops_res = execute_control_plan(
                 self.transport.as_ref(),
                 &mut self.store,
                 &self.locks,
@@ -1253,17 +1300,13 @@ impl DesktopActor {
                 cur_sess,
                 Duration::from_secs(12),
             )
-            .await
-            {
-                failed.push(BatchRestrictErrorDto {
-                    package_id: raw_pid,
-                    reason: e.to_string(),
-                });
-                continue;
-            }
-            // Step 2: Standby Bucket = Restricted (best-effort on Android 9+)
-            if (dev.sdk_int == 0 || dev.sdk_int >= 28)
-                && let Ok(sb_plan) = validate_control_plan(
+            .await;
+
+            // Step 2: Standby Bucket = Restricted (Android 9+, strictly safety-gated).
+            // Runs even when OEM blocks `appops set` (e.g. ColorOS MANAGE_APP_OPS_MODES),
+            // so background execution is still throttled via Standby Bucket when permitted.
+            let standby_res = if dev.sdk_int == 0 || dev.sdk_int >= 28 {
+                match validate_control_plan(
                     &target,
                     mode,
                     &dev,
@@ -1274,32 +1317,213 @@ impl DesktopActor {
                         bucket: StandbyBucket::Restricted,
                     },
                     jiff::Timestamp::now(),
-                )
-            {
-                let _ = execute_control_plan(
-                    self.transport.as_ref(),
-                    &mut self.store,
-                    &self.locks,
-                    &sb_plan,
-                    &ack,
-                    cur_sess,
-                    Duration::from_secs(12),
-                )
-                .await;
+                ) {
+                    Ok(sb_plan) => Some(
+                        execute_control_plan(
+                            self.transport.as_ref(),
+                            &mut self.store,
+                            &self.locks,
+                            &sb_plan,
+                            &ack,
+                            cur_sess,
+                            Duration::from_secs(12),
+                        )
+                        .await,
+                    ),
+                    Err(e) => {
+                        warn!(pkg = %raw_pid, reason = %e, "standby bucket restriction skipped by safety engine");
+                        None
+                    }
+                }
+            } else {
+                None
+            };
+
+            match (appops_res, standby_res) {
+                (Ok(_), _) => {
+                    succeeded.push(raw_pid);
+                }
+                (Err(op_err), Some(Ok(_))) => {
+                    warn!(
+                        pkg = %raw_pid,
+                        appops_error = %op_err,
+                        "appops blocked by OEM; verified Standby Bucket Restricted fallback succeeded"
+                    );
+                    standby_only_count += 1;
+                    succeeded.push(raw_pid);
+                }
+                (Err(op_err), Some(Err(sb_err))) => {
+                    let op_s = op_err.to_string();
+                    let sb_s = sb_err.to_string();
+                    warn!(
+                        pkg = %raw_pid,
+                        appops_error = %op_s,
+                        standby_error = %sb_s,
+                        "batch_restrict_background failed both AppOps and Standby Bucket"
+                    );
+                    let combined_reason = if op_s.contains("MANAGE_APP_OPS_MODES")
+                        && sb_s.contains("STANDBY_EXEMPTED")
+                    {
+                        "MANAGE_APP_OPS_MODES|STANDBY_EXEMPTED".to_string()
+                    } else if op_s.contains("MANAGE_APP_OPS_MODES") {
+                        format!("MANAGE_APP_OPS_MODES|{sb_s}")
+                    } else {
+                        sb_s
+                    };
+                    failed.push(BatchRestrictErrorDto {
+                        package_id: raw_pid,
+                        reason: combined_reason,
+                    });
+                }
+                (Err(op_err), None) => {
+                    warn!(pkg = %raw_pid, error = %op_err, "batch_restrict_background execution failed");
+                    failed.push(BatchRestrictErrorDto {
+                        package_id: raw_pid,
+                        reason: op_err.to_string(),
+                    });
+                }
             }
-            succeeded.push(raw_pid);
         }
+
+        let display_name_for = |pid: &str| -> String {
+            self.cached_labels
+                .get(pid)
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+                .map_or_else(|| crate::dto::humanize_package_id(pid), ToString::to_string)
+        };
 
         let ok_n = succeeded.len();
         let blk_n = blocked.len();
         let err_n = failed.len();
-        self.emit(
-            "appdock://notice",
-            &NoticeDto::success(
-                format!("Restricted background activity for {ok_n} app(s) ({blk_n} protected/skipped, {err_n} failed)."),
-                format!("Đã chặn chạy ngầm cho {ok_n} ứng dụng ({blk_n} được bảo vệ/bỏ qua, {err_n} lỗi)."),
-            ),
-        );
+
+        let format_fail_en = |f: &BatchRestrictErrorDto| -> String {
+            let name = display_name_for(&f.package_id);
+            if f.reason == "MANAGE_APP_OPS_MODES|STANDBY_EXEMPTED" {
+                format!(
+                    "{name}: OEM blocked ADB AppOps (enable \"Disable permission monitoring\" in Developer Options) and Android kept this app system-exempted (Exempted)."
+                )
+            } else if f.reason.starts_with("MANAGE_APP_OPS_MODES") {
+                format!(
+                    "{name}: Phone blocked ADB AppOps (enable \"Disable permission monitoring\" in Developer Options) and Standby Bucket was not changed."
+                )
+            } else if f.reason.contains("STANDBY_EXEMPTED") {
+                format!(
+                    "{name}: System-exempted app (Exempted standby bucket); Android refused to restrict it."
+                )
+            } else {
+                format!("{name}: {}", f.reason)
+            }
+        };
+
+        let format_fail_vi = |f: &BatchRestrictErrorDto| -> String {
+            let name = display_name_for(&f.package_id);
+            if f.reason == "MANAGE_APP_OPS_MODES|STANDBY_EXEMPTED" {
+                format!(
+                    "{name}: Máy chặn quyền ADB AppOps (hãy bật \"Tắt giám sát quyền\" trong Tùy chọn nhà phát triển) và ứng dụng này đang thuộc diện Hệ thống miễn trừ (Exempted)."
+                )
+            } else if f.reason.starts_with("MANAGE_APP_OPS_MODES") {
+                format!(
+                    "{name}: Máy chặn quyền ADB AppOps (hãy bật \"Tắt giám sát quyền\" trong Tùy chọn nhà phát triển) và không thể đổi mức chờ Standby."
+                )
+            } else if f.reason.contains("STANDBY_EXEMPTED") {
+                format!(
+                    "{name}: Ứng dụng được hệ thống miễn trừ (Standby Exempted), Android từ chối hạ xuống mức Hạn chế."
+                )
+            } else {
+                format!("{name}: {}", f.reason)
+            }
+        };
+
+        let notice = if ok_n == 0 && err_n > 0 {
+            let en_detail = failed.first().map(format_fail_en).unwrap_or_default();
+            let vi_detail = failed.first().map(format_fail_vi).unwrap_or_default();
+            if err_n == 1 {
+                NoticeDto::error(
+                    format!("Could not restrict {en_detail}"),
+                    format!("Không thể chặn chạy ngầm {vi_detail}"),
+                )
+            } else {
+                NoticeDto::error(
+                    format!("Could not restrict {err_n} app(s). First issue: {en_detail}"),
+                    format!(
+                        "Không thể chặn chạy ngầm {err_n} ứng dụng. Lý do đầu tiên: {vi_detail}"
+                    ),
+                )
+            }
+        } else if ok_n == 0 && blk_n > 0 {
+            let first = blocked.first();
+            let en_detail = first
+                .map(|b| format!("{}: {}", display_name_for(&b.package_id), b.reason))
+                .unwrap_or_default();
+            let vi_detail = first
+                .map(|b| format!("{}: {}", display_name_for(&b.package_id), b.reason))
+                .unwrap_or_default();
+            NoticeDto::info(
+                format!("Protected/skipped: {en_detail}"),
+                format!("Không thể chặn chạy ngầm (được bảo vệ): {vi_detail}"),
+            )
+        } else if standby_only_count > 0 {
+            let names_en = if ok_n == 1 {
+                display_name_for(&succeeded[0])
+            } else {
+                format!("{ok_n} app(s)")
+            };
+            let names_vi = if ok_n == 1 {
+                display_name_for(&succeeded[0])
+            } else {
+                format!("{ok_n} ứng dụng")
+            };
+            let extra_en = if err_n > 0 || blk_n > 0 {
+                format!(" ({blk_n} protected, {err_n} could not be restricted)")
+            } else {
+                String::new()
+            };
+            let extra_vi = if err_n > 0 || blk_n > 0 {
+                format!(" ({blk_n} được bảo vệ, {err_n} không chặn được)")
+            } else {
+                String::new()
+            };
+            NoticeDto::success(
+                format!(
+                    "Moved {names_en} to Restricted Standby{extra_en}. Enable \"Disable permission monitoring\" in Developer Options to also enforce AppOps."
+                ),
+                format!(
+                    "Đã đưa {names_vi} về mức chờ Hạn chế{extra_vi}. Bật \"Tắt giám sát quyền\" trong Tùy chọn nhà phát triển để chặn sâu cả AppOps."
+                ),
+            )
+        } else if blk_n == 0 && err_n == 0 {
+            if ok_n == 1 {
+                let name = display_name_for(&succeeded[0]);
+                NoticeDto::success(
+                    format!("Restricted background activity for {name}."),
+                    format!("Đã chặn chạy ngầm thành công cho {name}."),
+                )
+            } else {
+                NoticeDto::success(
+                    format!("Restricted background activity for {ok_n} app(s)."),
+                    format!("Đã chặn chạy ngầm thành công cho {ok_n} ứng dụng."),
+                )
+            }
+        } else {
+            let fail_hint_en = failed
+                .first()
+                .map(|f| format!(" · Failed: {}", format_fail_en(f)))
+                .unwrap_or_default();
+            let fail_hint_vi = failed
+                .first()
+                .map(|f| format!(" · Không chặn được: {}", format_fail_vi(f)))
+                .unwrap_or_default();
+            NoticeDto::success(
+                format!(
+                    "Restricted {ok_n} app(s) ({blk_n} protected, {err_n} failed){fail_hint_en}"
+                ),
+                format!(
+                    "Đã chặn chạy ngầm {ok_n} ứng dụng ({blk_n} được bảo vệ, {err_n} không chặn được){fail_hint_vi}"
+                ),
+            )
+        };
+        self.emit("appdock://notice", &notice);
         self.cmd_refresh_history();
         Ok(BatchRestrictReportDto {
             succeeded,
@@ -2475,6 +2699,7 @@ impl DesktopActor {
                             succeeded: 0,
                             failed: total_steps,
                             unresolved_journal_count: unresolved,
+                            failures: Vec::new(),
                         },
                     );
                     return Err(format!(
@@ -2555,7 +2780,11 @@ impl DesktopActor {
                         }
                     }
                 }
-                let finished = BatchFinishedDto::from_report(&report, unresolved);
+                let finished = BatchFinishedDto::from_report_with_labels(
+                    &report,
+                    unresolved,
+                    &self.cached_labels,
+                );
                 self.emit("appdock://batch-finished", &finished);
                 self.cmd_refresh_history();
                 Ok(())
@@ -2570,6 +2799,7 @@ impl DesktopActor {
                         succeeded: 0,
                         failed: total_steps,
                         unresolved_journal_count: unresolved,
+                        failures: Vec::new(),
                     },
                 );
                 Err(format!("Execution blocked/failed: {e}"))

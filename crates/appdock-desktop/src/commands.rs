@@ -228,9 +228,46 @@ pub fn open_app_info(ctrl: State<'_, DesktopController>, package_id: String) -> 
 
 #[tauri::command]
 pub async fn check_app_update(
+    app: tauri::AppHandle,
     ctrl: State<'_, DesktopController>,
 ) -> Result<appdock_core::UpdateCheckResult, String> {
-    ctrl.check_app_update().await
+    let current_version = app.package_info().version.to_string();
+    ctrl.check_app_update(current_version).await
+}
+
+/// Strictly allowlisted browser opener restricted to AppDock's official GitHub repository.
+#[tauri::command]
+pub fn open_external_url(url: String) -> Result<(), String> {
+    const ALLOWED_BASE: &str = "https://github.com/phohoccode/AppDock";
+    let trimmed = url.trim();
+    let allowed = trimmed == ALLOWED_BASE || trimmed.starts_with(&format!("{ALLOWED_BASE}/"));
+    let safe_chars = !trimmed.is_empty()
+        && trimmed.len() <= 256
+        && trimmed.bytes().all(|b| {
+            b.is_ascii_alphanumeric()
+                || matches!(
+                    b,
+                    b':' | b'/' | b'.' | b'-' | b'_' | b'~' | b'?' | b'=' | b'&' | b'#' | b'%'
+                )
+        });
+    if !allowed || !safe_chars || trimmed.contains("..") {
+        return Err("Refusing to open disallowed external URL.".to_string());
+    }
+
+    #[cfg(target_os = "windows")]
+    let spawn_res = std::process::Command::new("rundll32")
+        .args(["url.dll,FileProtocolHandler", trimmed])
+        .spawn();
+
+    #[cfg(target_os = "macos")]
+    let spawn_res = std::process::Command::new("open").arg(trimmed).spawn();
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let spawn_res = std::process::Command::new("xdg-open").arg(trimmed).spawn();
+
+    spawn_res
+        .map(|_| ())
+        .map_err(|e| format!("Failed to open browser: {e}"))
 }
 
 #[tauri::command]

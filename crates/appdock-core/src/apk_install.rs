@@ -48,9 +48,12 @@ pub const ZIP_BOMB_CHECK_THRESHOLD_BYTES: u64 = 1024 * 1024;
 const ANDROID_BINARY_XML_MAGIC: [u8; 4] = [0x03, 0x00, 0x08, 0x00];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct ApkInstallOptions {
     /// Pass `-r` (replace existing app / keep data).
     pub replace_existing: bool,
+    /// Pass `-t` (allow `android:testOnly="true"` debug/OEM APKs).
+    pub allow_test_packages: bool,
     /// Pass `-d` (allow version code downgrade; only honored for debuggable/user opt-in).
     pub allow_downgrade: bool,
     /// Pass `-g` (grant all runtime permissions on install, SDK >= 23).
@@ -63,6 +66,7 @@ impl Default for ApkInstallOptions {
     fn default() -> Self {
         Self {
             replace_existing: true,
+            allow_test_packages: true,
             allow_downgrade: false,
             grant_runtime_permissions: false,
             command_timeout: Duration::from_secs(120),
@@ -501,7 +505,7 @@ impl ApkInstaller {
                 // Disconnect/timeout during `pm install-commit`: outcome is UNKNOWN.
                 // NEVER blindly retry! Mark `Uncertain` so user/recovery inspects live device.
                 let msg = format!(
-                    "Transport lost/timed out during pm install-commit ({adb_err}); outcome is UNCERTAIN — inspect installed apps on device before retrying."
+                    "Transport lost/timed out during pm install-commit ({adb_err}); outcome is UNCERTAIN - inspect installed apps on device before retrying."
                 );
                 warn!(op_id = %op_id, error = %adb_err, "APK install commit uncertain");
                 store.mark_item_uncertain(item_id, &msg)?;
@@ -536,6 +540,9 @@ pub fn build_install_create_cmd(
     if options.replace_existing {
         cmd.push_str(" -r");
     }
+    if options.allow_test_packages {
+        cmd.push_str(" -t");
+    }
     if options.allow_downgrade {
         cmd.push_str(" -d");
     }
@@ -564,20 +571,22 @@ pub fn classify_install_failure(raw: &str) -> String {
     let trimmed = raw.trim();
     if trimmed.contains("INSTALL_FAILED_USER_RESTRICTED") {
         format!(
-            "{trimmed} — OEM restricted ADB installation (e.g., Xiaomi/MIUI requires enabling 'Install via USB' in Developer Options)."
+            "{trimmed} - OEM restricted ADB installation (e.g., Xiaomi/MIUI requires enabling 'Install via USB' in Developer Options)."
         )
     } else if trimmed.contains("INSTALL_FAILED_VERSION_DOWNGRADE") {
         format!(
-            "{trimmed} — A newer version of this app is already installed; enable downgrade or uninstall first."
+            "{trimmed} - A newer version of this app is already installed; enable downgrade or uninstall first."
         )
     } else if trimmed.contains("INSTALL_FAILED_UPDATE_INCOMPATIBLE") {
-        format!("{trimmed} — APK signature does not match the currently installed package.")
+        format!("{trimmed} - APK signature does not match the currently installed package.")
     } else if trimmed.contains("INSTALL_FAILED_NO_MATCHING_ABIS") {
-        format!("{trimmed} — APK native libraries (ABI) do not match this device CPU architecture.")
+        format!("{trimmed} - APK native libraries (ABI) do not match this device CPU architecture.")
     } else if trimmed.contains("INSTALL_FAILED_INSUFFICIENT_STORAGE") {
-        format!("{trimmed} — Device has insufficient free storage to complete installation.")
+        format!("{trimmed} - Device has insufficient free storage to complete installation.")
+    } else if trimmed.contains("INSTALL_FAILED_TEST_ONLY") {
+        format!("{trimmed} - APK declares android:testOnly=\"true\"; install requires the -t flag.")
     } else if trimmed.contains("INSTALL_FAILED_OLDER_SDK") {
-        format!("{trimmed} — APK requires a newer Android SDK version than this device.")
+        format!("{trimmed} - APK requires a newer Android SDK version than this device.")
     } else if trimmed.is_empty() {
         "pm install-commit returned a non-zero exit code with empty output.".to_string()
     } else {

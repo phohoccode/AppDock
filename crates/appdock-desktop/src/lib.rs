@@ -100,6 +100,7 @@ pub fn run() {
             commands::execute_control_plan,
             commands::open_app_info,
             commands::check_app_update,
+            commands::open_external_url,
             commands::probe_device_health,
             commands::find_popup_ad_culprit,
             commands::load_running_processes,

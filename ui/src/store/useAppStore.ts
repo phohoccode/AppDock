@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { isEligibleSafeToClean } from '../lib/i18n';
 import type {
   ActionItemInput,
   ActiveTaskDto,
@@ -134,6 +135,7 @@ interface PersistedPrefs {
   sidebarCollapsed: boolean;
   inspectorOpen: boolean;
   inspectorWidth: number;
+  includeCommunitySafeToClean: boolean;
 }
 
 function loadPersistedPrefs(): PersistedPrefs {
@@ -144,6 +146,7 @@ function loadPersistedPrefs(): PersistedPrefs {
     sidebarCollapsed: false,
     inspectorOpen: true,
     inspectorWidth: DEFAULT_INSPECTOR_WIDTH,
+    includeCommunitySafeToClean: false,
   };
   if (typeof window === 'undefined') return defaults;
   try {
@@ -172,6 +175,10 @@ function loadPersistedPrefs(): PersistedPrefs {
         typeof parsed.inspectorWidth === 'number' && Number.isFinite(parsed.inspectorWidth)
           ? clampInspectorWidth(parsed.inspectorWidth)
           : defaults.inspectorWidth,
+      includeCommunitySafeToClean:
+        typeof parsed.includeCommunitySafeToClean === 'boolean'
+          ? parsed.includeCommunitySafeToClean
+          : defaults.includeCommunitySafeToClean,
     };
   } catch {
     return defaults;
@@ -195,6 +202,8 @@ function extractPrefs(s: AppStoreState, patch?: Partial<PersistedPrefs>): Persis
     sidebarCollapsed: patch?.sidebarCollapsed ?? s.sidebarCollapsed,
     inspectorOpen: patch?.inspectorOpen ?? s.inspectorOpen,
     inspectorWidth: patch?.inspectorWidth ?? s.inspectorWidth,
+    includeCommunitySafeToClean:
+      patch?.includeCommunitySafeToClean ?? s.includeCommunitySafeToClean,
   };
 }
 
@@ -226,6 +235,7 @@ export interface AppStoreState {
   activeTab: NavTab;
   activeUtilitySheet: UtilitySheet;
   safetyMode: SafetyMode;
+  includeCommunitySafeToClean: boolean;
 
   // Device & ADB
   serverInfo: ServerInfoDto | null;
@@ -300,6 +310,7 @@ export interface AppStoreState {
   setActiveTab: (tab: NavTab) => void;
   setActiveUtilitySheet: (sheet: UtilitySheet) => void;
   setSafetyMode: (mode: SafetyMode) => void;
+  setIncludeCommunitySafeToClean: (v: boolean) => void;
   setLoadingPackages: (v: boolean) => void;
   setSearchQuery: (q: string) => void;
   setCategoryFilter: (f: CategoryFilter) => void;
@@ -371,6 +382,8 @@ export function createInitialStoreState(overrides?: Partial<PersistedPrefs>) {
     activeTab: 'apps' as NavTab,
     activeUtilitySheet: null as UtilitySheet,
     safetyMode: 'safe' as SafetyMode,
+    includeCommunitySafeToClean:
+      overrides?.includeCommunitySafeToClean ?? INITIAL_PREFS.includeCommunitySafeToClean,
 
     serverInfo: null as ServerInfoDto | null,
     devices: [] as DeviceDto[],
@@ -455,6 +468,11 @@ export const useAppStore = create<AppStoreState>((set) => ({
   setActiveTab: (activeTab) => set({ activeTab }),
   setActiveUtilitySheet: (activeUtilitySheet) => set({ activeUtilitySheet }),
   setSafetyMode: (safetyMode) => set({ safetyMode }),
+  setIncludeCommunitySafeToClean: (includeCommunitySafeToClean) =>
+    set((s) => {
+      savePersistedPrefs(extractPrefs(s, { includeCommunitySafeToClean }));
+      return { includeCommunitySafeToClean };
+    }),
   setLoadingPackages: (loadingPackages) => set({ loadingPackages }),
   setSearchQuery: (searchQuery) => set({ searchQuery }),
   setCategoryFilter: (categoryFilter) => set({ categoryFilter }),
@@ -490,7 +508,7 @@ export const useAppStore = create<AppStoreState>((set) => ({
       const next = { ...s.selectedPackages };
       for (const id of visibleIds) {
         const row = rowById.get(id);
-        if (!row || row.safetyLocked || row.tier !== 'recommended' || row.state !== 'enabled') {
+        if (!row || !isEligibleSafeToClean(row, s.includeCommunitySafeToClean)) {
           continue;
         }
         next[id] = true;
@@ -649,7 +667,8 @@ export const useAppStore = create<AppStoreState>((set) => ({
       const nextFocus =
         s.focusedPackage && validIds.has(s.focusedPackage)
           ? s.focusedPackage
-          : (p.rows.find((r) => !r.safetyLocked && r.tier === 'recommended')?.packageId ??
+          : (p.rows.find((r) => isEligibleSafeToClean(r, s.includeCommunitySafeToClean))
+              ?.packageId ??
             p.rows[0]?.packageId ??
             null);
       return {
@@ -776,16 +795,39 @@ export const useAppStore = create<AppStoreState>((set) => ({
           vi: `Đã dừng: ${f.succeeded} hoàn tất, ${Math.max(0, f.total - f.succeeded)} bỏ qua.`,
         };
       } else if (f.status === 'partialFailure') {
-        notice = {
-          level: 'error',
-          en: `Finished with notices: ${f.succeeded} succeeded, ${f.failed} failed.`,
-          vi: `Hoàn tất một phần: ${f.succeeded} thành công, ${f.failed} lỗi.`,
-        };
+        const failures = f.failures ?? [];
+        const first = failures[0];
+        if (first && f.succeeded === 0 && failures.length === 1) {
+          notice = {
+            level: 'error',
+            en: `Failed on ${first.friendlyName}: ${first.reasonEn}`,
+            vi: `Không thể xử lý ${first.friendlyName}: ${first.reasonVi}`,
+          };
+        } else if (first) {
+          const moreEn = failures.length > 1 ? ` (+${failures.length - 1} more)` : '';
+          const moreVi = failures.length > 1 ? ` (+${failures.length - 1} lỗi khác)` : '';
+          notice = {
+            level: 'error',
+            en: `Finished: ${f.succeeded} succeeded, ${f.failed} failed - ${first.friendlyName}: ${first.reasonEn}${moreEn}`,
+            vi: `Hoàn tất một phần: ${f.succeeded} thành công, ${f.failed} lỗi - ${first.friendlyName}: ${first.reasonVi}${moreVi}`,
+          };
+        } else {
+          notice = {
+            level: 'error',
+            en: `Finished with notices: ${f.succeeded} succeeded, ${f.failed} failed.`,
+            vi: `Hoàn tất một phần: ${f.succeeded} thành công, ${f.failed} lỗi.`,
+          };
+        }
       } else {
+        const first = f.failures?.[0];
         notice = {
           level: 'error',
-          en: `Interrupted after ${f.succeeded}/${f.total} app(s). Open Recovery to sync device.`,
-          vi: `Gián đoạn sau ${f.succeeded}/${f.total} ứng dụng. Mở Khôi phục để kiểm tra máy.`,
+          en: first
+            ? `Interrupted on ${first.friendlyName}: ${first.reasonEn}`
+            : `Interrupted after ${f.succeeded}/${f.total} app(s). Open Recovery to sync device.`,
+          vi: first
+            ? `Gián đoạn tại ${first.friendlyName}: ${first.reasonVi}`
+            : `Gián đoạn sau ${f.succeeded}/${f.total} ứng dụng. Mở Khôi phục để kiểm tra máy.`,
         };
       }
       return {

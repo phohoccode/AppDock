@@ -1,12 +1,109 @@
 import type {
+  ClassificationConfidence,
   ClassificationTier,
   Language,
   PackageInstallState,
   PackageOrigin,
+  PackageRowDto,
 } from '../types/ipc';
 
 export function t(lang: Language, en: string, vi: string): string {
   return lang === 'vi' ? vi : en;
+}
+
+/**
+ * Returns true when a package's `recommended` rating comes solely from an external
+ * community feed (UAD-NG) rather than AppDock's curated high-confidence catalog.
+ */
+export function isCommunityRecommended(
+  row: Pick<PackageRowDto, 'tier' | 'sourceKind' | 'confidence'>,
+): boolean {
+  return (
+    row.tier === 'recommended' &&
+    (row.sourceKind === 'externalUadNg' || row.confidence === 'community')
+  );
+}
+
+/**
+ * Strict Safe-to-Clean eligibility gate:
+ * - Never includes locked, disabled, or removed packages.
+ * - By default (`includeCommunity = false`), ONLY admits high-confidence / verified
+ *   bloatware & telemetry from AppDock's curated clean-room catalog.
+ * - When the user explicitly opts in (`includeCommunity = true`), also admits community
+ *   UAD-NG `Recommended` entries (still visibly labeled as community suggestions).
+ */
+export function isEligibleSafeToClean(
+  row: Pick<PackageRowDto, 'safetyLocked' | 'state' | 'tier' | 'sourceKind' | 'confidence'>,
+  includeCommunity: boolean,
+): boolean {
+  if (row.safetyLocked || row.state !== 'enabled' || row.tier !== 'recommended') {
+    return false;
+  }
+  if (isCommunityRecommended(row)) {
+    return includeCommunity;
+  }
+  if (row.confidence != null) {
+    return row.confidence === 'verified' || row.confidence === 'high';
+  }
+  return true;
+}
+
+/** Effective tier used by the Safety Classification filter popover. */
+export function effectiveFilterTier(
+  row: Pick<PackageRowDto, 'tier' | 'sourceKind' | 'confidence'>,
+  includeCommunity: boolean,
+): ClassificationTier {
+  if (isCommunityRecommended(row) && !includeCommunity) {
+    return 'optional';
+  }
+  return row.tier;
+}
+
+/** User-facing safety badge label distinguishing AppDock-verified vs. UAD-NG community tips. */
+export function rowTierLabel(
+  row: Pick<PackageRowDto, 'tier' | 'sourceKind' | 'confidence'>,
+  lang: Language,
+): string {
+  if (isCommunityRecommended(row)) {
+    return t(lang, 'Optional (UAD)', 'Tùy chọn (UAD)');
+  }
+  return tierLabel(row.tier, lang);
+}
+
+/** Badge tooltip explaining provenance when a row is a community recommendation. */
+export function rowTierTooltip(
+  row: Pick<PackageRowDto, 'tier' | 'sourceKind' | 'confidence'>,
+  lang: Language,
+): string | undefined {
+  if (isCommunityRecommended(row)) {
+    return t(
+      lang,
+      'Suggested as Recommended by the UAD-NG community list (not verified by AppDock). Review carefully before disabling.',
+      'Gợi ý từ cộng đồng UAD-NG (chưa qua kiểm chứng riêng của AppDock). Kiểm tra kỹ trước khi tắt.',
+    );
+  }
+  return undefined;
+}
+
+export function confidenceLabel(
+  confidence: ClassificationConfidence | undefined,
+  lang: Language,
+): string {
+  switch (confidence) {
+    case 'enforcedSafety':
+      return t(lang, 'Enforced (Live Safety)', 'Bắt buộc (Bảo vệ trực tiếp)');
+    case 'verified':
+      return t(lang, 'Verified (AppDock)', 'Đã kiểm chứng (AppDock)');
+    case 'high':
+      return t(lang, 'High (AppDock)', 'Tin cậy cao (AppDock)');
+    case 'medium':
+      return t(lang, 'Medium', 'Trung bình');
+    case 'community':
+      return t(lang, 'Community (UAD-NG)', 'Cộng đồng (UAD-NG)');
+    case 'unverified':
+    default:
+      return t(lang, 'Unverified', 'Chưa kiểm chứng');
+  }
 }
 
 export function tierLabel(tier: ClassificationTier, lang: Language): string {
@@ -125,7 +222,11 @@ export function formatFriendlyDate(iso: string, lang: Language): string {
   return `${months[parsed.getMonth()]} ${pad(parsed.getDate())}, ${parsed.getFullYear()} · ${hh}:${mm}`;
 }
 
+export const APP_VERSION = '2.1.0';
+export const APPDOCK_REPO_URL = 'https://github.com/phohoccode/AppDock';
+export const APPDOCK_RELEASES_URL = 'https://github.com/phohoccode/AppDock/releases';
+
 export const UAD_NG_NOTICE_EN =
-  'Optional community app dictionary from Universal Android Debloater Next Generation (GPL-3.0). Adds descriptions and safety labels locally only when you agree — never disables apps on its own.';
+  'Optional community app dictionary from Universal Android Debloater Next Generation (GPL-3.0). Adds descriptions and safety labels locally only when you agree - never disables apps on its own.';
 export const UAD_NG_NOTICE_VI =
-  'Từ điển cộng đồng từ Universal Android Debloater Next Generation (giấy phép GPL-3.0). Chỉ tải về máy khi bạn đồng ý để bổ sung mô tả và nhãn an toàn — không tự tắt hay gỡ ứng dụng.';
+  'Từ điển cộng đồng từ Universal Android Debloater Next Generation (giấy phép GPL-3.0). Chỉ tải về máy khi bạn đồng ý để bổ sung mô tả và nhãn an toàn - không tự tắt hay gỡ ứng dụng.';

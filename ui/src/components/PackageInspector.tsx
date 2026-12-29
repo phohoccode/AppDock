@@ -19,7 +19,14 @@ import {
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { desktopApi } from '../api/tauri';
-import { formatBytes, originLabel, t, tierLabel } from '../lib/i18n';
+import {
+  confidenceLabel,
+  formatBytes,
+  originLabel,
+  rowTierLabel,
+  rowTierTooltip,
+  t,
+} from '../lib/i18n';
 import {
   formatInstallerName,
   formatShortTimestamp,
@@ -42,7 +49,7 @@ import {
   SegmentedControl,
 } from './AppleControls';
 import { ContextMenu, type ContextMenuItem } from './ContextMenu';
-import { TierGlyph, tierTone } from './PackageTable';
+import { rowBadgeTone } from './PackageTable';
 
 export function PackageInspector({
   onRequestDryRun,
@@ -168,10 +175,14 @@ export function PackageInspector({
     if (!row || lockedOrBusy) return;
     setRestricting(true);
     try {
-      await desktopApi.batchRestrictBackground({
+      const report = await desktopApi.batchRestrictBackground({
         packageIds: [row.packageId],
         mode: safetyMode,
       });
+      if (report.succeeded.includes(row.packageId)) {
+        // Re-read live details immediately so Standby Bucket & AppOps reflect the change
+        void desktopApi.inspectPackage(row.packageId).catch(() => undefined);
+      }
     } catch (e) {
       pushToast({ level: 'error', en: String(e), vi: String(e) });
     } finally {
@@ -209,7 +220,7 @@ export function PackageInspector({
   }, [row, lockedOrBusy, controlBusy, lang, onRequestDryRun]);
 
   const panelClasses = isDrawer
-    ? 'fixed top-[48px] right-0 bottom-0 z-40 apple-glass-sheet border-l border-[var(--border)]'
+    ? 'fixed top-[var(--titlebar-h)] right-0 bottom-0 z-40 apple-glass-sheet border-l border-[var(--border)]'
     : 'shrink-0 h-full bg-[var(--bg-inspector)] border-l border-[var(--border)]';
 
   const panelStyle = isDrawer
@@ -310,7 +321,7 @@ export function PackageInspector({
               type="button"
               onClick={() => void handleCopyId()}
               title={t(lang, 'Click to copy app ID', 'Nhấn để sao chép mã ứng dụng')}
-              className="mt-0.5 inline-flex items-center gap-1 max-w-full font-mono-code text-[11.5px] text-[var(--text-muted)] hover:text-[var(--accent)] transition-colors cursor-pointer text-left"
+              className="mt-0.5 inline-flex items-center gap-1 max-w-full font-mono-code text-[12.5px] text-[var(--text-muted)] hover:text-[var(--accent)] transition-colors cursor-pointer text-left"
             >
               <span className="truncate">{row.packageId}</span>
               <Copy size={11} className="shrink-0 opacity-70" />
@@ -329,9 +340,9 @@ export function PackageInspector({
         {/* Classification Badges */}
         <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
           <PillBadge
-            label={tierLabel(row.tier, lang)}
-            tone={row.safetyLocked ? 'danger' : tierTone(row.tier)}
-            icon={<TierGlyph tier={row.tier} locked={row.safetyLocked} />}
+            label={rowTierLabel(row, lang)}
+            tone={rowBadgeTone(row)}
+            title={rowTierTooltip(row, lang)}
           />
           <PillBadge label={originLabel(row.origin, lang)} tone="neutral" />
           {details?.risk?.popupAdCandidate && (
@@ -380,7 +391,7 @@ export function PackageInspector({
             {details?.risk && (
               <section className="pb-3 border-b border-[var(--border)]">
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 text-[13px] font-semibold text-[var(--text-primary)]">
+                  <div className="flex items-center gap-1.5 text-[14px] font-semibold text-[var(--text-primary)]">
                     <ShieldAlert
                       size={14}
                       className={
@@ -421,7 +432,7 @@ export function PackageInspector({
                     )}
                   </p>
                 ) : (
-                  <ul className="mt-2 flex flex-col gap-2 text-[12px]">
+                  <ul className="mt-2 flex flex-col gap-2 text-[13px]">
                     {details.risk.findings.map((f) => (
                       <li key={f.code} className="leading-snug">
                         <div className="font-semibold text-[var(--text-primary)]">
@@ -445,7 +456,7 @@ export function PackageInspector({
               <div className="inspector-kv-list">
                 <InspectorKvRow
                   label={t(lang, 'APK File Size', 'Tệp APK')}
-                  value={apkBytes != null ? formatBytes(apkBytes) : '—'}
+                  value={apkBytes != null ? formatBytes(apkBytes) : '-'}
                 />
                 {totalStorage != null && (
                   <InspectorKvRow
@@ -463,6 +474,29 @@ export function PackageInspector({
                   <InspectorKvRow
                     label={t(lang, 'Cache', 'Bộ nhớ tạm')}
                     value={formatBytes(st.cacheBytes)}
+                  />
+                )}
+                {details && (
+                  <InspectorKvRow
+                    label={t(lang, 'Background', 'Chạy ngầm')}
+                    value={(() => {
+                      const op = details.appOps?.find((o) => o.op === 'RUN_ANY_IN_BACKGROUND');
+                      const appOpBlocked = op && (op.effectiveMode === 'ignore' || op.effectiveMode === 'deny');
+                      const sb = details.standbyBucket;
+                      if (appOpBlocked) {
+                        return t(lang, 'Restricted (AppOps)', 'Đã chặn ngầm (AppOps)');
+                      }
+                      if (sb === 'restricted') {
+                        return t(lang, 'Restricted Standby', 'Mức chờ Hạn chế');
+                      }
+                      if (sb === 'exempted') {
+                        return t(lang, 'System Exempted', 'Hệ thống miễn trừ');
+                      }
+                      if (sb) {
+                        return t(lang, `Allowed (${sb})`, `Cho phép (${sb})`);
+                      }
+                      return t(lang, 'Allowed', 'Cho phép');
+                    })()}
                   />
                 )}
               </div>
@@ -538,10 +572,10 @@ export function PackageInspector({
                     return (
                       <div key={rt.name} className="inspector-kv-row !items-center" title={rt.name}>
                         <div className="min-w-0 flex-1">
-                          <div className="text-[12.5px] font-medium text-[var(--text-primary)] truncate">
+                          <div className="text-[13.5px] font-medium text-[var(--text-primary)] truncate">
                             {formatted.label}
                           </div>
-                          <div className="text-[11px] text-[var(--text-muted)]">
+                          <div className="text-[12px] text-[var(--text-muted)]">
                             {lang === 'vi' ? grp.labelVi : grp.labelEn}
                             {rt.isFixed ? ` · ${t(lang, 'System Fixed', 'Hệ thống khóa')}` : ''}
                           </div>
@@ -634,8 +668,9 @@ export function PackageInspector({
                     aria-expanded={Boolean(moreMenuPos)}
                     aria-label={t(lang, 'More Actions', 'Thêm thao tác')}
                     title={t(lang, 'Uninstall or Clear Data', 'Gỡ bỏ hoặc Xóa dữ liệu')}
-                    icon={<MoreHorizontal size={15} className="text-[var(--text-muted)]" />}
+                    icon={<MoreHorizontal size={16} className="text-[var(--text-muted)]" />}
                     onClick={openMoreMenu}
+                    className="w-[var(--control-h-md)] px-0 shrink-0"
                   />
                 )}
               </div>
@@ -717,6 +752,12 @@ export function PackageInspector({
                   label={t(lang, 'Source', 'Nguồn đánh giá')}
                   value={lang === 'vi' ? row.sourceLabelVi : row.sourceLabelEn}
                 />
+                {row.confidence && (
+                  <InspectorKvRow
+                    label={t(lang, 'Confidence', 'Độ tin cậy')}
+                    value={confidenceLabel(row.confidence, lang)}
+                  />
+                )}
                 <InspectorKvRow
                   label={t(lang, 'Recovery', 'Khả năng phục hồi')}
                   value={recoveryCapabilityText(row.origin, row.state, row.safetyLocked, lang)}
@@ -738,7 +779,7 @@ export function PackageInspector({
                 />
                 <InspectorKvRow
                   label={t(lang, 'APK Size', 'Tệp APK')}
-                  value={apkBytes != null ? formatBytes(apkBytes) : '—'}
+                  value={apkBytes != null ? formatBytes(apkBytes) : '-'}
                 />
                 {details ? (
                   <>
@@ -749,12 +790,12 @@ export function PackageInspector({
                           ? details.versionCode != null
                             ? `${details.versionName} (${details.versionCode})`
                             : details.versionName
-                          : '—'
+                          : '-'
                       }
                     />
                     <InspectorKvRow
                       label={t(lang, 'Install Source', 'Nguồn cài đặt')}
-                      value={friendlyInstaller ? friendlyInstaller.name : '—'}
+                      value={friendlyInstaller ? friendlyInstaller.name : '-'}
                       title={friendlyInstaller?.raw}
                     />
                     {details.firstInstallTime && (
@@ -810,7 +851,7 @@ export function PackageInspector({
                 <button
                   type="button"
                   onClick={() => setSubTab('controls')}
-                  className="mt-2.5 w-full py-2 px-1 border-t border-[var(--border)] hover:text-[var(--accent)] flex items-center justify-between text-[12.5px] font-medium text-[var(--text-primary)] cursor-pointer transition-colors"
+                  className="mt-2.5 w-full py-2 px-1 border-t border-[var(--border)] hover:text-[var(--accent)] flex items-center justify-between text-[13.5px] font-medium text-[var(--text-primary)] cursor-pointer transition-colors"
                 >
                   <span>
                     {t(lang, 'Permissions & Data', 'Quyền truy cập & Dữ liệu')} (
@@ -840,7 +881,7 @@ export function PackageInspector({
                   )}
                   <InspectorKvRow
                     label={t(lang, 'APK Path', 'Đường dẫn APK')}
-                    value={row.baseApkPath || '—'}
+                    value={row.baseApkPath || '-'}
                     mono
                     wrapValue
                   />
@@ -883,7 +924,7 @@ function InspectorKvRow({
       <span
         title={title ?? value}
         className={`text-[var(--text-primary)] tabular-nums text-right min-w-0 ${
-          mono ? 'font-mono-code text-[11.5px]' : ''
+          mono ? 'font-mono-code text-[12.5px]' : ''
         } ${wrapValue ? 'break-words' : 'truncate'}`}
       >
         {value}

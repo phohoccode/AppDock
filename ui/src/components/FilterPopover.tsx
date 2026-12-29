@@ -118,7 +118,7 @@ export function FilterPopover({
         {activeCount > 0 && (
           <span
             aria-label={`${activeCount} ${t(lang, 'active filters', 'bộ lọc đang bật')}`}
-            className="ml-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[var(--accent)] text-white text-[11px] font-semibold inline-flex items-center justify-center tabular-nums"
+            className="ml-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[var(--accent)] text-white text-[12px] font-semibold inline-flex items-center justify-center tabular-nums"
           >
             {activeCount}
           </span>
@@ -142,20 +142,21 @@ export function FilterPopover({
             >
               {/* Header */}
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[13px] font-semibold text-[var(--text-primary)]">
+                <span className="text-[14px] font-semibold text-[var(--text-primary)]">
                   {t(lang, 'Filters', 'Bộ lọc')}
                   {activeCount > 0 && (
-                    <span className="ml-1.5 text-[12px] font-normal text-[var(--accent)] tabular-nums">
+                    <span className="ml-1.5 text-[13px] font-normal text-[var(--accent)] tabular-nums">
                       ({activeCount})
                     </span>
                   )}
                 </span>
                 <AppleButton
                   variant="link"
+                  size="compact"
                   disabled={activeCount === 0}
-                  icon={<RotateCcw size={12} />}
+                  icon={<RotateCcw size={13} />}
                   onClick={resetFilters}
-                  className="px-1 text-[12px]"
+                  className="px-1.5 text-[13.5px]"
                 >
                   {t(lang, 'Reset Filters', 'Đặt lại bộ lọc')}
                 </AppleButton>
@@ -235,7 +236,7 @@ export function FilterPopover({
                       checked={tierFilters[tier]}
                       onChange={() => toggleTierFilter(tier)}
                       label={
-                        <span className="text-[12.5px] text-[var(--text-primary)]">
+                        <span className="text-[13.5px] text-[var(--text-primary)]">
                           {tierLabel(tier, lang)}
                         </span>
                       }

@@ -6,7 +6,7 @@ import { t } from '../lib/i18n';
 import { INSTANT_TRANSITION, SPRING_SHEET, TRANSITION_FAST_FADE } from '../lib/motion';
 import { useFocusTrap } from '../lib/useFocusTrap';
 import { useAppStore } from '../store/useAppStore';
-import { AppleButton, AppleDisclosure } from './AppleControls';
+import { AdbCommandBlock, AppleButton, AppleDisclosure } from './AppleControls';
 
 export function TweakReviewModal() {
   const lang = useAppStore((s) => s.lang);
@@ -99,19 +99,19 @@ export function TweakReviewModal() {
               <div className="type-subheadline font-semibold text-[var(--text-primary)]">
                 {plan.deviceModel}
               </div>
-              <div className="font-mono-code text-[12px] text-[var(--accent)]">
+              <div className="font-mono-code text-[13px] text-[var(--accent)]">
                 {plan.actionLabel}
               </div>
               {plan.previousState && (
                 <div className="type-footnote text-[var(--text-muted)]">
                   {t(lang, 'Previous value', 'Giá trị hiện tại')}:{' '}
-                  <span className="font-mono-code text-[11.5px]">{plan.previousState}</span>
+                  <span className="font-mono-code text-[12.5px]">{plan.previousState}</span>
                 </div>
               )}
             </div>
 
             {warning && (
-              <div className="mt-3 rounded-[var(--radius-inner)] bg-[var(--warning-soft)] border border-[color-mix(in_srgb,var(--warning)_35%,transparent)] px-3 py-2.5 text-[12.5px] text-[var(--warning)] leading-snug">
+              <div className="mt-3 rounded-[var(--radius-inner)] bg-[var(--warning-soft)] border border-[color-mix(in_srgb,var(--warning)_24%,transparent)] px-3 py-2.5 text-[13.5px] text-[var(--text-primary)] leading-snug">
                 {warning}
               </div>
             )}
@@ -122,11 +122,25 @@ export function TweakReviewModal() {
               open={cmdOpen}
               onToggle={() => setCmdOpen((v) => !v)}
             >
-              <div className="rounded-[var(--radius-inner)] bg-[var(--bg-surface)] border border-[var(--border)] p-2.5 font-mono-code text-[11.5px] text-[var(--text-muted)] break-all flex flex-col gap-1">
-                {plan.adbCommands.map((c, idx) => (
-                  <div key={idx}>adb shell {c}</div>
-                ))}
-              </div>
+              <AdbCommandBlock
+                commands={plan.adbCommands}
+                copyLabel={t(lang, 'Copy', 'Sao chép')}
+                copiedLabel={t(lang, 'Copied', 'Đã chép')}
+                onCopied={() =>
+                  pushToast({
+                    level: 'info',
+                    en: 'Copied ADB command(s) to clipboard.',
+                    vi: 'Đã sao chép lệnh ADB vào bộ nhớ tạm.',
+                  })
+                }
+                onCopyFailed={() =>
+                  pushToast({
+                    level: 'error',
+                    en: 'Could not copy ADB commands to clipboard.',
+                    vi: 'Không thể sao chép lệnh ADB vào bộ nhớ tạm.',
+                  })
+                }
+              />
             </AppleDisclosure>
 
             <div className="mt-4 flex items-center justify-between gap-2">

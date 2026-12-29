@@ -18,7 +18,14 @@ import {
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { desktopApi } from '../api/tauri';
-import { t, UAD_NG_NOTICE_EN, UAD_NG_NOTICE_VI } from '../lib/i18n';
+import {
+  effectiveFilterTier,
+  isCommunityRecommended,
+  isEligibleSafeToClean,
+  t,
+  UAD_NG_NOTICE_EN,
+  UAD_NG_NOTICE_VI,
+} from '../lib/i18n';
 import { INSTANT_TRANSITION, SPRING_GENTLE } from '../lib/motion';
 import {
   clampInspectorWidth,
@@ -106,6 +113,7 @@ export function AppsPage({
   const setUadBannerDismissed = useAppStore((s) => s.setUadBannerDismissed);
   const setActiveUtilitySheet = useAppStore((s) => s.setActiveUtilitySheet);
   const unresolvedJournalCount = useAppStore((s) => s.unresolvedJournalCount);
+  const includeCommunitySafeToClean = useAppStore((s) => s.includeCommunitySafeToClean);
 
   const [gplConsent, setGplConsent] = useState(false);
   const [draggingInspector, setDraggingInspector] = useState(false);
@@ -126,7 +134,7 @@ export function AppsPage({
 
   const effectiveInspectorWidth = useMemo(() => {
     if (isNarrowDrawer) return Math.min(inspectorWidth, Math.max(300, viewportWidth - 40));
-    const maxAllowed = Math.max(300, Math.min(480, viewportWidth - 184 - 460));
+    const maxAllowed = Math.max(300, Math.min(480, viewportWidth - 196 - 460));
     return Math.min(inspectorWidth, maxAllowed);
   }, [inspectorWidth, viewportWidth, isNarrowDrawer]);
 
@@ -136,7 +144,7 @@ export function AppsPage({
       e.preventDefault();
       const startX = e.clientX;
       const startWidth = effectiveInspectorWidth;
-      const maxAllowed = Math.max(300, Math.min(480, window.innerWidth - 184 - 460));
+      const maxAllowed = Math.max(300, Math.min(480, window.innerWidth - 196 - 460));
       let latest = startWidth;
 
       setDraggingInspector(true);
@@ -184,10 +192,14 @@ export function AppsPage({
   }, []);
 
   const safeToCleanCount = useMemo(
+    () => rows.filter((r) => isEligibleSafeToClean(r, includeCommunitySafeToClean)).length,
+    [rows, includeCommunitySafeToClean],
+  );
+
+  const communityRecommendedCount = useMemo(
     () =>
-      rows.filter(
-        (r) => !r.safetyLocked && r.tier === 'recommended' && r.state === 'enabled',
-      ).length,
+      rows.filter((r) => !r.safetyLocked && r.state === 'enabled' && isCommunityRecommended(r))
+        .length,
     [rows],
   );
 
@@ -215,7 +227,7 @@ export function AppsPage({
       if (categoryFilter === 'launcher' && !r.hasLauncher) return false;
       if (
         categoryFilter === 'safeToClean' &&
-        (r.safetyLocked || r.tier !== 'recommended' || r.state !== 'enabled')
+        !isEligibleSafeToClean(r, includeCommunitySafeToClean)
       ) {
         return false;
       }
@@ -223,7 +235,12 @@ export function AppsPage({
       if (originFilter === 'user' && r.origin !== 'user') return false;
       if (originFilter === 'system' && r.origin === 'user') return false;
       if (statusFilter !== 'all' && r.state !== statusFilter) return false;
-      if (categoryFilter !== 'safeToClean' && !tierFilters[r.tier]) return false;
+      if (
+        categoryFilter !== 'safeToClean' &&
+        !tierFilters[effectiveFilterTier(r, includeCommunitySafeToClean)]
+      ) {
+        return false;
+      }
 
       if (!qRaw) return true;
       if (
@@ -259,9 +276,12 @@ export function AppsPage({
           ord =
             STATE_RANK[a.state] - STATE_RANK[b.state] || a.packageId.localeCompare(b.packageId);
           break;
-        case 'tier':
-          ord = TIER_RANK[a.tier] - TIER_RANK[b.tier] || a.packageId.localeCompare(b.packageId);
+        case 'tier': {
+          const rankA = isCommunityRecommended(a) ? 0.5 : TIER_RANK[a.tier];
+          const rankB = isCommunityRecommended(b) ? 0.5 : TIER_RANK[b.tier];
+          ord = rankA - rankB || a.packageId.localeCompare(b.packageId);
           break;
+        }
       }
       return sortAsc ? ord : -ord;
     });
@@ -275,6 +295,7 @@ export function AppsPage({
     originFilter,
     statusFilter,
     tierFilters,
+    includeCommunitySafeToClean,
     sortCol,
     sortAsc,
     lang,
@@ -285,9 +306,9 @@ export function AppsPage({
   const eligibleSafeIds = useMemo(
     () =>
       filteredRows
-        .filter((r) => !r.safetyLocked && r.tier === 'recommended' && r.state === 'enabled')
+        .filter((r) => isEligibleSafeToClean(r, includeCommunitySafeToClean))
         .map((r) => r.packageId),
-    [filteredRows],
+    [filteredRows, includeCommunitySafeToClean],
   );
 
   const launcherLabel =
@@ -324,8 +345,8 @@ export function AppsPage({
               aria-keyshortcuts="Control+H"
               title={t(
                 lang,
-                'Recovery & Undo — restore removed system apps or undo recent changes (Ctrl+H)',
-                'Khôi phục & Hoàn tác — khôi phục app hệ thống đã gỡ hoặc hoàn tác thay đổi gần đây (Ctrl+H)',
+                'Recovery & Undo - restore removed system apps or undo recent changes (Ctrl+H)',
+                'Khôi phục & Hoàn tác - khôi phục app hệ thống đã gỡ hoặc hoàn tác thay đổi gần đây (Ctrl+H)',
               )}
               onClick={() => {
                 setActiveUtilitySheet('recovery');
@@ -333,11 +354,11 @@ export function AppsPage({
               }}
               className="relative"
             >
-              <History size={15} strokeWidth={1.9} />
+              <History size={16} strokeWidth={1.9} />
               {hasRecoveryNotice && (
                 <span
                   aria-hidden="true"
-                  className="absolute top-1 right-1 w-[6px] h-[6px] rounded-full bg-[var(--accent)]"
+                  className="absolute top-1.5 right-1.5 w-[6px] h-[6px] rounded-full bg-[var(--accent)]"
                 />
               )}
             </AppleIconButton>
@@ -359,9 +380,9 @@ export function AppsPage({
               onClick={() => setInspectorOpen(!inspectorOpen)}
             >
               {inspectorOpen ? (
-                <PanelRightClose size={15} strokeWidth={1.9} />
+                <PanelRightClose size={16} strokeWidth={1.9} />
               ) : (
-                <PanelRightOpen size={15} strokeWidth={1.9} />
+                <PanelRightOpen size={16} strokeWidth={1.9} />
               )}
             </AppleIconButton>
           </div>
@@ -418,21 +439,21 @@ export function AppsPage({
                 <div className="flex items-start gap-2 min-w-0">
                   <Database size={15} className="text-[var(--accent)] shrink-0 mt-0.5" />
                   <div className="min-w-0">
-                    <div className="text-[13px] font-semibold text-[var(--text-primary)]">
+                    <div className="text-[14px] font-semibold text-[var(--text-primary)]">
                       {t(
                         lang,
                         'Add Community App Dictionary (UAD-NG)',
                         'Bổ sung Từ điển nhận diện cộng đồng (UAD-NG)',
                       )}
                       {coverage.totalPackages > 0 && (
-                        <span className="ml-2 font-normal text-[12px] text-[var(--text-muted)] tabular-nums">
+                        <span className="ml-2 font-normal text-[13px] text-[var(--text-muted)] tabular-nums">
                           ({coverage.classifiedPercent.toFixed(1)}%{' '}
                           {t(lang, 'recognized', 'đã nhận diện')} · {coverage.unknownPackages}{' '}
                           {t(lang, 'unknown', 'chưa rõ')})
                         </span>
                       )}
                     </div>
-                    <p className="mt-0.5 text-[12px] text-[var(--text-muted)] leading-snug">
+                    <p className="mt-0.5 text-[13px] text-[var(--text-muted)] leading-snug">
                       {lang === 'vi' ? UAD_NG_NOTICE_VI : UAD_NG_NOTICE_EN}
                     </p>
                   </div>
@@ -452,7 +473,7 @@ export function AppsPage({
                   align="start"
                   checked={gplConsent}
                   onChange={setGplConsent}
-                  className="text-[12.5px] text-[var(--text-primary)]"
+                  className="text-[13.5px] text-[var(--text-primary)]"
                   label={t(
                     lang,
                     'I accept the GNU GPL-3.0 license and consent to load UAD-NG locally',
@@ -462,13 +483,12 @@ export function AppsPage({
 
                 <AppleButton
                   variant="primary"
-                  size="compact"
                   disabled={!gplConsent || catalogUpdating}
                   icon={
                     catalogUpdating ? (
-                      <Loader2 size={13} className="animate-spin" />
+                      <Loader2 size={14} className="animate-spin" />
                     ) : (
-                      <Download size={13} />
+                      <Download size={14} />
                     )
                   }
                   onClick={() => void desktopApi.downloadUadCatalog(true)}
@@ -509,6 +529,7 @@ export function AppsPage({
               <SelectionBar
                 onRequestDryRun={onRequestDryRun}
                 eligibleSafeIds={eligibleSafeIds}
+                communityRecommendedCount={communityRecommendedCount}
               />
             </>
           )}
@@ -546,7 +567,7 @@ export function AppsPage({
             exit={reduced ? undefined : { opacity: 0 }}
             transition={reduced ? INSTANT_TRANSITION : SPRING_GENTLE}
             onClick={() => setInspectorOpen(false)}
-            className="apple-scrim fixed inset-0 top-[48px] z-30"
+            className="apple-scrim fixed inset-0 top-[var(--titlebar-h)] z-30"
           />
         )}
       </AnimatePresence>

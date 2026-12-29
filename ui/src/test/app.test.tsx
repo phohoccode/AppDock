@@ -864,7 +864,7 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
 
     expect(screen.getByText('App Knowledge Database')).toBeInTheDocument();
     expect(
-      screen.getByText(/Reference only — never disables or removes apps automatically/i),
+      screen.getByText(/Reference only - never disables or removes apps automatically/i),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Update' })).toBeInTheDocument();
 
@@ -1135,7 +1135,7 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     });
 
     // Catch popup ad culprit and jump directly to Apps Inspector
-    await user.click(screen.getByRole('button', { name: /Detect Active App & Overlays/i }));
+    await user.click(screen.getByRole('button', { name: /Scan Now/i }));
     expect(await screen.findByText('com.example.demo/.AdActivity')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Inspect App' }));
 
@@ -1287,5 +1287,253 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     });
     expect(useAppStore.getState().selectedPackages).toEqual({ 'com.facebook.system': true });
     expect(screen.getByRole('region', { name: /Selected apps actions/i })).toBeInTheDocument();
+  });
+
+  it('enforces enlarged unified heights across side-by-side action rows', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(desktopApi, 'probeDeviceHealth').mockResolvedValue({
+      batteryLevel: 82,
+      batteryTempC: 31.2,
+      batteryVoltageMv: 4120,
+      batteryStatus: 'Discharging',
+      batteryHealth: 'Good',
+      memTotalKb: 8 * 1024 * 1024,
+      memAvailableKb: 3 * 1024 * 1024,
+      dataTotalKb: 128 * 1024 * 1024,
+      dataFreeKb: 42 * 1024 * 1024,
+      abi: 'arm64-v8a',
+      hardware: 'qcom',
+      securityPatch: '2026-03-01',
+      wmPhysicalSize: '1080x2400',
+      wmOverrideSize: null,
+      wmPhysicalDensity: 440,
+      wmOverrideDensity: null,
+      privateDnsMode: 'off',
+      privateDnsSpecifier: null,
+      windowAnimationScale: 1,
+      transitionAnimationScale: 1,
+      animatorDurationScale: 1,
+    });
+
+    act(() => {
+      useAppStore.setState({
+        installedCatalogs: [
+          {
+            kind: 'cleanRoom',
+            displayName: 'AppDock Built-in',
+            version: '1.0.0',
+            license: 'Apache-2.0',
+            entryCount: 412,
+            enabled: true,
+            hasRollback: false,
+            sha256Short: 'abcdef12',
+            signatureEn: 'Embedded',
+            signatureVi: 'Tích hợp sẵn',
+          },
+          {
+            kind: 'externalUadNg',
+            displayName: 'UAD-NG',
+            version: '2026-03',
+            license: 'GPL-3.0',
+            entryCount: 5400,
+            enabled: true,
+            hasRollback: false,
+            sha256Short: '12345678',
+            signatureEn: 'TLS + Schema',
+            signatureVi: 'TLS + Schema',
+          },
+        ],
+      });
+      useAppStore.getState().toggleSelectPackage('com.example.demo');
+    });
+
+    render(<App />);
+
+    // 1. TitleBar controls all share --control-h-md
+    const titleBarControls = [
+      screen.getByRole('button', { name: /OPPO Reno6 5G/i }),
+      screen.getByRole('button', { name: 'Refresh' }),
+      screen.getByRole('button', { name: /Install APK/i }),
+      screen.getByRole('button', { name: 'Minimize' }),
+      screen.getByRole('button', { name: 'Maximize' }),
+      screen.getByRole('button', { name: 'Close' }),
+    ];
+    for (const el of titleBarControls) {
+      expect(el.className).toContain('h-[var(--control-h-md)]');
+    }
+
+    // 2. Apps toolbar: SegmentedControl, SearchField shell, Filter button all share --control-h-md
+    const primaryTabs = screen.getByRole('tablist', { name: /Primary app views/i });
+    const searchInput = screen.getByRole('textbox', { name: 'Search apps' });
+    const filterBtn = screen.getByRole('button', { name: /Filters/i });
+    expect(primaryTabs.className).toContain('h-[var(--control-h-md)]');
+    expect(searchInput.parentElement?.className).toContain('h-[var(--control-h-md)]');
+    expect(filterBtn.className).toContain('h-[var(--control-h-md)]');
+
+    // 3. SelectionBar: Clear + batch action buttons all share --control-h-md
+    const selBar = screen.getByRole('region', { name: /Selected apps actions/i });
+    for (const btn of within(selBar).getAllByRole('button')) {
+      expect(btn.className).toContain('h-[var(--control-h-md)]');
+    }
+
+    // 4. SettingsPage: Wi-Fi inputs & buttons, Pair inputs & button, and UAD Update + More all share --control-h-md
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    const wifiInput = screen.getByPlaceholderText('192.168.1.42:5555');
+    const connectBtn = screen.getByRole('button', { name: /^Connect$/i });
+    const scanBtn = screen.getByRole('button', { name: /Scan Wi-Fi Devices/i });
+    const pairBtn = screen.getByRole('button', { name: /^Pair$/i });
+    const updateBtn = screen.getByRole('button', { name: /^Update$/i });
+    const catalogMoreBtn = screen.getByRole('button', { name: /Community dictionary options/i });
+    expect(wifiInput.parentElement?.className).toContain('h-[var(--control-h-md)]');
+    for (const btn of [connectBtn, scanBtn, pairBtn, updateBtn, catalogMoreBtn]) {
+      expect(btn.className).toContain('h-[var(--control-h-md)]');
+    }
+
+    // 5. SystemPage: Header actions and Custom Private DNS input + Set Host all share --control-h-md
+    await user.click(screen.getByRole('button', { name: 'System' }));
+    const rebootBtn = screen.getByRole('button', { name: /^Reboot$/i });
+    const refreshHealthBtn = screen.getByRole('button', { name: /Refresh Health/i });
+    const customDnsInput = screen.getByRole('textbox', { name: /Custom Private DNS hostname/i });
+    const setHostBtn = screen.getByRole('button', { name: /Set Host/i });
+    expect(customDnsInput.parentElement?.className).toContain('h-[var(--control-h-md)]');
+    for (const btn of [rebootBtn, refreshHealthBtn, setHostBtn]) {
+      expect(btn.className).toContain('h-[var(--control-h-md)]');
+    }
+  });
+
+  it('excludes UAD-NG community Recommended entries from Safe to Clean by default and labels them Optional (UAD)', async () => {
+    const user = userEvent.setup();
+    const communityRow: PackageRowDto = {
+      packageId: 'com.debug.loggerui',
+      friendlyName: 'DebugLoggerUI',
+      origin: 'system',
+      state: 'enabled',
+      baseApkPath: '/system/app/DebugLoggerUI/base.apk',
+      tier: 'recommended',
+      confidence: 'community',
+      sourceKind: 'externalUadNg',
+      safetyLocked: false,
+      lockReason: null,
+      summaryEn: 'Community-listed logging utility.',
+      summaryVi: 'Tiện ích ghi log từ danh mục cộng đồng.',
+      summaryUrls: [],
+      impactEn: 'Community recommendation.',
+      impactVi: 'Khuyến nghị cộng đồng.',
+      neededBy: [],
+      sourceLabelEn: 'UAD-NG (GPL-3.0, user-imported)',
+      sourceLabelVi: 'UAD-NG (GPL-3.0, người dùng nạp)',
+      conflicts: [],
+    };
+    const verifiedRow: PackageRowDto = {
+      ...MOCK_ROWS[1],
+      confidence: 'verified',
+      sourceKind: 'appDockCatalog',
+    };
+
+    act(() => {
+      useAppStore.getState().onPackagesLoaded({
+        viewGen: 2,
+        userId: 0,
+        rows: [MOCK_ROWS[0], verifiedRow, communityRow, MOCK_ROWS[2]],
+        counts: {
+          total: 4,
+          user: 1,
+          system: 3,
+          updatedSystem: 0,
+          enabled: 4,
+          disabled: 0,
+          uninstalledForUser: 0,
+        },
+        dynamic: {
+          allMandatoryVerified: true,
+          unverifiedDomains: [],
+          activeLauncher: 'com.android.launcher',
+          activeIme: 'com.vng.inputmethod.labankey',
+          activeWebview: 'com.google.android.webview',
+        },
+        coverage: {
+          totalPackages: 4,
+          classifiedPackages: 3,
+          unknownPackages: 1,
+          classifiedPercent: 75,
+          recommended: 2,
+          optional: 0,
+          advanced: 0,
+          expert: 0,
+          unsafeTier: 1,
+          conflictCount: 0,
+        },
+        elapsedMs: 100,
+        roundTrips: 2,
+      });
+      useAppStore.getState().setInspectorOpen(false);
+    });
+
+    render(<App />);
+
+    // 1. In All tab, community-recommended app is labeled Optional (UAD), never Safe to Clean
+    expect(screen.getByText('Optional (UAD)')).toBeInTheDocument();
+
+    // 2. Safe to Clean tab count is strictly 1 (only verified AppDock bloatware)
+    const primaryTabs = screen.getByRole('tablist', { name: /Primary app views/i });
+    const safeTab = within(primaryTabs).getByRole('tab', { name: /Safe to Clean \(1\)/i });
+    await user.click(safeTab);
+
+    expect(screen.getByText('Meta App Installer')).toBeInTheDocument();
+    expect(screen.queryByText('DebugLoggerUI')).not.toBeInTheDocument();
+
+    // Select All Safe never selects the hidden community row
+    act(() => {
+      useAppStore
+        .getState()
+        .selectAllSafeRecommended(['com.facebook.system', 'com.debug.loggerui']);
+    });
+    expect(useAppStore.getState().selectedPackages).toEqual({ 'com.facebook.system': true });
+    act(() => {
+      useAppStore.getState().clearSelection();
+    });
+
+    // 3. Opting in via Include UAD-NG (+1) reveals DebugLoggerUI while keeping its Optional (UAD) badge
+    await user.click(screen.getByRole('button', { name: /Include UAD-NG \(\+1\)/i }));
+    expect(within(primaryTabs).getByRole('tab', { name: /Safe to Clean \(2\)/i })).toBeInTheDocument();
+    expect(screen.getByText('DebugLoggerUI')).toBeInTheDocument();
+    expect(screen.getByText('Optional (UAD)')).toBeInTheDocument();
+
+    // 4. Switching back to AppDock Only hides it again
+    await user.click(screen.getByRole('button', { name: /AppDock Only/i }));
+    expect(screen.queryByText('DebugLoggerUI')).not.toBeInTheDocument();
+  });
+
+  it('displays © phohoccode GitHub link and GitHub release version in Sidebar footer', async () => {
+    const user = userEvent.setup();
+    const openSpy = vi.spyOn(desktopApi, 'openExternalUrl').mockResolvedValue();
+
+    render(<App />);
+
+    const ghBtn = screen.getByRole('button', { name: /© phohoccode/i });
+    const verBtn = screen.getByRole('button', { name: /v2\.1\.0/i });
+    expect(ghBtn).toBeInTheDocument();
+    expect(verBtn).toBeInTheDocument();
+
+    await user.click(ghBtn);
+    expect(openSpy).toHaveBeenCalledWith('https://github.com/phohoccode/AppDock');
+
+    act(() => {
+      useAppStore.getState().setUpdateCheckResult({
+        currentVersion: '2.1.0',
+        latestVersion: 'v2.2.0',
+        updateAvailable: true,
+        releaseUrl: 'https://github.com/phohoccode/AppDock/releases/tag/v2.2.0',
+        changelogExcerpt: 'New release',
+        publishedAt: '2026-12-29T00:00:00Z',
+        sourceNote: 'GitHub Releases API',
+      });
+    });
+
+    const updatedVerBtn = screen.getByRole('button', { name: /v2\.1\.0 → v2\.2\.0/i });
+    await user.click(updatedVerBtn);
+    expect(openSpy).toHaveBeenCalledWith(
+      'https://github.com/phohoccode/AppDock/releases/tag/v2.2.0',
+    );
   });
 });

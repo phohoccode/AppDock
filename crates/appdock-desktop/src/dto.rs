@@ -13,7 +13,8 @@ use appdock_android::{
     RuntimePermissionState, ScannedPackage, StandbyBucket, StorageOverview,
 };
 use appdock_classify::{
-    ClassificationResult, ClassificationTier, CoverageSummary, InstalledCatalogInfo,
+    ClassificationConfidence, ClassificationResult, ClassificationSource, ClassificationTier,
+    CoverageSummary, InstalledCatalogInfo,
 };
 use appdock_core::{
     ApkExportFormat, ApkExportReport, ApkInstallOutcome, ApkInstallReport, AppRiskReport,
@@ -26,9 +27,11 @@ use appdock_safety::{
     UserAcknowledgments,
 };
 use appdock_store::{
-    JournalItemRecord, JournalOperationRecord, JournalOperationStatus, PackageStateSnapshot,
+    JournalItemRecord, JournalItemStatus, JournalOperationRecord, JournalOperationStatus,
+    PackageStateSnapshot,
 };
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -175,6 +178,8 @@ pub struct PackageRowDto {
     pub has_launcher: bool,
     pub base_apk_path: String,
     pub tier: &'static str,
+    pub confidence: &'static str,
+    pub source_kind: &'static str,
     pub safety_locked: bool,
     pub lock_reason: Option<String>,
     pub summary_en: String,
@@ -215,6 +220,8 @@ impl PackageRowDto {
             has_launcher: pkg.has_launcher,
             base_apk_path: pkg.base_apk_path.clone(),
             tier: tier_str(cls.tier),
+            confidence: confidence_str(cls.confidence),
+            source_kind: source_kind_str(&cls.source),
             safety_locked: cls.safety_locked,
             lock_reason: cls.lock_reason.clone(),
             summary_en: clean_en,
@@ -598,6 +605,16 @@ impl From<&WirelessAdbService> for WirelessServiceDto {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct BatchStepFailureDto {
+    pub package_id: String,
+    pub friendly_name: String,
+    pub outcome: &'static str,
+    pub reason_en: String,
+    pub reason_vi: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct BatchFinishedDto {
     pub op_id: String,
     pub status: &'static str,
@@ -605,27 +622,49 @@ pub struct BatchFinishedDto {
     pub succeeded: usize,
     pub failed: usize,
     pub unresolved_journal_count: usize,
+    pub failures: Vec<BatchStepFailureDto>,
 }
 
 impl BatchFinishedDto {
     pub fn from_report(r: &BatchExecutionReport, unresolved_journal_count: usize) -> Self {
+        Self::from_report_with_labels(r, unresolved_journal_count, &HashMap::new())
+    }
+
+    pub fn from_report_with_labels(
+        r: &BatchExecutionReport,
+        unresolved_journal_count: usize,
+        cached_labels: &HashMap<String, String>,
+    ) -> Self {
         let succeeded = r
             .records
             .iter()
             .filter(|rec| rec.outcome == StepExecutionOutcome::Committed)
             .count();
-        let failed = r
-            .records
-            .iter()
-            .filter(|rec| {
-                matches!(
-                    rec.outcome,
-                    StepExecutionOutcome::Failed
-                        | StepExecutionOutcome::Uncertain
-                        | StepExecutionOutcome::Interrupted
-                )
-            })
-            .count();
+        let mut failures = Vec::new();
+        for rec in &r.records {
+            let outcome_str = match rec.outcome {
+                StepExecutionOutcome::Failed => "failed",
+                StepExecutionOutcome::Uncertain => "uncertain",
+                StepExecutionOutcome::Interrupted => "interrupted",
+                StepExecutionOutcome::Committed | StepExecutionOutcome::Skipped => continue,
+            };
+            let pid = rec.package_id.as_str();
+            let friendly_name = cached_labels
+                .get(pid)
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+                .map_or_else(|| humanize_package_id(pid), ToString::to_string);
+            let (reason_en, reason_vi) =
+                explain_step_failure_bilingual(rec.detail.as_deref(), rec.outcome);
+            failures.push(BatchStepFailureDto {
+                package_id: pid.to_string(),
+                friendly_name,
+                outcome: outcome_str,
+                reason_en,
+                reason_vi,
+            });
+        }
+        let failed = failures.len();
         let status = match r.status {
             JournalOperationStatus::Completed => "completed",
             JournalOperationStatus::Cancelled => "cancelled",
@@ -640,8 +679,100 @@ impl BatchFinishedDto {
             succeeded,
             failed,
             unresolved_journal_count,
+            failures,
         }
     }
+}
+
+pub fn explain_step_failure_bilingual(
+    raw_detail: Option<&str>,
+    outcome: StepExecutionOutcome,
+) -> (String, String) {
+    let raw = raw_detail.unwrap_or("").trim();
+    let lower = raw.to_ascii_lowercase();
+
+    if raw.contains("Failure [-1000]") || raw.contains("DELETE_FAILED_INTERNAL_ERROR") {
+        return (
+            "OEM ROM blocked uninstalling this system package (Failure [-1000] / DELETE_FAILED_INTERNAL_ERROR, common on OPPO/ColorOS). Try Disable instead.".into(),
+            "ROM của hãng chặn gỡ gói hệ thống này (Failure [-1000] / DELETE_FAILED_INTERNAL_ERROR, thường gặp trên OPPO/ColorOS). Hãy thử Tắt ứng dụng thay vì Gỡ bỏ.".into(),
+        );
+    }
+    if raw.contains("DELETE_FAILED_USER_RESTRICTED") {
+        return (
+            "Blocked by OEM/Knox user restriction (DELETE_FAILED_USER_RESTRICTED). Try Disable instead.".into(),
+            "Bị chặn bởi giới hạn của hãng/Knox (DELETE_FAILED_USER_RESTRICTED). Hãy thử Tắt ứng dụng thay vì Gỡ bỏ.".into(),
+        );
+    }
+    if raw.contains("DELETE_FAILED_DEVICE_POLICY_MANAGER") {
+        return (
+            "Package is protected by Device Policy / MDM (DELETE_FAILED_DEVICE_POLICY_MANAGER)."
+                .into(),
+            "Ứng dụng đang bị bảo vệ bởi Device Policy / MDM.".into(),
+        );
+    }
+    if raw.contains("NOT_INSTALLED_FOR_USER") || lower.contains("not installed for") {
+        return (
+            "Package is already removed or not installed on this user profile.".into(),
+            "Ứng dụng đã được gỡ trước đó hoặc không có trên hồ sơ người dùng này.".into(),
+        );
+    }
+    if raw.contains("MANAGE_APP_OPS_MODES") {
+        return (
+            "OEM blocked ADB AppOps permission. Enable \"Disable permission monitoring\" in Developer Options.".into(),
+            "Máy chặn quyền ADB AppOps. Hãy bật \"Tắt giám sát quyền\" trong Tùy chọn nhà phát triển.".into(),
+        );
+    }
+    if raw.contains("STANDBY_EXEMPTED") {
+        return (
+            "System-exempted app (Standby Exempted); Android refused to restrict it.".into(),
+            "Ứng dụng được hệ thống miễn trừ (Standby Exempted), Android từ chối hạn chế.".into(),
+        );
+    }
+    if raw.contains("SecurityException")
+        || lower.contains("permission denied")
+        || lower.contains("insufficient shell permissions")
+        || raw.contains("Cannot disable")
+        || lower.contains("not allowed to change")
+    {
+        return (
+            "Permission denied by Android/OEM policy (this package cannot be modified over non-root ADB).".into(),
+            "Hệ thống/ROM từ chối quyền thao tác (gói này không thể thay đổi qua ADB không root).".into(),
+        );
+    }
+    if outcome == StepExecutionOutcome::Uncertain
+        || outcome == StepExecutionOutcome::Interrupted
+        || lower.contains("timed out")
+        || lower.contains("timeout")
+        || lower.contains("disconnect")
+        || lower.contains("transport")
+    {
+        return (
+            "Connection lost or timed out before confirmation; open Recovery to check device state.".into(),
+            "Mất kết nối hoặc hết thời gian chờ trước khi xác nhận; mở Khôi phục để kiểm tra trạng thái trên máy.".into(),
+        );
+    }
+    if !raw.is_empty() {
+        let concise = raw
+            .split("Raw:")
+            .next()
+            .unwrap_or(raw)
+            .lines()
+            .map(str::trim)
+            .find(|l| !l.is_empty() && !l.starts_with("at "))
+            .unwrap_or(raw)
+            .trim();
+        let clipped = if concise.chars().count() > 180 {
+            let s: String = concise.chars().take(180).collect();
+            format!("{s}...")
+        } else {
+            concise.to_string()
+        };
+        return (clipped.clone(), clipped);
+    }
+    (
+        "Device rejected the command without returning an error code.".into(),
+        "Thiết bị từ chối thực hiện lệnh nhưng không trả về mã lỗi cụ thể.".into(),
+    )
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -736,6 +867,9 @@ pub struct HistoryItemDto {
     pub friendly_name: String,
     pub action: String,
     pub before_state: String,
+    pub failed: bool,
+    pub error_en: Option<String>,
+    pub error_vi: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -766,11 +900,34 @@ impl HistoryOperationDto {
             has_reversible,
             items: items
                 .iter()
-                .map(|it| HistoryItemDto {
-                    package_id: it.package_id.clone(),
-                    friendly_name: humanize_package_id(&it.package_id),
-                    action: it.action.clone(),
-                    before_state: it.before_state.clone(),
+                .map(|it| {
+                    let is_failed = matches!(
+                        it.status,
+                        JournalItemStatus::Failed
+                            | JournalItemStatus::Uncertain
+                            | JournalItemStatus::Interrupted
+                    );
+                    let (error_en, error_vi) = if is_failed {
+                        let outcome = match it.status {
+                            JournalItemStatus::Uncertain => StepExecutionOutcome::Uncertain,
+                            JournalItemStatus::Interrupted => StepExecutionOutcome::Interrupted,
+                            _ => StepExecutionOutcome::Failed,
+                        };
+                        let (en, vi) =
+                            explain_step_failure_bilingual(it.error_message.as_deref(), outcome);
+                        (Some(en), Some(vi))
+                    } else {
+                        (None, None)
+                    };
+                    HistoryItemDto {
+                        package_id: it.package_id.clone(),
+                        friendly_name: humanize_package_id(&it.package_id),
+                        action: it.action.clone(),
+                        before_state: it.before_state.clone(),
+                        failed: is_failed,
+                        error_en,
+                        error_vi,
+                    }
                 })
                 .collect(),
         }
@@ -1160,6 +1317,27 @@ pub const fn tier_str(t: ClassificationTier) -> &'static str {
     }
 }
 
+pub const fn confidence_str(c: ClassificationConfidence) -> &'static str {
+    match c {
+        ClassificationConfidence::EnforcedSafety => "enforcedSafety",
+        ClassificationConfidence::Verified => "verified",
+        ClassificationConfidence::High => "high",
+        ClassificationConfidence::Medium => "medium",
+        ClassificationConfidence::Community => "community",
+        ClassificationConfidence::Unverified => "unverified",
+    }
+}
+
+pub const fn source_kind_str(s: &ClassificationSource) -> &'static str {
+    match s {
+        ClassificationSource::DynamicProtection => "dynamicProtection",
+        ClassificationSource::HardBlocklist => "hardBlocklist",
+        ClassificationSource::AppDockCatalog { .. } => "appDockCatalog",
+        ClassificationSource::ExternalUadNgFeed { .. } => "externalUadNg",
+        ClassificationSource::Uncataloged => "uncataloged",
+    }
+}
+
 pub const fn action_str(a: PackageAction) -> &'static str {
     match a {
         PackageAction::Disable => "disable",
@@ -1211,10 +1389,10 @@ fn format_warning_bilingual(w: &SafetyWarning) -> WarningDto {
             let name = humanize_package_id(package_id.as_str());
             WarningDto {
                 en: format!(
-                    "{name} is a system app — switched to Disable in Safe Mode so it can be re-enabled anytime."
+                    "{name} is a system app - switched to Disable in Safe Mode so it can be re-enabled anytime."
                 ),
                 vi: format!(
-                    "{name} là ứng dụng hệ thống — tự động chuyển sang Tắt ở Chế độ An toàn để dễ bật lại."
+                    "{name} là ứng dụng hệ thống - tự động chuyển sang Tắt ở Chế độ An toàn để dễ bật lại."
                 ),
             }
         }

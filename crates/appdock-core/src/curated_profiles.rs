@@ -69,8 +69,8 @@ const TEMPLATES: &[CuratedTemplate] = &[
         name_vi: "Quảng cáo & Theo dõi",
         description_en: "Common preinstalled advertising, analytics, and telemetry services across OEMs.",
         description_vi: "Các dịch vụ quảng cáo, thống kê và theo dõi cài sẵn phổ biến trên nhiều hãng.",
-        risk_note_en: "Low–Moderate risk. Always check OEM system dependencies before applying.",
-        risk_note_vi: "Rủi ro thấp–trung bình. Kiểm tra kỹ trước khi áp dụng.",
+        risk_note_en: "Low-Moderate risk. Always check OEM system dependencies before applying.",
+        risk_note_vi: "Rủi ro thấp-trung bình. Kiểm tra kỹ trước khi áp dụng.",
         target_rom: None,
         packages: &[
             "com.miui.msa.global",

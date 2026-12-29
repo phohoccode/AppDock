@@ -21,7 +21,7 @@ import type { PrivateDnsMode, SystemTweakAction } from '../types/ipc';
 import { AppleButton, AppleCard, AppleInput, PillBadge } from '../components/AppleControls';
 
 function formatKb(kb: number | null | undefined): string {
-  if (kb == null || kb < 0) return '—';
+  if (kb == null || kb < 0) return '-';
   return formatBytes(kb * 1024);
 }
 
@@ -34,6 +34,7 @@ export function SystemPage() {
   const lang = useAppStore((s) => s.lang);
   const activeDevice = useAppStore((s) => s.activeDevice);
   const rows = useAppStore((s) => s.rows);
+  const detailsCache = useAppStore((s) => s.detailsCache);
   const safetyMode = useAppStore((s) => s.safetyMode);
   const deviceHealth = useAppStore((s) => s.deviceHealth);
   const setDeviceHealth = useAppStore((s) => s.setDeviceHealth);
@@ -50,8 +51,17 @@ export function SystemPage() {
   const [loadingHealth, setLoadingHealth] = useState(false);
   const [loadingCulprit, setLoadingCulprit] = useState(false);
   const [loadingProcs, setLoadingProcs] = useState(false);
+  const [restrictingPkg, setRestrictingPkg] = useState<string | null>(null);
+  const [restrictedPkgs, setRestrictedPkgs] = useState<Record<string, true>>({});
+  const [restrictFailedPkgs, setRestrictFailedPkgs] = useState<Record<string, string>>({});
   const [tweakBusy, setTweakBusy] = useState(false);
   const [customDns, setCustomDns] = useState('');
+
+  const rowByPkg = useMemo(() => {
+    const m = new Map<string, (typeof rows)[number]>();
+    for (const r of rows) m.set(r.packageId, r);
+    return m;
+  }, [rows]);
 
   const rowMap = useMemo(() => {
     const m = new Map<string, string>();
@@ -104,6 +114,14 @@ export function SystemPage() {
     try {
       const list = await desktopApi.loadRunningProcesses();
       setRunningProcesses(list);
+      setRestrictFailedPkgs({});
+      if (list.length === 0) {
+        pushToast({
+          level: 'info',
+          en: 'No running app processes reported by the device.',
+          vi: 'Thiết bị không trả về tiến trình ứng dụng nào đang chạy.',
+        });
+      }
     } catch (e) {
       pushToast({ level: 'error', en: String(e), vi: String(e) });
     } finally {
@@ -141,13 +159,34 @@ export function SystemPage() {
   };
 
   const handleRestrictSingle = async (packageId: string) => {
+    if (restrictingPkg) return;
+    setRestrictingPkg(packageId);
     try {
-      await desktopApi.batchRestrictBackground({
+      const report = await desktopApi.batchRestrictBackground({
         packageIds: [packageId],
         mode: safetyMode,
       });
+      if (report.succeeded.includes(packageId)) {
+        setRestrictedPkgs((prev) => ({ ...prev, [packageId]: true }));
+        setRestrictFailedPkgs((prev) => {
+          if (!prev[packageId]) return prev;
+          const next = { ...prev };
+          delete next[packageId];
+          return next;
+        });
+        // Refresh cached package details immediately so Inspector reflects the live state
+        void desktopApi.inspectPackage(packageId).catch(() => undefined);
+      } else {
+        const reason =
+          report.failed.find((f) => f.packageId === packageId)?.reason ??
+          report.blocked.find((b) => b.packageId === packageId)?.reason ??
+          t(lang, 'Could not restrict background activity', 'Không thể chặn chạy ngầm');
+        setRestrictFailedPkgs((prev) => ({ ...prev, [packageId]: reason }));
+      }
     } catch (e) {
       pushToast({ level: 'error', en: String(e), vi: String(e) });
+    } finally {
+      setRestrictingPkg(null);
     }
   };
 
@@ -189,7 +228,7 @@ export function SystemPage() {
   const animScaleLabel =
     deviceHealth?.windowAnimationScale != null
       ? `${deviceHealth.windowAnimationScale.toFixed(1)}×`
-      : '—';
+      : '-';
 
   return (
     <div className="flex-1 h-full overflow-y-auto px-6 py-5">
@@ -209,25 +248,23 @@ export function SystemPage() {
             </p>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-2">
             <AppleButton
               variant="secondary"
-              size="compact"
               disabled={tweakBusy}
-              icon={<Power size={13} className="text-[var(--text-muted)]" />}
+              icon={<Power size={15} className="text-[var(--text-muted)]" />}
               onClick={() => void requestTweak({ kind: 'safeReboot', target: 'normal' })}
             >
               {t(lang, 'Reboot', 'Khởi động lại')}
             </AppleButton>
             <AppleButton
               variant="secondary"
-              size="compact"
               disabled={loadingHealth}
               icon={
                 loadingHealth ? (
-                  <Loader2 size={13} className="animate-spin text-[var(--accent)]" />
+                  <Loader2 size={15} className="animate-spin text-[var(--accent)]" />
                 ) : (
-                  <RefreshCw size={13} className="text-[var(--text-muted)]" />
+                  <RefreshCw size={15} className="text-[var(--text-muted)]" />
                 )
               }
               onClick={() => void refreshHealth()}
@@ -251,14 +288,14 @@ export function SystemPage() {
                     <BatteryCharging size={13.5} className="text-[var(--success)]" />
                     {t(lang, 'Battery', 'Pin')}
                   </span>
-                  <span className="text-[15.5px] font-semibold text-[var(--text-primary)] tabular-nums">
-                    {deviceHealth?.batteryLevel != null ? `${deviceHealth.batteryLevel}%` : '—'}
+                  <span className="text-[16.5px] font-semibold text-[var(--text-primary)] tabular-nums">
+                    {deviceHealth?.batteryLevel != null ? `${deviceHealth.batteryLevel}%` : '-'}
                   </span>
                 </div>
                 <div className="type-footnote text-[var(--text-muted)] tabular-nums">
                   {deviceHealth?.batteryTempC != null
                     ? `${deviceHealth.batteryTempC.toFixed(1)} °C`
-                    : '—'}
+                    : '-'}
                   {deviceHealth?.batteryVoltageMv != null
                     ? ` · ${(deviceHealth.batteryVoltageMv / 1000).toFixed(2)} V`
                     : ''}
@@ -266,7 +303,7 @@ export function SystemPage() {
                 <div className="type-footnote text-[var(--text-muted)]">
                   {[deviceHealth?.batteryStatus, deviceHealth?.batteryHealth]
                     .filter(Boolean)
-                    .join(' · ') || '—'}
+                    .join(' · ') || '-'}
                 </div>
               </div>
 
@@ -277,8 +314,8 @@ export function SystemPage() {
                     <Cpu size={13.5} className="text-[var(--accent)]" />
                     RAM
                   </span>
-                  <span className="text-[15px] font-semibold text-[var(--text-primary)] tabular-nums">
-                    {memUsedKb != null ? `${memPct}%` : '—'}
+                  <span className="text-[16px] font-semibold text-[var(--text-primary)] tabular-nums">
+                    {memUsedKb != null ? `${memPct}%` : '-'}
                   </span>
                 </div>
                 <div className="h-[4px] w-full rounded-full bg-[var(--bg-control)] overflow-hidden">
@@ -299,8 +336,8 @@ export function SystemPage() {
                     <HardDrive size={13.5} className="text-[var(--warning)]" />
                     {t(lang, 'Internal Storage', 'Bộ nhớ trong')}
                   </span>
-                  <span className="text-[15px] font-semibold text-[var(--text-primary)] tabular-nums">
-                    {dataUsedKb != null ? `${dataPct}%` : '—'}
+                  <span className="text-[16px] font-semibold text-[var(--text-primary)] tabular-nums">
+                    {dataUsedKb != null ? `${dataPct}%` : '-'}
                   </span>
                 </div>
                 <div className="h-[4px] w-full rounded-full bg-[var(--bg-control)] overflow-hidden">
@@ -316,23 +353,23 @@ export function SystemPage() {
               </div>
             </div>
 
-            <div className="px-4 py-2.5 grid grid-cols-3 gap-3 text-[12px]">
+            <div className="px-4 py-2.5 grid grid-cols-3 gap-3 text-[13px]">
               <div>
                 <div className="text-[var(--text-muted)]">CPU ABI</div>
                 <div className="font-mono-code text-[var(--text-primary)] mt-0.5">
-                  {deviceHealth?.abi || '—'}
+                  {deviceHealth?.abi || '-'}
                 </div>
               </div>
               <div>
                 <div className="text-[var(--text-muted)]">{t(lang, 'Hardware', 'Phần cứng')}</div>
                 <div className="font-mono-code text-[var(--text-primary)] mt-0.5">
-                  {deviceHealth?.hardware || '—'}
+                  {deviceHealth?.hardware || '-'}
                 </div>
               </div>
               <div>
                 <div className="text-[var(--text-muted)]">{t(lang, 'Display', 'Màn hình')}</div>
                 <div className="font-mono-code text-[var(--text-primary)] mt-0.5">
-                  {deviceHealth?.wmOverrideSize ?? deviceHealth?.wmPhysicalSize ?? '—'}
+                  {deviceHealth?.wmOverrideSize ?? deviceHealth?.wmPhysicalSize ?? '-'}
                 </div>
               </div>
             </div>
@@ -355,18 +392,17 @@ export function SystemPage() {
               </p>
               <AppleButton
                 variant="primary"
-                size="compact"
                 disabled={loadingCulprit}
                 icon={
                   loadingCulprit ? (
-                    <Loader2 size={13} className="animate-spin" />
+                    <Loader2 size={15} className="animate-spin" />
                   ) : (
-                    <Radar size={13} />
+                    <Radar size={15} />
                   )
                 }
                 onClick={() => void handleFindAdCulprit()}
               >
-                {t(lang, 'Detect Active App & Overlays', 'Quét app đang hiện trên màn hình')}
+                {t(lang, 'Scan Now', 'Quét ngay')}
               </AppleButton>
             </div>
 
@@ -377,14 +413,14 @@ export function SystemPage() {
                     <div className="type-footnote text-[var(--text-muted)]">
                       {t(lang, 'Currently Foreground App', 'Ứng dụng đang chiếm màn hình')}
                     </div>
-                    <div className="text-[13.5px] font-semibold text-[var(--text-primary)]">
+                    <div className="text-[14.5px] font-semibold text-[var(--text-primary)]">
                       {foregroundReport.focusedPackage
                         ? (rowMap.get(foregroundReport.focusedPackage) ??
                           foregroundReport.focusedPackage)
                         : t(lang, 'None detected', 'Không phát hiện')}
                     </div>
                     {foregroundReport.focusedPackage && (
-                      <div className="font-mono-code text-[11.5px] text-[var(--text-muted)] break-all">
+                      <div className="font-mono-code text-[12.5px] text-[var(--text-muted)] break-all">
                         {foregroundReport.focusedActivity ?? foregroundReport.focusedPackage}
                       </div>
                     )}
@@ -409,13 +445,13 @@ export function SystemPage() {
                     {foregroundReport.overlayWindows.map((w, idx) => (
                       <div
                         key={`${w.packageId}-${idx}`}
-                        className="flex flex-wrap items-center justify-between gap-2 text-[12.5px]"
+                        className="flex flex-wrap items-center justify-between gap-2 text-[13.5px]"
                       >
                         <div className="min-w-0">
                           <span className="font-semibold text-[var(--text-primary)]">
                             {rowMap.get(w.packageId) ?? w.packageId}
                           </span>{' '}
-                          <span className="font-mono-code text-[11px] text-[var(--text-muted)]">
+                          <span className="font-mono-code text-[12px] text-[var(--text-muted)]">
                             ({w.packageId} · {w.windowType})
                           </span>
                         </div>
@@ -451,13 +487,12 @@ export function SystemPage() {
               </p>
               <AppleButton
                 variant="secondary"
-                size="compact"
                 disabled={loadingProcs}
                 icon={
                   loadingProcs ? (
-                    <Loader2 size={13} className="animate-spin text-[var(--accent)]" />
+                    <Loader2 size={15} className="animate-spin text-[var(--accent)]" />
                   ) : (
-                    <Activity size={13} className="text-[var(--text-muted)]" />
+                    <Activity size={15} className="text-[var(--text-muted)]" />
                   )
                 }
                 onClick={() => void handleLoadProcesses()}
@@ -468,59 +503,123 @@ export function SystemPage() {
 
             {runningProcesses.length > 0 && (
               <div className="divide-y divide-[var(--border)] max-h-[320px] overflow-y-auto">
-                {runningProcesses.slice(0, 25).map((proc, idx) => (
-                  <div
-                    key={`${proc.packageId}-${proc.pid ?? idx}`}
-                    className="px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-[12.5px]"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="font-semibold text-[var(--text-primary)] truncate">
-                          {rowMap.get(proc.packageId) ?? proc.packageId}
+                {runningProcesses.slice(0, 25).map((proc, idx) => {
+                  const matchedRow = rowByPkg.get(proc.packageId);
+                  const cachedDet = detailsCache[proc.packageId];
+                  const cachedBgOp = cachedDet?.appOps?.find(
+                    (o) => o.op === 'RUN_ANY_IN_BACKGROUND',
+                  );
+                  const restrictedFromDetails = Boolean(
+                    (cachedBgOp &&
+                      (cachedBgOp.effectiveMode === 'ignore' ||
+                        cachedBgOp.effectiveMode === 'deny')) ||
+                      cachedDet?.standbyBucket === 'restricted',
+                  );
+                  const isProtected = Boolean(matchedRow?.safetyLocked);
+                  const isRestricting = restrictingPkg === proc.packageId;
+                  const isRestricted =
+                    Boolean(restrictedPkgs[proc.packageId]) || restrictedFromDetails;
+                  const failReason = restrictFailedPkgs[proc.packageId];
+                  const isExemptedFail = Boolean(failReason?.includes('STANDBY_EXEMPTED'));
+                  const lockTip = isProtected
+                    ? (matchedRow?.lockReason ??
+                      t(
+                        lang,
+                        'Protected core component cannot be restricted',
+                        'Thành phần hệ thống cốt lõi được bảo vệ, không thể chặn',
+                      ))
+                    : undefined;
+                  return (
+                    <div
+                      key={`${proc.packageId}-${proc.pid ?? idx}`}
+                      className="px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-[13.5px]"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold text-[var(--text-primary)] truncate">
+                            {rowMap.get(proc.packageId) ?? proc.packageId}
+                          </span>
+                          <PillBadge label={proc.category} tone="neutral" />
+                          {isProtected && (
+                            <PillBadge label={t(lang, 'Protected', 'Được bảo vệ')} tone="danger" />
+                          )}
+                          {isRestricted && (
+                            <PillBadge label={t(lang, 'Restricted', 'Đã chặn ngầm')} tone="success" />
+                          )}
+                          {!isRestricted && failReason && (
+                            <PillBadge
+                              label={
+                                isExemptedFail
+                                  ? t(lang, 'System Exempted', 'Hệ thống miễn trừ')
+                                  : t(lang, 'Not Restricted', 'Chưa chặn được')
+                              }
+                              tone="warning"
+                              title={failReason}
+                            />
+                          )}
+                        </div>
+                        <div className="font-mono-code text-[12px] text-[var(--text-muted)] truncate">
+                          {proc.packageId}
+                          {proc.pid != null ? ` · PID ${proc.pid}` : ''}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className="font-mono-code text-[13px] font-semibold text-[var(--text-primary)] tabular-nums min-w-[66px] text-right mr-1">
+                          {(proc.pssKb / 1024).toFixed(1)} MB
                         </span>
-                        <PillBadge label={proc.category} tone="neutral" />
-                      </div>
-                      <div className="font-mono-code text-[11px] text-[var(--text-muted)] truncate">
-                        {proc.packageId}
-                        {proc.pid != null ? ` · PID ${proc.pid}` : ''}
+                        <AppleButton
+                          variant="ghost"
+                          size="compact"
+                          onClick={() => jumpToInspect(proc.packageId)}
+                        >
+                          {t(lang, 'Inspect', 'Xem')}
+                        </AppleButton>
+                        <AppleButton
+                          variant="secondary"
+                          size="compact"
+                          disabled={isProtected}
+                          icon={<Square size={10.5} className="text-[var(--text-muted)]" />}
+                          title={lockTip ?? t(lang, 'Force stop app', 'Buộc dừng')}
+                          onClick={() => void desktopApi.forceStopPackage(proc.packageId)}
+                        >
+                          {t(lang, 'Stop', 'Dừng')}
+                        </AppleButton>
+                        <AppleButton
+                          variant={isRestricted ? 'toggle' : 'secondary'}
+                          active={isRestricted}
+                          size="compact"
+                          disabled={isProtected || Boolean(restrictingPkg)}
+                          icon={
+                            isRestricting ? (
+                              <Loader2 size={12} className="animate-spin text-[var(--accent)]" />
+                            ) : (
+                              <ShieldBan
+                                size={12}
+                                className={
+                                  isRestricted ? 'text-[var(--accent)]' : 'text-[var(--warning)]'
+                                }
+                              />
+                            )
+                          }
+                          title={
+                            lockTip ??
+                            failReason ??
+                            t(
+                              lang,
+                              'Restrict background execution (Safety Engine gated)',
+                              'Chặn chạy ngầm (qua kiểm duyệt Safety Engine)',
+                            )
+                          }
+                          onClick={() => void handleRestrictSingle(proc.packageId)}
+                        >
+                          {isRestricted
+                            ? t(lang, 'Restricted', 'Đã chặn')
+                            : t(lang, 'Restrict', 'Chặn ngầm')}
+                        </AppleButton>
                       </div>
                     </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <span className="font-mono-code text-[12px] font-semibold text-[var(--text-primary)] tabular-nums min-w-[66px] text-right mr-1">
-                        {(proc.pssKb / 1024).toFixed(1)} MB
-                      </span>
-                      <AppleButton
-                        variant="ghost"
-                        size="compact"
-                        onClick={() => jumpToInspect(proc.packageId)}
-                      >
-                        {t(lang, 'Inspect', 'Xem')}
-                      </AppleButton>
-                      <AppleButton
-                        variant="secondary"
-                        size="compact"
-                        icon={<Square size={10.5} className="text-[var(--text-muted)]" />}
-                        title={t(lang, 'Force stop app', 'Buộc dừng')}
-                        onClick={() => void desktopApi.forceStopPackage(proc.packageId)}
-                      >
-                        {t(lang, 'Stop', 'Dừng')}
-                      </AppleButton>
-                      <AppleButton
-                        variant="secondary"
-                        size="compact"
-                        icon={<ShieldBan size={12} className="text-[var(--warning)]" />}
-                        title={t(
-                          lang,
-                          'Restrict background execution (Safety Engine gated)',
-                          'Chặn chạy ngầm (qua kiểm duyệt Safety Engine)',
-                        )}
-                        onClick={() => void handleRestrictSingle(proc.packageId)}
-                      >
-                        {t(lang, 'Restrict', 'Chặn ngầm')}
-                      </AppleButton>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </AppleCard>
@@ -545,7 +644,7 @@ export function SystemPage() {
                     )}
                   </span>
                 </div>
-                <span className="font-mono-code text-[12px] text-[var(--text-muted)]">
+                <span className="font-mono-code text-[13px] text-[var(--text-muted)]">
                   {activeDnsLabel}
                 </span>
               </div>
@@ -612,7 +711,6 @@ export function SystemPage() {
                 />
                 <AppleButton
                   variant="secondary"
-                  size="compact"
                   disabled={tweakBusy || !customDns.trim()}
                   onClick={handleApplyCustomDns}
                 >
@@ -628,7 +726,7 @@ export function SystemPage() {
                   <Gauge size={14} className="text-[var(--accent)]" />
                   <span>{t(lang, 'UI Animation Speed', 'Tốc độ hiệu ứng chuyển cảnh')}</span>
                 </div>
-                <span className="font-mono-code text-[12px] text-[var(--text-muted)] tabular-nums">
+                <span className="font-mono-code text-[13px] text-[var(--text-muted)] tabular-nums">
                   {animScaleLabel}
                 </span>
               </div>

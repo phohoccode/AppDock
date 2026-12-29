@@ -8,7 +8,13 @@ import { useFocusTrap } from '../lib/useFocusTrap';
 import { useAppStore } from '../store/useAppStore';
 import type { ActionItemInput } from '../types/ipc';
 import { AppIcon } from './AppIcon';
-import { AppleButton, AppleCheckbox, AppleDisclosure, PillBadge } from './AppleControls';
+import {
+  AdbCommandBlock,
+  AppleButton,
+  AppleCheckbox,
+  AppleDisclosure,
+  PillBadge,
+} from './AppleControls';
 
 function reversibilityPill(rev: string, lang: 'en' | 'vi') {
   switch (rev) {
@@ -178,13 +184,13 @@ export function ReviewChangesModal({
                             cacheKey={iconInfo?.status === 'ready' ? iconInfo.cacheKey : undefined}
                             size={22}
                           />
-                          <span className="text-[13px] font-semibold text-[var(--text-primary)]">
+                          <span className="text-[14px] font-semibold text-[var(--text-primary)]">
                             {step.friendlyName}
                           </span>
                           <PillBadge label={actionLabel(step.effectiveAction, lang)} tone="accent" />
                           <PillBadge label={rev.label} tone={rev.tone} />
                         </div>
-                        <div className="font-mono-code text-[11px] text-[var(--text-muted)] mt-0.5 pl-[30px]">
+                        <div className="font-mono-code text-[12px] text-[var(--text-muted)] mt-0.5 pl-[30px]">
                           {step.packageId}
                         </div>
                       </div>
@@ -201,7 +207,7 @@ export function ReviewChangesModal({
                   <ul className="mt-1 flex flex-col gap-1 type-footnote text-[var(--danger)]">
                     {report.blockedItems.map((b) => (
                       <li key={b.packageId}>
-                        • {b.friendlyName} — {b.explanation}
+                        • {b.friendlyName} - {b.explanation}
                       </li>
                     ))}
                   </ul>
@@ -209,11 +215,11 @@ export function ReviewChangesModal({
               )}
 
               {report.warnings.length > 0 && (
-                <div className="mt-2">
+                <div className="mt-2 rounded-[var(--radius-inner)] bg-[var(--warning-soft)] border border-[color-mix(in_srgb,var(--warning)_22%,transparent)] px-3 py-2.5">
                   <div className="type-subheadline font-semibold text-[var(--warning)]">
                     {t(lang, 'Safety Notices', 'Lưu ý an toàn')} ({report.warnings.length})
                   </div>
-                  <ul className="mt-1 flex flex-col gap-1 type-footnote text-[var(--warning)]">
+                  <ul className="mt-1 flex flex-col gap-1 type-footnote text-[var(--text-primary)]">
                     {report.warnings.map((w, i) => (
                       <li key={i}>• {lang === 'vi' ? w.vi : w.en}</li>
                     ))}
@@ -248,13 +254,25 @@ export function ReviewChangesModal({
                   open={adbOpen}
                   onToggle={() => setAdbOpen((v) => !v)}
                 >
-                  <div className="rounded-[var(--radius-inner)] bg-[var(--bg-surface)] border border-[var(--border)] p-2.5 font-mono-code text-[11.5px] text-[var(--text-muted)] break-all flex flex-col gap-1">
-                    {report.executableSteps.flatMap((s) =>
-                      s.adbCommands.map((cmd, idx) => (
-                        <div key={`${s.packageId}-${idx}`}>adb shell {cmd}</div>
-                      )),
-                    )}
-                  </div>
+                  <AdbCommandBlock
+                    commands={report.executableSteps.flatMap((s) => s.adbCommands)}
+                    copyLabel={t(lang, 'Copy', 'Sao chép')}
+                    copiedLabel={t(lang, 'Copied', 'Đã chép')}
+                    onCopied={() =>
+                      pushToast({
+                        level: 'info',
+                        en: 'Copied ADB command(s) to clipboard.',
+                        vi: 'Đã sao chép lệnh ADB vào bộ nhớ tạm.',
+                      })
+                    }
+                    onCopyFailed={() =>
+                      pushToast({
+                        level: 'error',
+                        en: 'Could not copy ADB commands to clipboard.',
+                        vi: 'Không thể sao chép lệnh ADB vào bộ nhớ tạm.',
+                      })
+                    }
+                  />
                 </AppleDisclosure>
               )}
             </div>
@@ -263,14 +281,14 @@ export function ReviewChangesModal({
             {(report.requiresExpertAck ||
               report.requiresSystemUninstallAck ||
               report.requiresUserDataLossAck) && (
-              <div className="mt-3 pt-3 border-t border-[var(--border)] flex flex-col gap-2.5 text-[13px]">
+              <div className="mt-3 pt-3 border-t border-[var(--border)] flex flex-col gap-2.5 text-[14px]">
                 {report.requiresExpertAck && (
                   <AppleCheckbox
                     align="start"
-                    tone="warning"
+                    tone="accent"
                     checked={expertAck}
                     onChange={setExpertAck}
-                    className="text-[var(--warning)]"
+                    className="text-[var(--text-primary)] font-medium"
                     label={t(
                       lang,
                       'I understand I am applying changes in Expert Mode.',
@@ -282,10 +300,10 @@ export function ReviewChangesModal({
                 {report.requiresSystemUninstallAck && (
                   <AppleCheckbox
                     align="start"
-                    tone="warning"
+                    tone="accent"
                     checked={sysUninstallAck}
                     onChange={setSysUninstallAck}
-                    className="text-[var(--warning)]"
+                    className="text-[var(--text-primary)] font-medium"
                     label={t(
                       lang,
                       'I confirm removing system app(s) for this profile instead of disabling.',

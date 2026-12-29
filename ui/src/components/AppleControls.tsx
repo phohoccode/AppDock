@@ -1,11 +1,12 @@
 import {
   forwardRef,
   useId,
+  useState,
   type InputHTMLAttributes,
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
-import { Check, ChevronRight, Search, X } from 'lucide-react';
+import { Check, ChevronRight, Copy, Search, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { INSTANT_TRANSITION, SPRING_GENTLE, SPRING_SNAPPY } from '../lib/motion';
 import { useAppStore } from '../store/useAppStore';
@@ -34,12 +35,16 @@ export const AppleButton = forwardRef<HTMLButtonElement, ButtonProps>(function A
   ref,
 ) {
   if (variant === 'link') {
+    const linkHeightCls =
+      size === 'compact'
+        ? 'h-[var(--control-h-sm)] px-2.5 text-[13.5px]'
+        : 'h-[var(--control-h-md)] px-2.5 text-[14px]';
     return (
       <button
         ref={ref}
         type="button"
         disabled={disabled}
-        className={`inline-flex items-center justify-center gap-1.5 rounded-[var(--radius-badge)] px-2 py-1 text-[13px] font-semibold leading-none text-[var(--accent)] hover:bg-[var(--accent-soft)]/70 transition-colors duration-150 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.98] ${className}`}
+        className={`inline-flex items-center justify-center gap-1.5 ${linkHeightCls} rounded-[var(--radius-control)] font-semibold leading-none whitespace-nowrap text-[var(--accent)] hover:bg-[var(--accent-soft)]/70 transition-colors duration-150 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.98] ${className}`}
         {...rest}
       >
         {icon && <span className="inline-flex items-center justify-center shrink-0">{icon}</span>}
@@ -49,7 +54,9 @@ export const AppleButton = forwardRef<HTMLButtonElement, ButtonProps>(function A
   }
 
   const heightCls =
-    size === 'compact' ? 'h-[28px] px-2.5 text-[12.5px]' : 'h-[32px] px-3 text-[13px]';
+    size === 'compact'
+      ? 'h-[var(--control-h-sm)] px-3 text-[13.5px]'
+      : 'h-[var(--control-h-md)] px-3.5 text-[14px]';
   const base = `inline-flex items-center justify-center gap-1.5 ${heightCls} rounded-[var(--radius-control)] font-semibold leading-none whitespace-nowrap transition-[background-color,border-color,color,transform,filter] duration-150 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.98]`;
 
   let style = '';
@@ -99,7 +106,10 @@ export const AppleIconButton = forwardRef<
   { size = 'default', danger = false, active = false, className = '', children, ...rest },
   ref,
 ) {
-  const dim = size === 'sm' ? 'h-[26px] w-[26px]' : 'h-[30px] w-[30px]';
+  const dim =
+    size === 'sm'
+      ? 'h-[var(--control-h-sm)] w-[var(--control-h-sm)]'
+      : 'h-[var(--control-h-md)] w-[var(--control-h-md)]';
   const stateCls = danger
     ? 'text-[var(--text-muted)] hover:bg-[var(--danger)] hover:text-white'
     : active
@@ -109,7 +119,7 @@ export const AppleIconButton = forwardRef<
     <button
       ref={ref}
       type="button"
-      className={`${dim} rounded-[var(--radius-badge)] inline-flex items-center justify-center ${stateCls} transition-colors duration-150 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.95] shrink-0 ${className}`}
+      className={`${dim} rounded-[var(--radius-control)] inline-flex items-center justify-center ${stateCls} transition-colors duration-150 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.95] shrink-0 ${className}`}
       {...rest}
     >
       {children}
@@ -275,7 +285,7 @@ export function AppleSwitch({
 }
 
 /**
- * Unified Apple HIG Recessed Text Input (34px height, concentric 8px radius, soft 3px focus halo).
+ * Unified Apple HIG Recessed Text Input (36px height, concentric radius, soft 3px focus halo).
  */
 export const AppleInput = forwardRef<
   HTMLInputElement,
@@ -304,14 +314,14 @@ export const AppleInput = forwardRef<
   const hasValue = typeof value === 'string' && value.length > 0;
   return (
     <div
-      className={`apple-input-shell h-[32px] flex items-center gap-2 px-2.5 rounded-[var(--radius-control)] ${containerClassName}`}
+      className={`apple-input-shell h-[var(--control-h-md)] flex items-center gap-2 px-3 rounded-[var(--radius-control)] ${containerClassName}`}
     >
       {leadingIcon && <span className="text-[var(--text-muted)] shrink-0 inline-flex">{leadingIcon}</span>}
       <input
         ref={ref}
         value={value}
         className={`w-full min-w-0 bg-transparent text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none ${
-          mono ? 'font-mono-code text-[12.5px] tabular-nums' : 'text-[13.5px]'
+          mono ? 'font-mono-code text-[13.5px] tabular-nums' : 'text-[14px]'
         } ${className}`}
         {...rest}
       />
@@ -407,7 +417,7 @@ export function SegmentedControl<T extends string>({
       onKeyDown={handleKeyDown}
       className={`${
         fullWidth ? 'flex w-full' : 'inline-flex shrink-0'
-      } items-center h-[32px] p-[2.5px] rounded-[var(--radius-seg)] bg-[var(--bg-control)] gap-0.5`}
+      } items-center h-[var(--control-h-md)] p-[3px] rounded-[var(--radius-seg)] bg-[var(--bg-control)] gap-0.5`}
     >
       {options.map((opt) => {
         const active = opt.value === value;
@@ -419,8 +429,8 @@ export function SegmentedControl<T extends string>({
             aria-selected={active}
             tabIndex={active ? 0 : -1}
             onClick={() => !active && onChange(opt.value)}
-            className={`relative h-[27px] px-2.5 rounded-[var(--radius-control)] text-[12.5px] font-semibold leading-none whitespace-nowrap cursor-pointer transition-colors ${
-              fullWidth ? 'flex-1 inline-flex items-center justify-center' : ''
+            className={`relative h-full px-3 rounded-[var(--radius-control)] text-[13.5px] font-semibold leading-none whitespace-nowrap cursor-pointer transition-colors inline-flex items-center justify-center ${
+              fullWidth ? 'flex-1' : ''
             } ${
               active
                 ? 'text-[var(--text-primary)]'
@@ -431,7 +441,7 @@ export function SegmentedControl<T extends string>({
               <motion.span
                 layoutId={reduced ? undefined : layoutId}
                 transition={reduced ? INSTANT_TRANSITION : SPRING_SNAPPY}
-                className="absolute inset-0 rounded-[var(--radius-control)] bg-[var(--bg-card-elevated)] border border-[var(--border)] shadow-[var(--shadow-thumb)]"
+                className="absolute inset-0 rounded-[var(--radius-control)] bg-[var(--bg-card-elevated)] border border-[var(--border-strong)] shadow-[var(--shadow-thumb)]"
               />
             )}
             <span className="relative z-10 inline-flex items-center tabular-nums">{opt.label}</span>
@@ -445,13 +455,11 @@ export function SegmentedControl<T extends string>({
 export function PillBadge({
   label,
   tone = 'neutral',
-  icon,
   title,
   className = '',
 }: {
   label: string;
   tone?: 'neutral' | 'accent' | 'success' | 'warning' | 'danger' | 'expert';
-  icon?: ReactNode;
   title?: string;
   className?: string;
 }) {
@@ -466,9 +474,8 @@ export function PillBadge({
   return (
     <span
       title={title}
-      className={`inline-flex items-center justify-center gap-1 h-[20px] px-1.5 rounded-[var(--radius-badge)] type-caption whitespace-nowrap shrink-0 ${palette[tone]} ${className}`}
+      className={`inline-flex items-center justify-center h-[22px] px-2.5 rounded-[var(--radius-badge)] type-caption whitespace-nowrap shrink-0 ${palette[tone]} ${className}`}
     >
-      {icon && <span className="inline-flex items-center shrink-0">{icon}</span>}
       <span>{label}</span>
     </span>
   );
@@ -504,7 +511,7 @@ export function FormRow({
   children: ReactNode;
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-3 min-h-[34px]">
+    <div className="flex flex-wrap items-center gap-3 min-h-[var(--control-h-md)]">
       <div
         style={{ width: labelWidth }}
         className="type-subheadline font-semibold text-[var(--text-muted)] shrink-0"
@@ -602,8 +609,67 @@ export function AppleProgressBar({
 
 export function Kbd({ children }: { children: ReactNode }) {
   return (
-    <kbd className="inline-flex items-center justify-center h-[19px] px-1.5 rounded-[5px] bg-[var(--bg-control)] border border-[var(--border)] text-[10.5px] font-semibold text-[var(--text-muted)] leading-none select-none shrink-0">
+    <kbd className="inline-flex items-center justify-center h-[21px] px-1.5 rounded-[5px] bg-[var(--bg-control)] border border-[var(--border)] text-[11.5px] font-semibold text-[var(--text-muted)] leading-none select-none shrink-0">
       {children}
     </kbd>
+  );
+}
+
+/**
+ * Copyable ADB command code block used across review dialogs.
+ */
+export function AdbCommandBlock({
+  commands,
+  prefix = 'adb shell ',
+  copyLabel,
+  copiedLabel,
+  onCopied,
+  onCopyFailed,
+}: {
+  commands: string[];
+  prefix?: string;
+  copyLabel: string;
+  copiedLabel: string;
+  onCopied?: () => void;
+  onCopyFailed?: () => void;
+}) {
+  const [copied, setCopied] = useState(false);
+  const formatted = commands.map((cmd) => (prefix && !cmd.startsWith(prefix) ? `${prefix}${cmd}` : cmd));
+  const payload = formatted.join('\n');
+
+  const handleCopy = async () => {
+    try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error('Clipboard API unavailable');
+      }
+      await navigator.clipboard.writeText(payload);
+      setCopied(true);
+      onCopied?.();
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      onCopyFailed?.();
+    }
+  };
+
+  return (
+    <div className="rounded-[var(--radius-inner)] bg-[var(--bg-surface)] border border-[var(--border)] p-2.5 flex items-start gap-2.5">
+      <div className="flex-1 min-w-0 font-mono-code text-[12.5px] text-[var(--text-secondary)] break-all flex flex-col gap-1 py-0.5 select-text">
+        {formatted.map((line, idx) => (
+          <code key={`${idx}-${line}`} className="leading-relaxed">
+            {line}
+          </code>
+        ))}
+      </div>
+      <AppleButton
+        variant={copied ? 'toggle' : 'secondary'}
+        active={copied}
+        size="compact"
+        icon={copied ? <Check size={13} /> : <Copy size={13} className="text-[var(--text-muted)]" />}
+        onClick={() => void handleCopy()}
+        className="shrink-0"
+      >
+        {copied ? copiedLabel : copyLabel}
+      </AppleButton>
+    </div>
   );
 }

@@ -37,31 +37,37 @@ pub struct AppOpEntry {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum StandbyBucket {
+    Exempted,
     Active,
     WorkingSet,
     Frequent,
     Rare,
     Restricted,
+    Never,
 }
 
 impl StandbyBucket {
     pub const fn as_cli_name(self) -> &'static str {
         match self {
+            Self::Exempted => "exempted",
             Self::Active => "active",
             Self::WorkingSet => "working_set",
             Self::Frequent => "frequent",
             Self::Rare => "rare",
             Self::Restricted => "restricted",
+            Self::Never => "never",
         }
     }
 
     pub fn from_raw(raw: &str) -> Option<Self> {
         match raw.trim().to_ascii_lowercase().as_str() {
+            "exempted" | "5" => Some(Self::Exempted),
             "active" | "10" => Some(Self::Active),
             "working_set" | "20" => Some(Self::WorkingSet),
             "frequent" | "30" => Some(Self::Frequent),
             "rare" | "40" => Some(Self::Rare),
             "restricted" | "45" => Some(Self::Restricted),
+            "never" | "50" => Some(Self::Never),
             _ => None,
         }
     }
@@ -676,5 +682,17 @@ Hidden system packages:
             );
             assert_ne!(d1.apk_paths_hash, d2.apk_paths_hash);
         }
+    }
+
+    #[test]
+    fn parses_standby_buckets_including_exempted_and_restricted() {
+        assert_eq!(parse_standby_bucket("5\n"), Some(StandbyBucket::Exempted));
+        assert_eq!(
+            parse_standby_bucket("exempted"),
+            Some(StandbyBucket::Exempted)
+        );
+        assert_eq!(parse_standby_bucket("10"), Some(StandbyBucket::Active));
+        assert_eq!(parse_standby_bucket("45"), Some(StandbyBucket::Restricted));
+        assert_eq!(parse_standby_bucket("50"), Some(StandbyBucket::Never));
     }
 }

@@ -241,14 +241,60 @@ pub async fn execute_control_plan<T: AdbTransport + ?Sized>(
                     after_summary = if rt.granted { "granted" } else { "denied" }.into();
                 }
             }
-            ControlAction::SetAppOp { op, .. } => {
+            ControlAction::SetAppOp { op, mode } => {
                 if let Some(entry) = det.app_ops.iter().find(|o| o.op == op.as_cli_name()) {
                     after_summary.clone_from(&entry.effective_mode);
+                    if !entry
+                        .effective_mode
+                        .eq_ignore_ascii_case(mode.as_cli_name())
+                    {
+                        let msg = format!(
+                            "APPOPS_IGNORED: Device kept {} at '{}' instead of '{}'.",
+                            op.as_cli_name(),
+                            entry.effective_mode,
+                            mode.as_cli_name()
+                        );
+                        store.mark_item_failed(
+                            item_id,
+                            Some(&after_summary),
+                            Some(out.stdout.trim()),
+                            &msg,
+                        )?;
+                        store.update_operation_status(
+                            &op_id,
+                            JournalOperationStatus::PartialFailure,
+                            true,
+                        )?;
+                        return Err(CoreError::InvalidState(msg));
+                    }
                 }
             }
-            ControlAction::SetStandbyBucket { .. } => {
-                if let Some(b) = det.standby_bucket {
-                    after_summary = b.as_cli_name().into();
+            ControlAction::SetStandbyBucket { bucket } => {
+                if let Some(live_bucket) = det.standby_bucket {
+                    after_summary = live_bucket.as_cli_name().into();
+                    if live_bucket != *bucket {
+                        let msg = if live_bucket == appdock_android::StandbyBucket::Exempted {
+                            "STANDBY_EXEMPTED: App is system-exempted (Exempted / bucket 5); Android refused to move it to Restricted.".to_string()
+                        } else {
+                            format!(
+                                "STANDBY_IGNORED: Device kept Standby Bucket at '{}' instead of '{}'.",
+                                live_bucket.as_cli_name(),
+                                bucket.as_cli_name()
+                            )
+                        };
+                        store.mark_item_failed(
+                            item_id,
+                            Some(&after_summary),
+                            Some(out.stdout.trim()),
+                            &msg,
+                        )?;
+                        store.update_operation_status(
+                            &op_id,
+                            JournalOperationStatus::PartialFailure,
+                            true,
+                        )?;
+                        return Err(CoreError::InvalidState(msg));
+                    }
                 }
             }
             ControlAction::ClearCache | ControlAction::ClearData => {

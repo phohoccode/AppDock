@@ -132,14 +132,14 @@ export function ContextMenu({
                     onClose();
                     item.onSelect();
                   }}
-                  className={`w-full flex items-center gap-2.5 h-[34px] px-2.5 rounded-[var(--radius-control)] text-left text-[13px] font-medium transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                  className={`w-full flex items-center gap-2.5 h-[var(--control-h-md)] px-3 rounded-[var(--radius-control)] border text-left text-[14.5px] font-medium transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
                     item.danger
                       ? focused
-                        ? 'bg-[var(--danger-soft)] text-[var(--danger)]'
-                        : 'text-[var(--danger)] hover:bg-[var(--danger-soft)]'
+                        ? 'bg-[var(--danger-soft)] border-[color-mix(in_srgb,var(--danger)_30%,transparent)] text-[var(--danger)]'
+                        : 'border-transparent text-[var(--danger)] hover:bg-[var(--danger-soft)]'
                       : focused
-                        ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
-                        : 'text-[var(--text-primary)] hover:bg-[var(--bg-control)]'
+                        ? 'bg-[var(--accent-soft)] border-[var(--accent-border)] text-[var(--accent)]'
+                        : 'border-transparent text-[var(--text-primary)] hover:bg-[var(--bg-control)]'
                   }`}
                 >
                   {item.icon && (
