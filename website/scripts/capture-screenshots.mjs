@@ -935,7 +935,7 @@ async function main() {
       mobile: false,
     });
 
-    // 4. System Tools (Dark Mode — Pop-up Ad Finder + Device Health)
+    // 4. System Tools (Dark Mode — Pop-up Ad Finder)
     await clickByMatch('system');
     await sleep(500);
     await clickByMatch('pop-up ad');
@@ -943,10 +943,6 @@ async function main() {
     await clickByMatch('scan now', true);
     await sleep(450);
     await capture(cdp, 'system-dark.png');
-
-    await clickByMatch('device health');
-    await sleep(400);
-    await capture(cdp, 'system-health-dark.png');
 
     await clickByMatch('settings');
     await sleep(450);
