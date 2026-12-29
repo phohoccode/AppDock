@@ -2,15 +2,9 @@ export type Language = 'en' | 'vi';
 export type ThemeMode = 'system' | 'light' | 'dark';
 export type NavTab = 'apps' | 'system' | 'recovery' | 'profiles' | 'settings';
 export type SafetyMode = 'safe' | 'expert';
-export type CategoryFilter =
-  | 'all'
-  | 'launcher'
-  | 'safeToClean'
-  | 'risk'
-  | 'user'
-  | 'system'
-  | 'disabled'
-  | 'uninstalledForUser';
+export type CategoryFilter = 'all' | 'launcher' | 'safeToClean';
+export type OriginFilter = 'all' | 'user' | 'system';
+export type StatusFilter = 'all' | 'enabled' | 'disabled' | 'uninstalledForUser';
 export type SortColumn =
   | 'packageId'
   | 'apkSize'

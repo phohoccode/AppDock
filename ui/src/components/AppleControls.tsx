@@ -88,30 +88,34 @@ export const AppleButton = forwardRef<HTMLButtonElement, ButtonProps>(function A
 /**
  * Standardized Apple Icon Button for close, dismiss, and utility icon actions.
  */
-export function AppleIconButton({
-  size = 'default',
-  danger = false,
-  className = '',
-  children,
-  ...rest
-}: React.ButtonHTMLAttributes<HTMLButtonElement> & {
-  size?: 'sm' | 'default';
-  danger?: boolean;
-}) {
+export const AppleIconButton = forwardRef<
+  HTMLButtonElement,
+  React.ButtonHTMLAttributes<HTMLButtonElement> & {
+    size?: 'sm' | 'default';
+    danger?: boolean;
+    active?: boolean;
+  }
+>(function AppleIconButton(
+  { size = 'default', danger = false, active = false, className = '', children, ...rest },
+  ref,
+) {
   const dim = size === 'sm' ? 'h-[26px] w-[26px]' : 'h-[30px] w-[30px]';
-  const hover = danger
-    ? 'hover:bg-[var(--danger)] hover:text-white'
-    : 'hover:bg-[var(--bg-control)] hover:text-[var(--text-primary)]';
+  const stateCls = danger
+    ? 'text-[var(--text-muted)] hover:bg-[var(--danger)] hover:text-white'
+    : active
+      ? 'bg-[var(--accent-soft)] text-[var(--accent)] border border-[color-mix(in_srgb,var(--accent)_35%,transparent)]'
+      : 'text-[var(--text-muted)] hover:bg-[var(--bg-control)] hover:text-[var(--text-primary)]';
   return (
     <button
+      ref={ref}
       type="button"
-      className={`${dim} rounded-[var(--radius-badge)] inline-flex items-center justify-center text-[var(--text-muted)] ${hover} transition-colors duration-150 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.95] shrink-0 ${className}`}
+      className={`${dim} rounded-[var(--radius-badge)] inline-flex items-center justify-center ${stateCls} transition-colors duration-150 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.95] shrink-0 ${className}`}
       {...rest}
     >
       {children}
     </button>
   );
-}
+});
 
 /**
  * Custom Apple HIG Checkbox (zero native browser chrome — recessed dark surface in Dark Mode,
@@ -373,12 +377,14 @@ export function SegmentedControl<T extends string>({
   options,
   onChange,
   ariaLabel,
+  fullWidth = false,
 }: {
   layoutId: string;
   value: T;
   options: SegmentedOption<T>[];
   onChange: (v: T) => void;
   ariaLabel?: string;
+  fullWidth?: boolean;
 }) {
   const reduced = useAppStore((s) => s.reducedEffects);
 
@@ -399,7 +405,9 @@ export function SegmentedControl<T extends string>({
       role="tablist"
       aria-label={ariaLabel}
       onKeyDown={handleKeyDown}
-      className="inline-flex items-center h-[34px] p-[3px] rounded-[var(--radius-seg)] bg-[var(--bg-control)] gap-0.5 shrink-0"
+      className={`${
+        fullWidth ? 'flex w-full' : 'inline-flex shrink-0'
+      } items-center h-[34px] p-[3px] rounded-[var(--radius-seg)] bg-[var(--bg-control)] gap-0.5`}
     >
       {options.map((opt) => {
         const active = opt.value === value;
@@ -412,6 +420,8 @@ export function SegmentedControl<T extends string>({
             tabIndex={active ? 0 : -1}
             onClick={() => !active && onChange(opt.value)}
             className={`relative h-[28px] px-2.5 rounded-[var(--radius-control)] text-[13px] font-semibold leading-none whitespace-nowrap cursor-pointer transition-colors ${
+              fullWidth ? 'flex-1 inline-flex items-center justify-center' : ''
+            } ${
               active
                 ? 'text-[var(--text-primary)]'
                 : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'

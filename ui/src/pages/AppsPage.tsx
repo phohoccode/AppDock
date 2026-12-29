@@ -7,29 +7,33 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from 'react';
 import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   Bookmark,
-  Check,
+  Columns3,
   Database,
   Download,
   FolderOpen,
   Loader2,
+  MoreHorizontal,
   PanelRightClose,
   PanelRightOpen,
   Radar,
-  SlidersHorizontal,
+  RotateCcw,
   Smartphone,
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { desktopApi } from '../api/tauri';
-import { t, tierLabel, UAD_NG_NOTICE_EN, UAD_NG_NOTICE_VI } from '../lib/i18n';
+import { t, UAD_NG_NOTICE_EN, UAD_NG_NOTICE_VI } from '../lib/i18n';
 import { INSTANT_TRANSITION, SPRING_GENTLE } from '../lib/motion';
 import {
   clampInspectorWidth,
   DEFAULT_INSPECTOR_WIDTH,
   useAppStore,
 } from '../store/useAppStore';
-import type { ActionItemInput, CategoryFilter, ClassificationTier } from '../types/ipc';
+import type { ActionItemInput, ClassificationTier, SortColumn } from '../types/ipc';
 import {
   AppleButton,
   AppleCheckbox,
@@ -38,18 +42,11 @@ import {
   SegmentedControl,
 } from '../components/AppleControls';
 import { ColumnsPopover } from '../components/ColumnsPopover';
+import { ContextMenu, type ContextMenuItem } from '../components/ContextMenu';
+import { FilterPopover } from '../components/FilterPopover';
 import { PackageInspector } from '../components/PackageInspector';
 import { PackageTable } from '../components/PackageTable';
 import { SelectionBar } from '../components/SelectionBar';
-
-const TIERS: ClassificationTier[] = [
-  'recommended',
-  'optional',
-  'advanced',
-  'expert',
-  'unsafe',
-  'unknown',
-];
 
 const TIER_RANK: Record<ClassificationTier, number> = {
   recommended: 0,
@@ -102,6 +99,7 @@ export function AppsPage({
   const rows = useAppStore((s) => s.rows);
   const counts = useAppStore((s) => s.counts);
   const loadingPackages = useAppStore((s) => s.loadingPackages);
+  const loadingStorage = useAppStore((s) => s.loadingStorage);
   const setLoadingStorage = useAppStore((s) => s.setLoadingStorage);
   const storageOverview = useAppStore((s) => s.storageOverview);
   const setStorageOverview = useAppStore((s) => s.setStorageOverview);
@@ -113,21 +111,22 @@ export function AppsPage({
   const iconStates = useAppStore((s) => s.iconStates);
   const visibleColumns = useAppStore((s) => s.visibleColumns);
   const toggleTableColumn = useAppStore((s) => s.toggleTableColumn);
+  const resetLayout = useAppStore((s) => s.resetLayout);
   const searchQuery = useAppStore((s) => s.searchQuery);
   const setSearchQuery = useAppStore((s) => s.setSearchQuery);
   const categoryFilter = useAppStore((s) => s.categoryFilter);
   const setCategoryFilter = useAppStore((s) => s.setCategoryFilter);
+  const originFilter = useAppStore((s) => s.originFilter);
+  const statusFilter = useAppStore((s) => s.statusFilter);
   const tierFilters = useAppStore((s) => s.tierFilters);
-  const toggleTierFilter = useAppStore((s) => s.toggleTierFilter);
-  const showAdvancedFilters = useAppStore((s) => s.showAdvancedFilters);
-  const setShowAdvancedFilters = useAppStore((s) => s.setShowAdvancedFilters);
+  const riskOnly = useAppStore((s) => s.riskOnly);
   const sortCol = useAppStore((s) => s.sortCol);
   const sortAsc = useAppStore((s) => s.sortAsc);
+  const toggleSort = useAppStore((s) => s.toggleSort);
   const inspectorOpen = useAppStore((s) => s.inspectorOpen);
   const setInspectorOpen = useAppStore((s) => s.setInspectorOpen);
   const inspectorWidth = useAppStore((s) => s.inspectorWidth);
   const setInspectorWidth = useAppStore((s) => s.setInspectorWidth);
-  const selectAllSafeRecommended = useAppStore((s) => s.selectAllSafeRecommended);
   const reduced = useAppStore((s) => s.reducedEffects);
   const coverage = useAppStore((s) => s.coverage);
   const installedCatalogs = useAppStore((s) => s.installedCatalogs);
@@ -139,12 +138,15 @@ export function AppsPage({
   const [gplConsent, setGplConsent] = useState(false);
   const [findingAd, setFindingAd] = useState(false);
   const [draggingInspector, setDraggingInspector] = useState(false);
+  const [moreMenuPos, setMoreMenuPos] = useState<{ x: number; y: number } | null>(null);
+  const [columnsOpen, setColumnsOpen] = useState(false);
   const [viewportWidth, setViewportWidth] = useState<number>(() =>
     typeof window !== 'undefined' ? window.innerWidth : 1280,
   );
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const inspectorAsideRef = useRef<HTMLElement>(null);
+  const moreBtnRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     const onResize = () => setViewportWidth(window.innerWidth);
@@ -239,7 +241,14 @@ export function AppsPage({
     } finally {
       setLoadingStorage(false);
     }
-  }, [setLoadingStorage, setStorageOverview, setRiskSignals, visibleColumns.storage, toggleTableColumn, pushToast]);
+  }, [
+    setLoadingStorage,
+    setStorageOverview,
+    setRiskSignals,
+    visibleColumns.storage,
+    toggleTableColumn,
+    pushToast,
+  ]);
 
   // Listen for native Ctrl+K / Ctrl+F search focus shortcut
   useEffect(() => {
@@ -335,25 +344,28 @@ export function AppsPage({
     const qRaw = searchQuery.trim().toLowerCase();
     const qNorm = normalizeSearchText(searchQuery);
     const qCompact = compactSearchText(qNorm);
+
     const list = rows.filter((r) => {
-      let catOk = true;
-      if (categoryFilter === 'launcher') {
-        catOk = Boolean(r.hasLauncher);
-      } else if (categoryFilter === 'safeToClean') {
-        catOk = !r.safetyLocked && r.tier === 'recommended' && r.state === 'enabled';
-      } else if (categoryFilter === 'risk') {
-        catOk = riskPackageSet.has(r.packageId);
-      } else if (categoryFilter === 'user') {
-        catOk = r.origin === 'user';
-      } else if (categoryFilter === 'system') {
-        catOk = r.origin === 'system' || r.origin === 'updatedSystem';
-      } else if (categoryFilter === 'disabled') {
-        catOk = r.state === 'disabled';
-      } else if (categoryFilter === 'uninstalledForUser') {
-        catOk = r.state === 'uninstalledForUser';
+      // 1. Primary segmented tab
+      if (categoryFilter === 'launcher' && !r.hasLauncher) return false;
+      if (
+        categoryFilter === 'safeToClean' &&
+        (r.safetyLocked || r.tier !== 'recommended' || r.state !== 'enabled')
+      ) {
+        return false;
       }
-      if (!catOk) return false;
+
+      // 2. Composable Filter Popover groups
+      if (originFilter === 'user' && r.origin !== 'user') return false;
+      if (originFilter === 'system' && r.origin === 'user') return false;
+
+      if (statusFilter !== 'all' && r.state !== statusFilter) return false;
+
       if (categoryFilter !== 'safeToClean' && !tierFilters[r.tier]) return false;
+
+      if (riskOnly && !riskPackageSet.has(r.packageId)) return false;
+
+      // 3. Search
       if (!qRaw) return true;
       if (
         r.packageId.toLowerCase().includes(qRaw) ||
@@ -389,7 +401,9 @@ export function AppsPage({
             a.packageId.localeCompare(b.packageId);
           break;
         case 'apkSize':
-          ord = getApkBytes(a.packageId) - getApkBytes(b.packageId) || a.packageId.localeCompare(b.packageId);
+          ord =
+            getApkBytes(a.packageId) - getApkBytes(b.packageId) ||
+            a.packageId.localeCompare(b.packageId);
           break;
         case 'storage':
           ord =
@@ -422,7 +436,8 @@ export function AppsPage({
           );
           break;
         case 'state':
-          ord = STATE_RANK[a.state] - STATE_RANK[b.state] || a.packageId.localeCompare(b.packageId);
+          ord =
+            STATE_RANK[a.state] - STATE_RANK[b.state] || a.packageId.localeCompare(b.packageId);
           break;
         case 'tier':
           ord = TIER_RANK[a.tier] - TIER_RANK[b.tier] || a.packageId.localeCompare(b.packageId);
@@ -437,7 +452,10 @@ export function AppsPage({
     searchIndex,
     searchQuery,
     categoryFilter,
+    originFilter,
+    statusFilter,
     tierFilters,
+    riskOnly,
     sortCol,
     sortAsc,
     lang,
@@ -447,29 +465,121 @@ export function AppsPage({
     riskPackageSet,
   ]);
 
-  const segVal: CategoryFilter =
-    categoryFilter === 'uninstalledForUser' ? 'all' : categoryFilter;
-  const safeLabel =
-    safeToCleanCount > 0
-      ? `${t(lang, 'Safe to Clean', 'Nên dọn')} (${safeToCleanCount})`
-      : t(lang, 'Safe to Clean', 'Nên dọn');
+  const eligibleSafeIds = useMemo(
+    () =>
+      filteredRows
+        .filter((r) => !r.safetyLocked && r.tier === 'recommended' && r.state === 'enabled')
+        .map((r) => r.packageId),
+    [filteredRows],
+  );
+
+  // Secondary workspace tools cleanly tucked into the More Actions (...) menu
+  const workspaceMenuItems: ContextMenuItem[] = useMemo(() => {
+    const sortEntries: Array<{ col: SortColumn; en: string; vi: string }> = [
+      { col: 'packageId', en: 'Sort by Name', vi: 'Sắp xếp: Tên ứng dụng' },
+      { col: 'apkSize', en: 'Sort by APK Size', vi: 'Sắp xếp: Tệp APK' },
+      { col: 'storage', en: 'Sort by Storage', vi: 'Sắp xếp: Dung lượng' },
+      { col: 'state', en: 'Sort by Status', vi: 'Sắp xếp: Trạng thái' },
+      { col: 'tier', en: 'Sort by Safety', vi: 'Sắp xếp: Mức an toàn' },
+    ];
+
+    return [
+      {
+        id: 'ws-find-ad',
+        label: findingAd
+          ? t(lang, 'Detecting Active Ad...', 'Đang phân tích quảng cáo...')
+          : t(lang, 'Analyze Active Ad & Overlays', 'Phân tích quảng cáo nổi'),
+        icon: findingAd ? (
+          <Loader2 size={14} className="animate-spin text-[var(--accent)]" />
+        ) : (
+          <Radar size={14} className="text-[var(--warning)]" />
+        ),
+        disabled: !activeDevice || loadingPackages || findingAd,
+        onSelect: () => void handleQuickFindActiveAd(),
+      },
+      {
+        id: 'ws-measure-storage',
+        label: loadingStorage
+          ? t(lang, 'Measuring Storage & Risk...', 'Đang đo dung lượng & rủi ro...')
+          : storageOverview
+            ? t(lang, 'Refresh Storage & Risk', 'Đo lại dung lượng & rủi ro')
+            : t(lang, 'Measure Storage & Risk', 'Đo dung lượng & rủi ro'),
+        icon: <Database size={14} className="text-[var(--text-muted)]" />,
+        disabled: !activeDevice || loadingStorage || loadingPackages,
+        onSelect: () => void handleScanStorageAndRisk(),
+      },
+      {
+        id: 'ws-columns',
+        label: t(lang, 'Customize Columns & Density...', 'Tùy chỉnh cột & mật độ...'),
+        icon: <Columns3 size={14} className="text-[var(--text-muted)]" />,
+        dividerBefore: true,
+        onSelect: () => setColumnsOpen(true),
+      },
+      ...sortEntries.map((entry, i) => {
+        const isCurrent = sortCol === entry.col;
+        return {
+          id: `ws-sort-${entry.col}`,
+          label: lang === 'vi' ? entry.vi : entry.en,
+          icon: isCurrent ? (
+            sortAsc ? (
+              <ArrowUp size={13} className="text-[var(--accent)]" />
+            ) : (
+              <ArrowDown size={13} className="text-[var(--accent)]" />
+            )
+          ) : (
+            <ArrowUpDown size={13} className="text-[var(--text-muted)] opacity-60" />
+          ),
+          dividerBefore: i === 0,
+          onSelect: () => toggleSort(entry.col),
+        };
+      }),
+      {
+        id: 'ws-reset-layout',
+        label: t(lang, 'Reset Layout', 'Đặt lại bố cục'),
+        icon: <RotateCcw size={14} className="text-[var(--text-muted)]" />,
+        dividerBefore: true,
+        onSelect: () => resetLayout(),
+      },
+    ];
+  }, [
+    lang,
+    activeDevice,
+    loadingPackages,
+    findingAd,
+    loadingStorage,
+    storageOverview,
+    sortCol,
+    sortAsc,
+    handleQuickFindActiveAd,
+    handleScanStorageAndRisk,
+    toggleSort,
+    resetLayout,
+  ]);
+
+  const openMoreMenu = () => {
+    const r = moreBtnRef.current?.getBoundingClientRect();
+    if (!r) return;
+    setColumnsOpen(false);
+    setMoreMenuPos({ x: r.right - 230, y: r.bottom + 6 });
+  };
+
   const launcherLabel =
     launcherCount > 0
       ? `${t(lang, 'Home Screen', 'Màn hình chính')} (${launcherCount})`
       : t(lang, 'Home Screen', 'Màn hình chính');
-  const riskLabel =
-    riskCount > 0
-      ? `${t(lang, 'Ad / Risk', 'Nghi quảng cáo')} (${riskCount})`
-      : t(lang, 'Ad / Risk', 'Nghi quảng cáo');
+  const safeLabel =
+    safeToCleanCount > 0
+      ? `${t(lang, 'Safe to Clean', 'Nên dọn')} (${safeToCleanCount})`
+      : t(lang, 'Safe to Clean', 'Nên dọn');
 
   return (
     <div className="relative flex-1 min-w-0 h-full flex overflow-hidden">
       {/* Main Workspace Column */}
       <div className="flex-1 min-w-0 h-full flex flex-col px-5 py-4 overflow-hidden">
-        {/* Toolbar Row 1: Page Title + Stats + Utility Controls */}
-        <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
+        {/* Row 1: Calm Page Header + Compact Apple Icon Utilities */}
+        <div className="flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-baseline gap-2.5 min-w-0">
-            <h1 className="type-large-title text-[var(--text-primary)]">
+            <h1 className="type-large-title text-[var(--text-primary)] shrink-0">
               {t(lang, 'Apps', 'Ứng dụng')}
             </h1>
             <span className="type-subheadline text-[var(--text-muted)] tabular-nums truncate">
@@ -479,81 +589,80 @@ export function AppsPage({
             </span>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            <AppleButton
-              variant="secondary"
-              disabled={!activeDevice || loadingPackages || findingAd}
-              icon={
-                findingAd ? (
-                  <Loader2 size={14} className="animate-spin text-[var(--accent)]" />
-                ) : (
-                  <Radar size={14} className="text-[var(--warning)]" />
-                )
-              }
-              title={t(
-                lang,
-                'Identify the app currently showing on screen or drawing pop-up overlays.',
-                'Bắt nhanh ứng dụng đang hiển thị trên màn hình hoặc vẽ lớp phủ quảng cáo.',
-              )}
-              onClick={() => void handleQuickFindActiveAd()}
-            >
-              <span className="hidden xl:inline">{t(lang, 'Find Active Ad', 'Bắt quảng cáo')}</span>
-            </AppleButton>
-            <ColumnsPopover onLoadStorage={() => void handleScanStorageAndRisk()} />
-            <AppleButton
-              variant="secondary"
+          <div className="flex items-center gap-1 shrink-0">
+            <AppleIconButton
               disabled={!activeDevice || loadingPackages}
-              icon={<Bookmark size={14} className="text-[var(--text-muted)]" />}
+              aria-label={t(lang, 'Save State', 'Lưu trạng thái')}
               title={t(
                 lang,
-                'Save which apps are enabled or removed (does not back up app data).',
-                'Lưu danh sách trạng thái bật/tắt/gỡ ứng dụng (không sao lưu dữ liệu trong app).',
+                'Save State — records which apps are enabled or removed (does not back up app data)',
+                'Lưu trạng thái — ghi lại danh sách bật/tắt/gỡ ứng dụng (không sao lưu dữ liệu trong app)',
               )}
               onClick={() => void desktopApi.captureSnapshot('Saved state')}
             >
-              <span className="hidden lg:inline">{t(lang, 'Save State', 'Lưu trạng thái')}</span>
-            </AppleButton>
-            <AppleButton
-              variant="secondary"
-              icon={
-                inspectorOpen ? (
-                  <PanelRightClose size={14} className="text-[var(--text-muted)]" />
-                ) : (
-                  <PanelRightOpen size={14} className="text-[var(--text-muted)]" />
-                )
+              <Bookmark size={15} strokeWidth={1.9} />
+            </AppleIconButton>
+
+            <AppleIconButton
+              active={inspectorOpen}
+              aria-pressed={inspectorOpen}
+              aria-keyshortcuts="Control+I"
+              aria-label={
+                inspectorOpen
+                  ? t(lang, 'Hide Inspector', 'Ẩn chi tiết')
+                  : t(lang, 'Show Inspector', 'Hiện chi tiết')
               }
               title={
                 inspectorOpen
-                  ? t(lang, 'Hide Info (Ctrl+I)', 'Ẩn chi tiết (Ctrl+I)')
-                  : t(lang, 'Show Info (Ctrl+I)', 'Xem chi tiết (Ctrl+I)')
+                  ? t(lang, 'Hide Inspector (Ctrl+I)', 'Ẩn bảng chi tiết (Ctrl+I)')
+                  : t(lang, 'Show Inspector (Ctrl+I)', 'Hiện bảng chi tiết (Ctrl+I)')
               }
-              aria-keyshortcuts="Control+I"
               onClick={() => setInspectorOpen(!inspectorOpen)}
             >
-              <span className="hidden md:inline">
-                {inspectorOpen ? t(lang, 'Hide Info', 'Ẩn chi tiết') : t(lang, 'Show Info', 'Xem chi tiết')}
-              </span>
-            </AppleButton>
+              {inspectorOpen ? (
+                <PanelRightClose size={15} strokeWidth={1.9} />
+              ) : (
+                <PanelRightOpen size={15} strokeWidth={1.9} />
+              )}
+            </AppleIconButton>
+
+            <AppleIconButton
+              ref={moreBtnRef}
+              active={Boolean(moreMenuPos) || columnsOpen}
+              aria-haspopup="menu"
+              aria-expanded={Boolean(moreMenuPos)}
+              aria-label={t(lang, 'Workspace actions', 'Thao tác khác')}
+              title={t(
+                lang,
+                'More Actions — Analyze Ad, Columns, Sort, Reset Layout',
+                'Thao tác khác — Phân tích quảng cáo, Cột, Sắp xếp, Đặt lại bố cục',
+              )}
+              onClick={openMoreMenu}
+            >
+              <MoreHorizontal size={16} strokeWidth={2} />
+            </AppleIconButton>
+
+            <ColumnsPopover
+              hideTrigger
+              open={columnsOpen}
+              onOpenChange={setColumnsOpen}
+              anchorRef={moreBtnRef}
+              onLoadStorage={() => void handleScanStorageAndRisk()}
+            />
           </div>
         </div>
 
-        {/* Toolbar Row 2: Category Segmented Control + Expanding Search + Filters */}
+        {/* Row 2: 3 Primary Segmented Tabs + Flexible Search (Ctrl+K) + Filter Popover */}
         <div className="mt-3 flex flex-wrap items-center gap-2 shrink-0">
           <SegmentedControl
             layoutId="apps-category-pill"
-            ariaLabel={t(lang, 'Filter apps by category', 'Lọc ứng dụng theo nhóm')}
-            value={segVal}
+            ariaLabel={t(lang, 'Primary app views', 'Nhóm ứng dụng chính')}
+            value={categoryFilter}
             onChange={setCategoryFilter}
             options={[
               { value: 'all', label: t(lang, 'All', 'Tất cả') },
-              ...(launcherCount > 0 ? [{ value: 'launcher' as const, label: launcherLabel }] : []),
+              { value: 'launcher', label: launcherLabel },
               { value: 'safeToClean', label: safeLabel },
-              ...(riskCount > 0 || categoryFilter === 'risk'
-                ? [{ value: 'risk' as const, label: riskLabel }]
-                : []),
-              { value: 'user', label: t(lang, 'User', 'Người dùng') },
-              { value: 'system', label: t(lang, 'System', 'Hệ thống') },
-              { value: 'disabled', label: t(lang, 'Disabled', 'Đã tắt') },
             ]}
           />
 
@@ -565,79 +674,15 @@ export function AppsPage({
             ariaLabel={t(lang, 'Search apps', 'Tìm ứng dụng')}
             clearAriaLabel={t(lang, 'Clear search', 'Xóa tìm kiếm')}
             shortcutHint="Ctrl K"
-            className="flex-1 min-w-[180px]"
+            className="flex-1 min-w-[160px]"
           />
 
-          <div className="flex items-center gap-2 shrink-0">
-            <AppleButton
-              variant="toggle"
-              active={showAdvancedFilters}
-              icon={<SlidersHorizontal size={14} />}
-              onClick={() => setShowAdvancedFilters(!showAdvancedFilters)}
-            >
-              {t(lang, 'Filters', 'Bộ lọc')}
-            </AppleButton>
-
-            {categoryFilter === 'safeToClean' && safeToCleanCount > 0 && (
-              <AppleButton
-                variant="primary"
-                icon={<Check size={14} />}
-                onClick={() =>
-                  selectAllSafeRecommended(
-                    filteredRows
-                      .filter(
-                        (r) => !r.safetyLocked && r.tier === 'recommended' && r.state === 'enabled',
-                      )
-                      .map((r) => r.packageId),
-                  )
-                }
-              >
-                {t(lang, 'Select All Safe', 'Chọn tất cả mục an toàn')}
-              </AppleButton>
-            )}
-          </div>
+          <FilterPopover
+            riskCount={riskCount}
+            disabledCount={counts.disabled}
+            removedCount={counts.uninstalledForUser}
+          />
         </div>
-
-        {/* Collapsible Safety Tier Filter Bar */}
-        <AnimatePresence>
-          {showAdvancedFilters && (
-            <motion.div
-              key="advanced-tier-filters"
-              initial={reduced ? false : { opacity: 0, y: -4 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={reduced ? undefined : { opacity: 0, y: -4 }}
-              transition={reduced ? INSTANT_TRANSITION : SPRING_GENTLE}
-              className="shrink-0 mt-2 px-3 py-2 rounded-[var(--radius-panel)] apple-card-specular border flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[13px]"
-            >
-              <span className="type-footnote font-semibold text-[var(--text-muted)]">
-                {t(lang, 'Safety Levels:', 'Mức độ an toàn:')}
-              </span>
-              {TIERS.map((tier) => (
-                <AppleCheckbox
-                  key={tier}
-                  size="sm"
-                  checked={tierFilters[tier]}
-                  onChange={() => toggleTierFilter(tier)}
-                  label={tierLabel(tier, lang)}
-                  className="text-[var(--text-primary)]"
-                />
-              ))}
-              <span className="h-4 w-px bg-[var(--border)]" />
-              <AppleButton
-                variant="toggle"
-                size="compact"
-                active={categoryFilter === 'uninstalledForUser'}
-                onClick={() =>
-                  setCategoryFilter(
-                    categoryFilter === 'uninstalledForUser' ? 'all' : 'uninstalledForUser',
-                  )
-                }
-              >
-                {t(lang, 'Removed', 'Đã gỡ')} ({counts.uninstalledForUser})
-              </AppleButton>
-            </motion.div>
-          )}
-        </AnimatePresence>
 
         {/* Optional Community Catalog (UAD-NG) Onboarding Banner */}
         <AnimatePresence>
@@ -763,11 +808,24 @@ export function AppsPage({
           ) : (
             <>
               <PackageTable rows={filteredRows} onRequestDryRun={onRequestDryRun} />
-              <SelectionBar onRequestDryRun={onRequestDryRun} />
+              <SelectionBar
+                onRequestDryRun={onRequestDryRun}
+                eligibleSafeIds={eligibleSafeIds}
+              />
             </>
           )}
         </div>
       </div>
+
+      {/* Liquid Glass Workspace More Actions Menu */}
+      <ContextMenu
+        open={Boolean(moreMenuPos)}
+        x={moreMenuPos?.x ?? 0}
+        y={moreMenuPos?.y ?? 0}
+        ariaLabel={t(lang, 'Workspace actions', 'Thao tác khác')}
+        items={workspaceMenuItems}
+        onClose={() => setMoreMenuPos(null)}
+      />
 
       {/* Subtle Inspector Resize Handle (docked mode only — zero re-render drag) */}
       {inspectorOpen && !isNarrowDrawer && (
@@ -805,18 +863,30 @@ export function AppsPage({
         )}
       </AnimatePresence>
 
-      {/* Right Inspector (Docked Resizable Panel or Narrow Responsive Drawer) */}
-      <AnimatePresence initial={false}>
-        {inspectorOpen && (
+      {/* Right Inspector (Docked Resizable Panel expands workspace immediately on close; Narrow Drawer uses AnimatePresence) */}
+      {isNarrowDrawer ? (
+        <AnimatePresence initial={false}>
+          {inspectorOpen && (
+            <PackageInspector
+              key="inspector-drawer"
+              asideRef={inspectorAsideRef}
+              width={effectiveInspectorWidth}
+              isDrawer
+              onRequestDryRun={onRequestDryRun}
+            />
+          )}
+        </AnimatePresence>
+      ) : (
+        inspectorOpen && (
           <PackageInspector
-            key="inspector"
+            key="inspector-docked"
             asideRef={inspectorAsideRef}
             width={effectiveInspectorWidth}
-            isDrawer={isNarrowDrawer}
+            isDrawer={false}
             onRequestDryRun={onRequestDryRun}
           />
-        )}
-      </AnimatePresence>
+        )
+      )}
     </div>
   );
 }

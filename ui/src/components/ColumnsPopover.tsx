@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Columns3, Database, RotateCcw } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
@@ -27,8 +27,16 @@ const COLUMN_OPTIONS: Array<{
 
 export function ColumnsPopover({
   onLoadStorage,
+  open: controlledOpen,
+  onOpenChange,
+  anchorRef,
+  hideTrigger = false,
 }: {
   onLoadStorage: () => void;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  anchorRef?: RefObject<HTMLElement | null>;
+  hideTrigger?: boolean;
 }) {
   const lang = useAppStore((s) => s.lang);
   const visibleColumns = useAppStore((s) => s.visibleColumns);
@@ -43,29 +51,37 @@ export function ColumnsPopover({
   const storageOverview = useAppStore((s) => s.storageOverview);
   const reduced = useAppStore((s) => s.reducedEffects);
 
-  const [open, setOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const open = controlledOpen !== undefined ? controlledOpen : internalOpen;
+  const setOpen = (next: boolean | ((prev: boolean) => boolean)) => {
+    const resolved = typeof next === 'function' ? next(open) : next;
+    if (onOpenChange) onOpenChange(resolved);
+    if (controlledOpen === undefined) setInternalOpen(resolved);
+  };
+
   const [pos, setPos] = useState({ left: 16, top: 96 });
   const btnRef = useRef<HTMLButtonElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
-    if (!open || !btnRef.current) return;
-    const r = btnRef.current.getBoundingClientRect();
+    const anchor = anchorRef?.current ?? btnRef.current;
+    if (!open || !anchor) return;
+    const r = anchor.getBoundingClientRect();
     const pw = 268;
     const ph = 420;
     setPos({
       left: Math.max(8, Math.min(r.right - pw, window.innerWidth - pw - 8)),
       top: Math.max(8, Math.min(r.bottom + 6, window.innerHeight - ph - 8)),
     });
-  }, [open]);
+  }, [open, anchorRef]);
 
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {
       const target = e.target as Node;
+      const anchor = anchorRef?.current ?? btnRef.current;
       if (
-        btnRef.current &&
-        !btnRef.current.contains(target) &&
+        (!anchor || !anchor.contains(target)) &&
         (!popRef.current || !popRef.current.contains(target))
       ) {
         setOpen(false);
@@ -75,7 +91,7 @@ export function ColumnsPopover({
       if (e.key === 'Escape') {
         e.preventDefault();
         setOpen(false);
-        btnRef.current?.focus();
+        (anchorRef?.current ?? btnRef.current)?.focus();
       }
     };
     const onResize = () => setOpen(false);
@@ -87,27 +103,29 @@ export function ColumnsPopover({
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('resize', onResize);
     };
-  }, [open]);
+  }, [open, anchorRef]);
 
   const activeExtraCount = COLUMN_OPTIONS.filter((c) => visibleColumns[c.id]).length;
 
   return (
-    <div className="relative">
-      <AppleButton
-        ref={btnRef}
-        variant="toggle"
-        active={open}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        icon={<Columns3 size={14} />}
-        title={t(lang, 'Customize table columns & density', 'Tùy chỉnh cột hiển thị & mật độ bảng')}
-        onClick={() => setOpen((v) => !v)}
-      >
-        <span className="hidden sm:inline">{t(lang, 'Columns', 'Cột')}</span>
-        {activeExtraCount > 1 && (
-          <span className="tabular-nums text-[11px] opacity-80">({activeExtraCount})</span>
-        )}
-      </AppleButton>
+    <div className={hideTrigger ? 'contents' : 'relative'}>
+      {!hideTrigger && (
+        <AppleButton
+          ref={btnRef}
+          variant="toggle"
+          active={open}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          icon={<Columns3 size={14} />}
+          title={t(lang, 'Customize table columns & density', 'Tùy chỉnh cột hiển thị & mật độ bảng')}
+          onClick={() => setOpen((v) => !v)}
+        >
+          <span className="hidden sm:inline">{t(lang, 'Columns', 'Cột')}</span>
+          {activeExtraCount > 1 && (
+            <span className="tabular-nums text-[11px] opacity-80">({activeExtraCount})</span>
+          )}
+        </AppleButton>
+      )}
 
       {createPortal(
         <AnimatePresence>
@@ -132,6 +150,7 @@ export function ColumnsPopover({
                 <SegmentedControl
                   layoutId="table-density-pill"
                   ariaLabel={t(lang, 'Row density', 'Mật độ hàng')}
+                  fullWidth
                   value={tableDensity}
                   onChange={setTableDensity}
                   options={[

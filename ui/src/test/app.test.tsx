@@ -1082,7 +1082,7 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1440 });
   });
 
-  it('customizes table columns, density, sorting, and resets cleanly via Columns popover', async () => {
+  it('customizes table columns, density, sorting, and resets cleanly via Workspace More Actions -> Columns popover', async () => {
     const user = userEvent.setup();
     window.localStorage.clear();
     Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1440 });
@@ -1091,8 +1091,10 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     // Default columns include APK Size
     expect(screen.getByRole('button', { name: 'APK Size' })).toBeInTheDocument();
 
-    // Open Columns popover
-    await user.click(screen.getByRole('button', { name: /Columns/i }));
+    // Open Columns popover via Workspace More Actions (...) menu
+    await user.click(screen.getByRole('button', { name: /Workspace actions/i }));
+    const wsMenu = await screen.findByRole('menu', { name: /Workspace actions/i });
+    await user.click(within(wsMenu).getByRole('menuitem', { name: /Customize Columns/i }));
     const pop = await screen.findByRole('dialog', { name: /Table Columns & Density/i });
 
     // Switch density to Compact
@@ -1107,13 +1109,17 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     expect(screen.getByRole('button', { name: 'Version' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Type' })).toBeInTheDocument();
 
-    // Sort by APK Size
+    // Close popover and sort via Workspace More Actions menu
     await user.keyboard('{Escape}');
-    await user.click(screen.getByRole('button', { name: 'APK Size' }));
+    await user.click(screen.getByRole('button', { name: /Workspace actions/i }));
+    const sortMenu = await screen.findByRole('menu', { name: /Workspace actions/i });
+    await user.click(within(sortMenu).getByRole('menuitem', { name: /Sort by APK Size/i }));
     expect(useAppStore.getState().sortCol).toBe('apkSize');
 
-    // Reset Columns restores defaults
-    await user.click(screen.getByRole('button', { name: /Columns/i }));
+    // Re-open Columns popover and Reset Columns
+    await user.click(screen.getByRole('button', { name: /Workspace actions/i }));
+    const wsMenu2 = await screen.findByRole('menu', { name: /Workspace actions/i });
+    await user.click(within(wsMenu2).getByRole('menuitem', { name: /Customize Columns/i }));
     const pop2 = await screen.findByRole('dialog', { name: /Table Columns & Density/i });
     await user.click(within(pop2).getByRole('button', { name: /Reset Columns/i }));
     expect(useAppStore.getState().visibleColumns.version).toBe(false);
@@ -1495,7 +1501,7 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     });
   });
 
-  it('quick-filters Ad / Risk apps and runs Find Active Ad directly from AppsPage', async () => {
+  it('filters Ad / Risk apps via Filter Popover and runs Analyze Active Ad via Workspace More Actions', async () => {
     const user = userEvent.setup();
     vi.spyOn(desktopApi, 'findPopupAdCulprit').mockResolvedValue({
       focusedPackage: 'com.example.demo',
@@ -1514,17 +1520,87 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
 
     render(<App />);
 
-    // Ad / Risk segment appears automatically when signals exist
-    const riskTab = screen.getByRole('tab', { name: /Ad \/ Risk \(1\)/i });
-    await user.click(riskTab);
+    // Open Filter Popover and enable Risk Indicators filter
+    await user.click(screen.getByRole('button', { name: /Filters/i }));
+    const filterDialog = await screen.findByRole('dialog', { name: /Application Filters/i });
+    await user.click(within(filterDialog).getByRole('checkbox', { name: /Ad \/ Risk signals only/i }));
+
+    expect(screen.getByLabelText(/1 active filters/i)).toBeInTheDocument();
     expect(screen.getByText('Demo User App')).toBeInTheDocument();
     expect(screen.queryByText('Meta App Installer')).not.toBeInTheDocument();
 
-    // Quick Find Active Ad button focuses culprit and opens Inspector
-    await user.click(screen.getByRole('button', { name: /Find Active Ad/i }));
+    // Reset Filters restores full list
+    await user.click(within(filterDialog).getByRole('button', { name: /Reset Filters/i }));
+    expect(screen.queryByLabelText(/active filters/i)).not.toBeInTheDocument();
+    expect(screen.getByText('Meta App Installer')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+
+    // Run Analyze Active Ad via Workspace More Actions (...) menu
+    await user.click(screen.getByRole('button', { name: /Workspace actions/i }));
+    const wsMenu = await screen.findByRole('menu', { name: /Workspace actions/i });
+    await user.click(within(wsMenu).getByRole('menuitem', { name: /Analyze Active Ad/i }));
     await waitFor(() => {
       expect(useAppStore.getState().focusedPackage).toBe('com.example.demo');
       expect(useAppStore.getState().inspectorOpen).toBe(true);
     });
+  });
+
+  it('enforces Apple HIG Minimal Toolbar: 3 primary tabs, grouped Filter Popover, compact icon buttons, and contextual Safe Selection without protected apps', async () => {
+    const user = userEvent.setup();
+    const snapSpy = vi.spyOn(desktopApi, 'captureSnapshot').mockResolvedValue();
+
+    act(() => {
+      useAppStore.getState().setInspectorOpen(false);
+    });
+    render(<App />);
+
+    // 1. Primary segmented control has EXACTLY 3 tabs: All, Home Screen, Safe to Clean
+    const primaryTabs = screen.getByRole('tablist', { name: /Primary app views/i });
+    const tabs = within(primaryTabs).getAllByRole('tab');
+    expect(tabs).toHaveLength(3);
+    expect(tabs[0]).toHaveTextContent(/^All$/);
+    expect(tabs[1]).toHaveTextContent(/^Home Screen/);
+    expect(tabs[2]).toHaveTextContent(/^Safe to Clean/);
+
+    // 2. Select All Safe is NOT rendered on the All tab
+    expect(screen.queryByRole('button', { name: /Select All Safe/i })).not.toBeInTheDocument();
+
+    // 3. Compact icon buttons work with tooltips and aria-labels
+    await user.click(screen.getByRole('button', { name: 'Save State' }));
+    expect(snapSpy).toHaveBeenCalledWith('Saved state');
+    const toggleInspBtn = screen.getByRole('button', { name: 'Show Inspector' });
+    await user.click(toggleInspBtn);
+    expect(useAppStore.getState().inspectorOpen).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Hide Inspector' }));
+    expect(useAppStore.getState().inspectorOpen).toBe(false);
+
+    // 4. Filter Popover exposes all 4 groups, counts active filters, and resets cleanly
+    await user.click(screen.getByRole('button', { name: /Filters/i }));
+    const pop = await screen.findByRole('dialog', { name: /Application Filters/i });
+    expect(within(pop).getByText(/Application Type/i)).toBeInTheDocument();
+    expect(within(pop).getByText(/^Status$/i)).toBeInTheDocument();
+    expect(within(pop).getByText(/Safety Classification/i)).toBeInTheDocument();
+    expect(within(pop).getByText(/Risk Indicators/i)).toBeInTheDocument();
+
+    await user.click(within(pop).getByRole('tab', { name: 'User' }));
+    await user.click(within(pop).getByRole('button', { name: 'Active' }));
+    expect(screen.getByLabelText(/2 active filters/i)).toBeInTheDocument();
+    expect(screen.getByText('Demo User App')).toBeInTheDocument();
+    expect(screen.queryByText('Meta App Installer')).not.toBeInTheDocument();
+
+    await user.click(within(pop).getByRole('button', { name: /Reset Filters/i }));
+    await user.keyboard('{Escape}');
+
+    // 5. Switching to Safe to Clean tab reveals contextual bottom selection bar; protected & unknown apps are NEVER selected
+    await user.click(tabs[2]);
+    const safeRegion = await screen.findByRole('region', { name: /Safe to clean suggestions/i });
+    await user.click(within(safeRegion).getByRole('button', { name: /Select All Safe/i }));
+
+    // Also try passing locked 'android' directly to selectAllSafeRecommended -> store guard MUST block it
+    act(() => {
+      useAppStore.getState().selectAllSafeRecommended(['android', 'com.example.demo']);
+    });
+    expect(useAppStore.getState().selectedPackages).toEqual({ 'com.facebook.system': true });
+    expect(screen.getByRole('region', { name: /Selected apps actions/i })).toBeInTheDocument();
   });
 });

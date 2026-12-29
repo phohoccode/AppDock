@@ -26,6 +26,7 @@ import type {
   NavTab,
   NoticeDto,
   OptionalColumnId,
+  OriginFilter,
   PackageDeltaDto,
   PackageDetailsDto,
   PackageDetailsErrorDto,
@@ -40,6 +41,7 @@ import type {
   SnapshotDiffDto,
   SnapshotDto,
   SortColumn,
+  StatusFilter,
   StorageOverviewDto,
   TableColumnVisibility,
   TableColumnWidths,
@@ -321,8 +323,10 @@ export interface AppStoreState {
   // Filters & Sort
   searchQuery: string;
   categoryFilter: CategoryFilter;
+  originFilter: OriginFilter;
+  statusFilter: StatusFilter;
   tierFilters: Record<ClassificationTier, boolean>;
-  showAdvancedFilters: boolean;
+  riskOnly: boolean;
   sortCol: SortColumn;
   sortAsc: boolean;
 
@@ -391,8 +395,11 @@ export interface AppStoreState {
   setLoadingPackages: (v: boolean) => void;
   setSearchQuery: (q: string) => void;
   setCategoryFilter: (f: CategoryFilter) => void;
+  setOriginFilter: (f: OriginFilter) => void;
+  setStatusFilter: (f: StatusFilter) => void;
   toggleTierFilter: (tier: ClassificationTier) => void;
-  setShowAdvancedFilters: (v: boolean) => void;
+  setRiskOnly: (v: boolean) => void;
+  resetFilters: () => void;
   toggleSort: (col: SortColumn) => void;
   toggleSelectPackage: (pid: string) => void;
   selectAllSafeRecommended: (visibleIds: string[]) => void;
@@ -491,8 +498,10 @@ export function createInitialStoreState(overrides?: Partial<PersistedPrefs>) {
 
     searchQuery: '',
     categoryFilter: 'all' as CategoryFilter,
+    originFilter: 'all' as OriginFilter,
+    statusFilter: 'all' as StatusFilter,
     tierFilters: { ...DEFAULT_TIER_FILTERS },
-    showAdvancedFilters: false,
+    riskOnly: false,
     sortCol: 'packageId' as SortColumn,
     sortAsc: true,
 
@@ -581,12 +590,21 @@ export const useAppStore = create<AppStoreState>((set) => ({
   setLoadingPackages: (loadingPackages) => set({ loadingPackages }),
   setSearchQuery: (searchQuery) => set({ searchQuery }),
   setCategoryFilter: (categoryFilter) => set({ categoryFilter }),
+  setOriginFilter: (originFilter) => set({ originFilter }),
+  setStatusFilter: (statusFilter) => set({ statusFilter }),
   toggleTierFilter: (tier) =>
     set((s) => ({
       tierFilters: { ...s.tierFilters, [tier]: !s.tierFilters[tier] },
       categoryFilter: s.categoryFilter === 'safeToClean' ? 'all' : s.categoryFilter,
     })),
-  setShowAdvancedFilters: (showAdvancedFilters) => set({ showAdvancedFilters }),
+  setRiskOnly: (riskOnly) => set({ riskOnly }),
+  resetFilters: () =>
+    set({
+      originFilter: 'all',
+      statusFilter: 'all',
+      tierFilters: { ...DEFAULT_TIER_FILTERS },
+      riskOnly: false,
+    }),
   toggleSort: (col) =>
     set((s) =>
       s.sortCol === col ? { sortAsc: !s.sortAsc } : { sortCol: col, sortAsc: true },
@@ -602,8 +620,15 @@ export const useAppStore = create<AppStoreState>((set) => ({
     }),
   selectAllSafeRecommended: (visibleIds) =>
     set((s) => {
+      const rowById = new Map(s.rows.map((r) => [r.packageId, r]));
       const next = { ...s.selectedPackages };
-      for (const id of visibleIds) next[id] = true;
+      for (const id of visibleIds) {
+        const row = rowById.get(id);
+        if (!row || row.safetyLocked || row.tier !== 'recommended' || row.state !== 'enabled') {
+          continue;
+        }
+        next[id] = true;
+      }
       return { selectedPackages: next };
     }),
   clearSelection: () => set({ selectedPackages: {} }),

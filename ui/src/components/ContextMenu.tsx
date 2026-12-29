@@ -114,7 +114,7 @@ export function ContextMenu({
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={reduced ? undefined : { opacity: 0, scale: 0.96, y: -4 }}
           transition={reduced ? INSTANT_TRANSITION : SPRING_SNAPPY}
-          className="apple-glass-popover fixed z-50 min-w-[216px] rounded-[var(--radius-menu)] border p-1.5 select-none"
+          className="apple-glass-popover fixed z-50 min-w-[238px] rounded-[var(--radius-menu)] border p-1.5 select-none"
         >
           {items.map((item, idx) => {
             const focused = idx === activeIndex;
