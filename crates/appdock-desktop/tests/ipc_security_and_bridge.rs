@@ -17,14 +17,16 @@ use appdock_android::{PackageInstallState, PackageOrigin};
 use appdock_classify::ClassificationEngine;
 use appdock_core::compute_icon_cache_key_scoped;
 use appdock_desktop::bridge::{BackendCmd, DesktopController, EventSink, IconStore};
-use appdock_desktop::dto::{ActionItemInput, DryRunRequestInput, ExecutePlanInput};
+use appdock_desktop::dto::{
+    ActionItemInput, DryRunRequestInput, ExecutePlanInput, ExportProfileInput,
+};
 use appdock_store::AppDockStore;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::mpsc;
+use tokio::sync::{broadcast, mpsc};
 
 #[derive(Clone)]
 struct MockPkg {
@@ -40,6 +42,11 @@ struct MockAdbState {
     pkgs: BTreeMap<String, MockPkg>,
     mutations: Vec<String>,
     mutation_delay_ms: u64,
+    fail_inspect: bool,
+    drop_on_pkg: Option<String>,
+    device_online: bool,
+    tcpip_ports: Vec<u16>,
+    track_tx: broadcast::Sender<String>,
 }
 
 impl MockAdbState {
@@ -59,6 +66,14 @@ impl MockAdbState {
                 origin: PackageOrigin::System,
                 state: PackageInstallState::Enabled,
                 base_apk: "/system/app/MetaStub/base.apk".into(),
+            },
+        );
+        pkgs.insert(
+            "com.google.android.youtube".into(),
+            MockPkg {
+                origin: PackageOrigin::UpdatedSystem,
+                state: PackageInstallState::Enabled,
+                base_apk: "/data/app/YouTube/base.apk".into(),
             },
         );
         pkgs.insert(
@@ -101,6 +116,7 @@ impl MockAdbState {
                 base_apk: "/system/app/WebView/base.apk".into(),
             },
         );
+        let (track_tx, _) = broadcast::channel(16);
         Self {
             physical_serial: "IPC_TEST_SERIAL".into(),
             transport_serial: "IPC_TEST_SERIAL".into(),
@@ -108,7 +124,22 @@ impl MockAdbState {
             pkgs,
             mutations: Vec::new(),
             mutation_delay_ms: 0,
+            fail_inspect: false,
+            drop_on_pkg: None,
+            device_online: true,
+            tcpip_ports: Vec::new(),
+            track_tx,
         }
+    }
+
+    fn devices_l_payload(&self) -> String {
+        if !self.device_online {
+            return String::new();
+        }
+        format!(
+            "{} device product:CPH2251 model:CPH2251 device:OP4F57L1\n",
+            self.transport_serial
+        )
     }
 }
 
@@ -167,6 +198,9 @@ fn render_scan(pkgs: &BTreeMap<String, MockPkg>, filter: Option<&str>) -> String
         } else {
             let _ = writeln!(sys, "package:{name}");
         }
+        if p.origin == PackageOrigin::UpdatedSystem {
+            let _ = writeln!(user3, "package:{name}");
+        }
         if p.state != PackageInstallState::UninstalledForUser {
             let _ = writeln!(inst, "package:{name}");
         }
@@ -178,28 +212,34 @@ fn render_scan(pkgs: &BTreeMap<String, MockPkg>, filter: Option<&str>) -> String
     format!("{all_u}{user3}{inst}{dis}{sys}")
 }
 
-fn handle_shell(st: &Arc<Mutex<MockAdbState>>, cmd: &str) -> (String, u8, u64) {
+fn handle_shell(st: &Arc<Mutex<MockAdbState>>, cmd: &str) -> Option<(String, u8, u64)> {
     let mut guard = st.lock().unwrap();
+    if cmd.contains("dumpsys package") {
+        if guard.fail_inspect {
+            return None;
+        }
+        return Some(("versionName=1.0\nversionCode=1\n".into(), 0, 0));
+    }
     if cmd.contains("echo S1=$(getprop ro.serialno)") {
         let s = guard.physical_serial.clone();
-        return (format!("S1={s}\nS2={s}\n"), 0, 0);
+        return Some((format!("S1={s}\nS2={s}\n"), 0, 0));
     }
     if cmd.contains("ro.product.manufacturer") {
         let out = format!(
             "SERIAL={}\nBOOTSER={}\nMFR=OPPO\nBRAND=OPPO\nMODEL=CPH2251\nMKT=OPPO Reno6 5G\nOPPO_MKT=OPPO Reno6 5G\nREL=13\nSDK=33\nFP=OPPO/CPH2251/OP4F57L1:13/TP1A/1:user/release-keys\nDISP=CPH2251_11_F.45\nLOCALE=vi-VN\nCOLOROS=V13.1\nlevel: 85\n",
             guard.physical_serial, guard.physical_serial
         );
-        return (out, 0, 0);
+        return Some((out, 0, 0));
     }
     if cmd.contains("pm list users") {
-        return (
+        return Some((
             "===FG===\n0\n===USERS===\nUsers:\n\tUserInfo{0:Owner:c13} running\n".into(),
             0,
             0,
-        );
+        ));
     }
     if cmd.contains("ACCESS:") {
-        return ("ACCESS:0:OK\n".into(), 0, 0);
+        return Some(("ACCESS:0:OK\n".into(), 0, 0));
     }
     if cmd.contains("===HOME_ACTIVE===") {
         let out = format!(
@@ -212,18 +252,27 @@ fn handle_shell(st: &Arc<Mutex<MockAdbState>>, cmd: &str) -> (String, u8, u64) {
             ===DIALER===\n===SMS===\n===ACCESSIBILITY===\nnull\n",
             guard.active_ime, guard.active_ime
         );
-        return (out, 0, 0);
+        return Some((out, 0, 0));
     }
     if cmd.contains("===ALL_U===") {
         let first_pm = cmd.split(';').nth(1).unwrap_or("");
-        let last_tok = first_pm.split_whitespace().last().unwrap_or("");
-        let filter = if last_tok.starts_with('\'') && last_tok.ends_with('\'') && last_tok.len() > 2
-        {
-            Some(&last_tok[1..last_tok.len() - 1])
+        let last_tok = first_pm
+            .split_whitespace()
+            .last()
+            .unwrap_or("")
+            .trim_matches('\'');
+        let filter = if last_tok.contains('.') || last_tok == "android" {
+            Some(last_tok)
         } else {
             None
         };
-        return (render_scan(&guard.pkgs, filter), 0, 0);
+        if let Some(target) = filter
+            && guard.drop_on_pkg.as_deref() == Some(target)
+            && guard.mutations.iter().any(|m| m.contains(target))
+        {
+            return None;
+        }
+        return Some((render_scan(&guard.pkgs, filter), 0, 0));
     }
     if cmd.starts_with("pm disable-user") {
         guard.mutations.push(cmd.to_string());
@@ -232,16 +281,19 @@ fn handle_shell(st: &Arc<Mutex<MockAdbState>>, cmd: &str) -> (String, u8, u64) {
             .last()
             .unwrap_or("")
             .trim_matches('\'');
+        if guard.drop_on_pkg.as_deref() == Some(pkg) {
+            return None;
+        }
         let delay = guard.mutation_delay_ms;
         if let Some(p) = guard.pkgs.get_mut(pkg) {
             p.state = PackageInstallState::Disabled;
-            return (
+            return Some((
                 format!("Package {pkg} new state: disabled-user\n"),
                 0,
                 delay,
-            );
+            ));
         }
-        return ("Error: not found\n".into(), 1, 0);
+        return Some(("Error: not found\n".into(), 1, 0));
     }
     if cmd.starts_with("pm uninstall") {
         guard.mutations.push(cmd.to_string());
@@ -250,14 +302,23 @@ fn handle_shell(st: &Arc<Mutex<MockAdbState>>, cmd: &str) -> (String, u8, u64) {
             .last()
             .unwrap_or("")
             .trim_matches('\'');
+        if guard.drop_on_pkg.as_deref() == Some(pkg) {
+            return None;
+        }
         let delay = guard.mutation_delay_ms;
         if let Some(p) = guard.pkgs.get_mut(pkg) {
-            p.state = PackageInstallState::UninstalledForUser;
-            return ("Success\n".into(), 0, delay);
+            if p.origin == PackageOrigin::UpdatedSystem {
+                p.origin = PackageOrigin::System;
+                p.base_apk = "/system/app/YouTube/base.apk".into();
+                p.state = PackageInstallState::Enabled;
+            } else {
+                p.state = PackageInstallState::UninstalledForUser;
+            }
+            return Some(("Success\n".into(), 0, delay));
         }
-        return ("Failure\n".into(), 1, 0);
+        return Some(("Failure\n".into(), 1, 0));
     }
-    (String::new(), 0, 0)
+    Some((String::new(), 0, 0))
 }
 
 async fn spawn_mock_adb(state: Arc<Mutex<MockAdbState>>) -> u16 {
@@ -277,10 +338,20 @@ async fn spawn_mock_adb(state: Arc<Mutex<MockAdbState>>) -> u16 {
                 }
                 if req == "host:devices-l" {
                     let _ = stream.write_all(b"OKAY").await;
-                    let serial = st.lock().unwrap().transport_serial.clone();
-                    let line =
-                        format!("{serial} device product:CPH2251 model:CPH2251 device:OP4F57L1\n");
+                    let line = st.lock().unwrap().devices_l_payload();
                     write_frame(&mut stream, line.as_bytes()).await;
+                    return;
+                }
+                if req == "host:track-devices-l" {
+                    let _ = stream.write_all(b"OKAY").await;
+                    let (initial, mut rx) = {
+                        let g = st.lock().unwrap();
+                        (g.devices_l_payload(), g.track_tx.subscribe())
+                    };
+                    write_frame(&mut stream, initial.as_bytes()).await;
+                    while let Ok(frame) = rx.recv().await {
+                        write_frame(&mut stream, frame.as_bytes()).await;
+                    }
                     return;
                 }
                 if req.ends_with(":features") || req == "host:features" {
@@ -293,16 +364,29 @@ async fn spawn_mock_adb(state: Arc<Mutex<MockAdbState>>) -> u16 {
                     let Some(cmd_req) = read_req(&mut stream).await else {
                         return;
                     };
+                    if let Some(port_str) = cmd_req.strip_prefix("tcpip:") {
+                        let _ = stream.write_all(b"OKAY").await;
+                        if let Ok(p) = port_str.parse::<u16>() {
+                            st.lock().unwrap().tcpip_ports.push(p);
+                            let msg = format!("restarting in TCP mode port: {p}\n");
+                            let _ = stream.write_all(msg.as_bytes()).await;
+                        }
+                        let _ = stream.shutdown().await;
+                        return;
+                    }
                     if let Some(shell_cmd) = cmd_req
                         .strip_prefix("shell,v2,raw:")
                         .or_else(|| cmd_req.strip_prefix("shell,v2:"))
                     {
                         let _ = stream.write_all(b"OKAY").await;
-                        let (stdout, code, delay) = handle_shell(&st, shell_cmd);
-                        if delay > 0 {
-                            tokio::time::sleep(Duration::from_millis(delay)).await;
+                        if let Some((stdout, code, delay)) = handle_shell(&st, shell_cmd) {
+                            if delay > 0 {
+                                tokio::time::sleep(Duration::from_millis(delay)).await;
+                            }
+                            write_shell_v2(&mut stream, &stdout, code).await;
+                        } else {
+                            let _ = stream.shutdown().await;
                         }
-                        write_shell_v2(&mut stream, &stdout, code).await;
                     }
                 }
             });
@@ -350,7 +434,7 @@ async fn untrusted_frontend_ipc_cannot_bypass_safety_replay_or_inject_commands()
 
     ctrl.send(BackendCmd::RefreshDevices).unwrap();
     let loaded = wait_event(&mut rx, "appdock://packages-loaded").await;
-    assert_eq!(loaded["rows"].as_array().unwrap().len(), 7);
+    assert_eq!(loaded["rows"].as_array().unwrap().len(), 8);
 
     // 1. Forged `plan_id` -> MUST fail with 0 ADB mutations
     let forged = ctrl
@@ -580,4 +664,531 @@ fn icon_protocol_blocks_path_traversal_and_serves_only_registered_pngs() {
         .read_png_bytes_strict(&format!("/{valid_key}"))
         .expect("registered icon must serve");
     assert_eq!(served, fake_png);
+}
+
+#[tokio::test]
+async fn authoritative_last_packages_syncs_all_consumers_immediately_after_batch_without_refresh() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let mock = Arc::new(Mutex::new(MockAdbState::new()));
+    let port = spawn_mock_adb(Arc::clone(&mock)).await;
+    let adb = Arc::new(AdbClient::new(
+        format!("127.0.0.1:{port}"),
+        None,
+        AdbLimits::default(),
+    ));
+    let store = AppDockStore::open_in_memory().unwrap();
+    let classify = ClassificationEngine::with_cleanroom_baseline().unwrap();
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let ctrl = DesktopController::spawn_for_tests(
+        adb,
+        store,
+        classify,
+        None,
+        Arc::new(RecordingSink { tx }),
+    );
+
+    ctrl.send(BackendCmd::RefreshDevices).unwrap();
+    wait_event(&mut rx, "appdock://packages-loaded").await;
+
+    // 1. Capture baseline snapshot BEFORE mutation
+    ctrl.send(BackendCmd::CaptureSnapshot {
+        label: "Before batch".into(),
+    })
+    .unwrap();
+    let hist = wait_event(&mut rx, "appdock://history-loaded").await;
+    let snap_id = hist["snapshots"][0]["snapshotId"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    // 2. Disable com.facebook.system — do NOT call RefreshDevices afterwards!
+    let plan = ctrl
+        .build_dry_run(DryRunRequestInput {
+            mode: "safe".into(),
+            downgrade_system_uninstall: true,
+            items: vec![ActionItemInput {
+                package_id: "com.facebook.system".into(),
+                action: "disable".into(),
+            }],
+        })
+        .await
+        .unwrap();
+    ctrl.execute_plan(ExecutePlanInput {
+        plan_id: plan.plan_id,
+        expert_mode_acknowledged: false,
+        system_uninstall_acknowledged: false,
+        user_data_loss_acknowledged: false,
+        capture_snapshot_first: false,
+    })
+    .await
+    .unwrap();
+
+    let delta = wait_event(&mut rx, "appdock://package-delta").await;
+    assert_eq!(delta["packageId"], "com.facebook.system");
+    assert_eq!(delta["state"], "disabled");
+
+    // Consumer A: Snapshot Diff MUST immediately detect com.facebook.system changed!
+    let diff = ctrl.diff_snapshot(snap_id).await.unwrap();
+    assert_eq!(diff.state_changes.len(), 1);
+    assert_eq!(diff.state_changes[0].package_id, "com.facebook.system");
+    assert_eq!(diff.state_changes[0].live_state, "Disabled");
+    assert_eq!(diff.state_changes[0].snapshot_state, "Enabled");
+
+    // Consumer B: Emergency Recovery Scripts MUST include newly disabled app!
+    let scripts_dir = dir.path().join("recovery");
+    ctrl.send(BackendCmd::ExportRecoveryScripts {
+        dest_dir: scripts_dir.clone(),
+    })
+    .unwrap();
+    let script_notice = wait_event(&mut rx, "appdock://notice").await;
+    assert_eq!(script_notice["level"], "success");
+    let bat = std::fs::read_to_string(scripts_dir.join("appdock_recovery_IPC_TEST_SERIAL_u0.bat"))
+        .unwrap();
+    assert!(bat.contains("pm enable --user 0 com.facebook.system"));
+
+    // Consumer C: Export Profile (current setup) MUST capture newly disabled app!
+    let prof_path = dir.path().join("cleanup.appdock-profile.json");
+    ctrl.send(BackendCmd::ExportProfile {
+        input: ExportProfileInput {
+            name: "Post-Batch".into(),
+            description: "Authoritative test".into(),
+            dest_path: prof_path.to_string_lossy().to_string(),
+            selected_only: None,
+        },
+    })
+    .unwrap();
+    let prof_notice = wait_event(&mut rx, "appdock://notice").await;
+    assert_eq!(prof_notice["level"], "success");
+    let prof_raw = std::fs::read_to_string(&prof_path).unwrap();
+    assert!(prof_raw.contains("com.facebook.system"));
+
+    // Consumer D: Profile Evaluation MUST recognize com.facebook.system is already satisfied!
+    let eval = ctrl.load_profile(prof_path).await.unwrap();
+    assert_eq!(eval.already_satisfied_count, 1);
+    assert_eq!(eval.ready_count, 0);
+
+    // Consumer E: Reclassification MUST preserve post-batch disabled state (never revert rows)!
+    ctrl.send(BackendCmd::SetExternalCatalogEnabled { enabled: false })
+        .unwrap();
+    let recls = wait_event(&mut rx, "appdock://packages-reclassified").await;
+    let fb_row = recls["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["packageId"] == "com.facebook.system")
+        .unwrap();
+    assert_eq!(fb_row["state"], "disabled");
+}
+
+#[tokio::test]
+async fn disconnect_mid_batch_never_fabricates_state_and_reconcile_syncs_authoritatively() {
+    let mock = Arc::new(Mutex::new(MockAdbState::new()));
+    let port = spawn_mock_adb(Arc::clone(&mock)).await;
+    let adb = Arc::new(AdbClient::new(
+        format!("127.0.0.1:{port}"),
+        None,
+        AdbLimits::default(),
+    ));
+    let store = AppDockStore::open_in_memory().unwrap();
+    let classify = ClassificationEngine::with_cleanroom_baseline().unwrap();
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let ctrl = DesktopController::spawn_for_tests(
+        adb,
+        store,
+        classify,
+        None,
+        Arc::new(RecordingSink { tx }),
+    );
+
+    ctrl.send(BackendCmd::RefreshDevices).unwrap();
+    wait_event(&mut rx, "appdock://packages-loaded").await;
+
+    // Step 1 succeeds (`com.facebook.system`), Step 2 drops socket mid-command (`com.example.extra`)
+    let plan = ctrl
+        .build_dry_run(DryRunRequestInput {
+            mode: "safe".into(),
+            downgrade_system_uninstall: true,
+            items: vec![
+                ActionItemInput {
+                    package_id: "com.facebook.system".into(),
+                    action: "disable".into(),
+                },
+                ActionItemInput {
+                    package_id: "com.example.extra".into(),
+                    action: "disable".into(),
+                },
+            ],
+        })
+        .await
+        .unwrap();
+
+    mock.lock().unwrap().drop_on_pkg = Some("com.example.extra".into());
+    ctrl.execute_plan(ExecutePlanInput {
+        plan_id: plan.plan_id,
+        expert_mode_acknowledged: false,
+        system_uninstall_acknowledged: false,
+        user_data_loss_acknowledged: false,
+        capture_snapshot_first: false,
+    })
+    .await
+    .unwrap();
+
+    let fin = wait_event(&mut rx, "appdock://batch-finished").await;
+    assert_eq!(fin["status"], "interrupted");
+    assert_eq!(fin["succeeded"], 1);
+    assert!(fin["unresolvedJournalCount"].as_u64().unwrap() >= 1);
+
+    // Reclassify: com.facebook.system MUST be disabled, com.example.extra MUST still be enabled
+    // (never fabricated as disabled while unverified!).
+    ctrl.send(BackendCmd::SetExternalCatalogEnabled { enabled: false })
+        .unwrap();
+    let recls = wait_event(&mut rx, "appdock://packages-reclassified").await;
+    let rows = recls["rows"].as_array().unwrap();
+    assert_eq!(
+        rows.iter()
+            .find(|r| r["packageId"] == "com.facebook.system")
+            .unwrap()["state"],
+        "disabled"
+    );
+    assert_eq!(
+        rows.iter()
+            .find(|r| r["packageId"] == "com.example.extra")
+            .unwrap()["state"],
+        "enabled"
+    );
+
+    // Simulate reconnect + reconcile: device still had com.example.extra enabled -> reconciled cleanly
+    mock.lock().unwrap().drop_on_pkg = None;
+    ctrl.send(BackendCmd::ReconcileJournal).unwrap();
+    let rec_ev = wait_event(&mut rx, "appdock://journal-reconciled").await;
+    assert_eq!(rec_ev["unresolvedCount"], 0);
+}
+
+#[tokio::test]
+async fn inspect_error_emits_error_event_and_hotplug_tracks_disconnect_and_reconnect() {
+    let mock = Arc::new(Mutex::new(MockAdbState::new()));
+    let port = spawn_mock_adb(Arc::clone(&mock)).await;
+    let adb = Arc::new(AdbClient::new(
+        format!("127.0.0.1:{port}"),
+        None,
+        AdbLimits::default(),
+    ));
+    let store = AppDockStore::open_in_memory().unwrap();
+    let classify = ClassificationEngine::with_cleanroom_baseline().unwrap();
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let ctrl = DesktopController::spawn_for_tests_with_adb(
+        adb,
+        store,
+        classify,
+        None,
+        Arc::new(RecordingSink { tx }),
+        true,
+    );
+
+    ctrl.send(BackendCmd::RefreshDevices).unwrap();
+    wait_event(&mut rx, "appdock://packages-loaded").await;
+
+    // 1. Inspect failure MUST emit `appdock://package-details-error` (no stuck spinner)
+    mock.lock().unwrap().fail_inspect = true;
+    ctrl.send(BackendCmd::InspectPackage {
+        package_id: appdock_android::PackageId::parse("com.facebook.system").unwrap(),
+    })
+    .unwrap();
+    let err_ev = wait_event(&mut rx, "appdock://package-details-error").await;
+    assert_eq!(err_ev["packageId"], "com.facebook.system");
+
+    // 2. Push hotplug disconnect over `host:track-devices-l` -> auto device-disconnected!
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    {
+        let mut g = mock.lock().unwrap();
+        g.device_online = false;
+        let _ = g.track_tx.send(String::new());
+    }
+    wait_event(&mut rx, "appdock://device-disconnected").await;
+
+    // 3. Push hotplug reconnect over `host:track-devices-l` -> auto packages-loaded!
+    {
+        let mut g = mock.lock().unwrap();
+        g.device_online = true;
+        let payload = g.devices_l_payload();
+        let _ = g.track_tx.send(payload);
+    }
+    let reloaded = wait_event(&mut rx, "appdock://packages-loaded").await;
+    assert_eq!(reloaded["rows"].as_array().unwrap().len(), 8);
+}
+
+#[tokio::test]
+async fn enable_usb_tcpip_enforces_confirmation_and_reset_updates_and_keep_data_validate_safely() {
+    let mock = Arc::new(Mutex::new(MockAdbState::new()));
+    let port = spawn_mock_adb(Arc::clone(&mock)).await;
+    let adb = Arc::new(AdbClient::new(
+        format!("127.0.0.1:{port}"),
+        None,
+        AdbLimits::default(),
+    ));
+    let store = AppDockStore::open_in_memory().unwrap();
+    let classify = ClassificationEngine::with_cleanroom_baseline().unwrap();
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let ctrl = DesktopController::spawn_for_tests_with_adb(
+        adb,
+        store,
+        classify,
+        None,
+        Arc::new(RecordingSink { tx }),
+        false,
+    );
+
+    ctrl.send(BackendCmd::RefreshDevices).unwrap();
+    wait_event(&mut rx, "appdock://packages-loaded").await;
+
+    // 1. Enable TCP/IP without confirmation MUST fail
+    assert!(ctrl.enable_usb_tcpip(5555, false).await.is_err());
+    assert_eq!(mock.lock().unwrap().tcpip_ports.len(), 0);
+
+    // 2. Confirmed Enable TCP/IP on USB device succeeds
+    let msg = ctrl.enable_usb_tcpip(5555, true).await.unwrap();
+    assert!(msg.contains("5555"));
+    assert_eq!(mock.lock().unwrap().tcpip_ports, vec![5555]);
+
+    // 3. Reset Updates on UpdatedSystem (`com.google.android.youtube`) passes SafetyEngine cleanly
+    let reset_plan = ctrl
+        .build_dry_run(DryRunRequestInput {
+            mode: "safe".into(),
+            downgrade_system_uninstall: true,
+            items: vec![ActionItemInput {
+                package_id: "com.google.android.youtube".into(),
+                action: "resetUpdates".into(),
+            }],
+        })
+        .await
+        .unwrap();
+    assert_eq!(reset_plan.executable_steps.len(), 1);
+    assert_eq!(
+        reset_plan.executable_steps[0].effective_action,
+        "resetUpdates"
+    );
+
+    // 4. Uninstall with keep_data (`removeKeepData`) produces `-k` command & keeps user data-loss ack
+    let keep_plan = ctrl
+        .build_dry_run(DryRunRequestInput {
+            mode: "safe".into(),
+            downgrade_system_uninstall: true,
+            items: vec![ActionItemInput {
+                package_id: "com.example.userapp".into(),
+                action: "removeKeepData".into(),
+            }],
+        })
+        .await
+        .unwrap();
+    assert_eq!(keep_plan.executable_steps.len(), 1);
+    assert_eq!(
+        keep_plan.executable_steps[0].effective_action,
+        "removeKeepData"
+    );
+    assert!(
+        keep_plan.executable_steps[0]
+            .adb_commands
+            .iter()
+            .any(|c| c.contains("pm uninstall -k --user 0 com.example.userapp"))
+    );
+    assert!(keep_plan.requires_user_data_loss_ack);
+
+    // 5. RefreshDevices reloads packages cleanly for an already-selected device (ported legacy regression)
+    ctrl.send(BackendCmd::RefreshDevices).unwrap();
+    let refreshed = wait_event(&mut rx, "appdock://packages-loaded").await;
+    assert_eq!(refreshed["rows"].as_array().unwrap().len(), 8);
+}
+
+#[tokio::test]
+async fn device_swap_aborts_with_zero_mutations_and_dtos_hide_raw_uuids_and_debug_strings() {
+    let mock = Arc::new(Mutex::new(MockAdbState::new()));
+    let port = spawn_mock_adb(Arc::clone(&mock)).await;
+    let adb = Arc::new(AdbClient::new(
+        format!("127.0.0.1:{port}"),
+        None,
+        AdbLimits::default(),
+    ));
+    let store = AppDockStore::open_in_memory().unwrap();
+    let classify = ClassificationEngine::with_cleanroom_baseline().unwrap();
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let ctrl = DesktopController::spawn_for_tests(
+        adb,
+        store,
+        classify,
+        None,
+        Arc::new(RecordingSink { tx }),
+    );
+
+    ctrl.send(BackendCmd::RefreshDevices).unwrap();
+    wait_event(&mut rx, "appdock://packages-loaded").await;
+
+    // Safe Mode remove on system app downgrades to disable -> friendly bilingual warning (no Rust Debug!)
+    let plan = ctrl
+        .build_dry_run(DryRunRequestInput {
+            mode: "safe".into(),
+            downgrade_system_uninstall: true,
+            items: vec![ActionItemInput {
+                package_id: "com.facebook.system".into(),
+                action: "remove".into(),
+            }],
+        })
+        .await
+        .unwrap();
+    assert_eq!(plan.executable_steps.len(), 1);
+    assert_eq!(plan.executable_steps[0].effective_action, "disable");
+    assert!(!plan.warnings.is_empty());
+    assert!(!plan.warnings[0].en.contains("DowngradedToDisable"));
+    assert!(!plan.warnings[0].vi.contains("DowngradedToDisable"));
+
+    // Snapshot DTO label hides internal auto-op UUIDs
+    ctrl.send(BackendCmd::CaptureSnapshot {
+        label: "Auto pre-operation (12345678-1234-1234-1234-123456789abc)".into(),
+    })
+    .unwrap();
+    let hist = wait_event(&mut rx, "appdock://history-loaded").await;
+    let label_en = hist["snapshots"][0]["labelEn"].as_str().unwrap();
+    assert_eq!(label_en, "Auto-saved before changes");
+    assert!(!label_en.contains("12345678"));
+
+    // Device swap attack BEFORE execute_plan: physical serial changes on live device!
+    mock.lock().unwrap().physical_serial = "SWAPPED_OTHER_PHONE".into();
+    let swap_res = ctrl
+        .execute_plan(ExecutePlanInput {
+            plan_id: plan.plan_id,
+            expert_mode_acknowledged: false,
+            system_uninstall_acknowledged: false,
+            user_data_loss_acknowledged: false,
+            capture_snapshot_first: false,
+        })
+        .await;
+    assert!(swap_res.is_err());
+    assert_eq!(mock.lock().unwrap().mutations.len(), 0);
+}
+
+fn write_minimal_valid_apk(path: &std::path::Path) {
+    // Minimal stored (method 0) ZIP containing a binary AndroidManifest.xml (0x00080003 magic).
+    const NAME: &[u8] = b"AndroidManifest.xml";
+    const DATA: &[u8] = &[0x03, 0x00, 0x08, 0x00, 0x10, 0x00, 0x00, 0x00];
+    let mut crc: u32 = 0xFFFF_FFFF;
+    for &b in DATA {
+        crc ^= u32::from(b);
+        for _ in 0..8 {
+            crc = if (crc & 1) != 0 {
+                (crc >> 1) ^ 0xEDB8_8320
+            } else {
+                crc >> 1
+            };
+        }
+    }
+    crc = !crc;
+
+    let mut buf = Vec::new();
+    // Local file header
+    buf.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
+    buf.extend_from_slice(&20u16.to_le_bytes());
+    buf.extend_from_slice(&0u16.to_le_bytes());
+    buf.extend_from_slice(&0u16.to_le_bytes());
+    buf.extend_from_slice(&0u16.to_le_bytes());
+    buf.extend_from_slice(&0u16.to_le_bytes());
+    buf.extend_from_slice(&crc.to_le_bytes());
+    buf.extend_from_slice(&(DATA.len() as u32).to_le_bytes());
+    buf.extend_from_slice(&(DATA.len() as u32).to_le_bytes());
+    buf.extend_from_slice(&(NAME.len() as u16).to_le_bytes());
+    buf.extend_from_slice(&0u16.to_le_bytes());
+    buf.extend_from_slice(NAME);
+    buf.extend_from_slice(DATA);
+
+    let cd_offset = buf.len() as u32;
+    // Central directory header
+    buf.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
+    buf.extend_from_slice(&20u16.to_le_bytes());
+    buf.extend_from_slice(&20u16.to_le_bytes());
+    buf.extend_from_slice(&0u16.to_le_bytes());
+    buf.extend_from_slice(&0u16.to_le_bytes());
+    buf.extend_from_slice(&0u16.to_le_bytes());
+    buf.extend_from_slice(&0u16.to_le_bytes());
+    buf.extend_from_slice(&crc.to_le_bytes());
+    buf.extend_from_slice(&(DATA.len() as u32).to_le_bytes());
+    buf.extend_from_slice(&(DATA.len() as u32).to_le_bytes());
+    buf.extend_from_slice(&(NAME.len() as u16).to_le_bytes());
+    buf.extend_from_slice(&0u16.to_le_bytes());
+    buf.extend_from_slice(&0u16.to_le_bytes());
+    buf.extend_from_slice(&0u16.to_le_bytes());
+    buf.extend_from_slice(&0u16.to_le_bytes());
+    buf.extend_from_slice(&0u32.to_le_bytes());
+    buf.extend_from_slice(&0u32.to_le_bytes());
+    buf.extend_from_slice(NAME);
+    let cd_size = (buf.len() as u32) - cd_offset;
+
+    // End of central directory
+    buf.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
+    buf.extend_from_slice(&0u16.to_le_bytes());
+    buf.extend_from_slice(&0u16.to_le_bytes());
+    buf.extend_from_slice(&1u16.to_le_bytes());
+    buf.extend_from_slice(&1u16.to_le_bytes());
+    buf.extend_from_slice(&cd_size.to_le_bytes());
+    buf.extend_from_slice(&cd_offset.to_le_bytes());
+    buf.extend_from_slice(&0u16.to_le_bytes());
+
+    std::fs::write(path, buf).unwrap();
+}
+
+#[tokio::test]
+async fn apk_install_error_emits_single_status_event_without_duplicate_notice() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let apk_path = dir.path().join("demo.apk");
+    write_minimal_valid_apk(&apk_path);
+
+    let mock = Arc::new(Mutex::new(MockAdbState::new()));
+    let port = spawn_mock_adb(Arc::clone(&mock)).await;
+    let adb = Arc::new(AdbClient::new(
+        format!("127.0.0.1:{port}"),
+        None,
+        AdbLimits::default(),
+    ));
+    let store = AppDockStore::open_in_memory().unwrap();
+    let classify = ClassificationEngine::with_cleanroom_baseline().unwrap();
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let ctrl = DesktopController::spawn_for_tests(
+        adb,
+        store,
+        classify,
+        None,
+        Arc::new(RecordingSink { tx }),
+    );
+
+    ctrl.send(BackendCmd::RefreshDevices).unwrap();
+    wait_event(&mut rx, "appdock://packages-loaded").await;
+
+    // Trigger device identity mismatch during install -> Err(CoreError::DeviceIdentityMismatch)
+    mock.lock().unwrap().physical_serial = "WRONG_INSTALL_TARGET".into();
+    ctrl.send(BackendCmd::InstallApks {
+        paths: vec![apk_path],
+        allow_downgrade: false,
+        grant_runtime_permissions: false,
+    })
+    .unwrap();
+
+    let mut failed_events = 0;
+    let mut error_notices = 0;
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline {
+        match tokio::time::timeout(Duration::from_millis(250), rx.recv()).await {
+            Ok(Some((ev, payload))) => {
+                if ev == "appdock://apk-install" && payload["running"] == false {
+                    assert_eq!(payload["outcome"], "failed");
+                    failed_events += 1;
+                } else if ev == "appdock://notice" && payload["level"] == "error" {
+                    error_notices += 1;
+                }
+            }
+            _ => {
+                if failed_events > 0 {
+                    break;
+                }
+            }
+        }
+    }
+    assert_eq!(failed_events, 1);
+    assert_eq!(error_notices, 0);
 }

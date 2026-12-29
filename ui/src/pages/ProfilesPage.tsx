@@ -4,7 +4,7 @@ import { desktopApi } from '../api/tauri';
 import { t } from '../lib/i18n';
 import { useAppStore } from '../store/useAppStore';
 import type { ActionItemInput } from '../types/ipc';
-import { AppleButton, AppleCard, FormRow } from '../components/AppleControls';
+import { AppleButton, AppleCard, AppleInput, FormRow } from '../components/AppleControls';
 
 export function ProfilesPage({
   onRequestDryRun,
@@ -92,21 +92,25 @@ export function ProfilesPage({
 
           <div className="flex flex-col gap-2.5">
             <FormRow label={t(lang, 'Name', 'Tên')} labelWidth={96}>
-              <input
+              <AppleInput
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
+                onClear={() => setName('')}
+                clearAriaLabel={t(lang, 'Clear name', 'Xóa tên')}
                 placeholder={t(lang, 'Profile name', 'Tên cấu hình')}
-                className="h-[34px] w-full max-w-[320px] px-3 rounded-[var(--radius-control)] bg-[var(--bg-card)] border border-[var(--border)] focus:border-[var(--accent)] text-[13.5px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+                containerClassName="w-full max-w-[320px]"
               />
             </FormRow>
             <FormRow label={t(lang, 'Note', 'Ghi chú')} labelWidth={96}>
-              <input
+              <AppleInput
                 type="text"
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
+                onClear={() => setDescription('')}
+                clearAriaLabel={t(lang, 'Clear note', 'Xóa ghi chú')}
                 placeholder={t(lang, 'Optional description...', 'Mô tả ngắn (tùy chọn)...')}
-                className="h-[34px] w-full max-w-[400px] px-3 rounded-[var(--radius-control)] bg-[var(--bg-card)] border border-[var(--border)] focus:border-[var(--accent)] text-[13.5px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+                containerClassName="w-full max-w-[400px]"
               />
             </FormRow>
           </div>

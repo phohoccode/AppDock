@@ -18,8 +18,8 @@ pub const ICON_NORMALIZED_PX: u32 = 64;
 pub const ICON_CACHE_MAX_BYTES: u64 = 50 * 1024 * 1024;
 /// Maximum cached icon count enforced via SQLite LRU.
 pub const ICON_CACHE_MAX_ENTRIES: usize = 1_000;
-/// Automatic background icon pull cap over Wi-Fi (`25 MiB`).
-pub const AUTO_ICON_MAX_APK_WIFI_BYTES: u64 = 25 * 1024 * 1024;
+/// Automatic background icon pull cap over Wi-Fi (`45 MiB`, covers apps like PC-Covid).
+pub const AUTO_ICON_MAX_APK_WIFI_BYTES: u64 = 45 * 1024 * 1024;
 /// Automatic background icon pull cap over USB (`60 MiB`).
 pub const AUTO_ICON_MAX_APK_USB_BYTES: u64 = 60 * 1024 * 1024;
 /// Hard safety cap even for manual "Load Real Icon" (`180 MiB`).
@@ -34,6 +34,23 @@ pub struct DecodedAppIcon {
     pub height: u32,
     pub rgba: Vec<u8>,
     pub png_bytes: Vec<u8>,
+}
+
+/// Combined icon + real Android `android:label` extracted in a single APK open.
+#[derive(Debug, Clone, Default)]
+pub struct ExtractedApkVisuals {
+    pub icon: Option<DecodedAppIcon>,
+    pub app_label: Option<String>,
+}
+
+/// Reads a sidecar cached label (`<cache_key>.label`) if present and valid.
+pub fn load_cached_app_label(path: &Path) -> Option<String> {
+    let raw = std::fs::read_to_string(path).ok()?;
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 160 {
+        return None;
+    }
+    Some(trimmed.to_string())
 }
 
 /// Computes an invalidation-safe cache key bound to device identity, package ID, and APK stat.
@@ -107,11 +124,34 @@ pub fn load_cached_icon_png(path: &Path) -> Option<DecodedAppIcon> {
     })
 }
 
+/// Scans an APK (ZIP) once and extracts both the best raster launcher icon (`.png`/`.webp`)
+/// and the real Android `android:label` (via `AndroidManifest.xml` + `resources.arsc`).
+pub fn extract_icon_and_label_from_apk_file(
+    apk_path: &Path,
+    preferred_lang: &str,
+) -> ExtractedApkVisuals {
+    let Ok(file) = std::fs::File::open(apk_path) else {
+        return ExtractedApkVisuals::default();
+    };
+    let Ok(mut archive) = ZipArchive::new(file) else {
+        return ExtractedApkVisuals::default();
+    };
+    let app_label = crate::apk_label::extract_app_label_from_archive(&mut archive, preferred_lang);
+    let icon = extract_icon_from_archive(&mut archive);
+    ExtractedApkVisuals { icon, app_label }
+}
+
 /// Scans an APK (ZIP) safely and extracts the best available raster launcher icon (`.png`/`.webp`),
 /// normalized to `64×64` RGBA8. Returns `None` if the APK only has XML vector icons or no icon.
 pub fn extract_icon_from_apk_file(apk_path: &Path) -> Option<DecodedAppIcon> {
     let file = std::fs::File::open(apk_path).ok()?;
     let mut archive = ZipArchive::new(file).ok()?;
+    extract_icon_from_archive(&mut archive)
+}
+
+fn extract_icon_from_archive<R: Read + std::io::Seek>(
+    archive: &mut ZipArchive<R>,
+) -> Option<DecodedAppIcon> {
     let entry_count = archive.len().min(MAX_ZIP_ENTRIES_SCAN);
 
     let mut candidates: Vec<(i32, usize)> = Vec::new();

@@ -103,6 +103,8 @@ pub fn run() {
             commands::remove_external_catalog,
             commands::connect_wifi,
             commands::pair_wireless,
+            commands::discover_wireless_devices,
+            commands::enable_usb_tcpip,
         ])
         .run(tauri::generate_context!());
 

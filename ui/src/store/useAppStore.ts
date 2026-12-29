@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type {
+  ActionItemInput,
   ActiveTaskDto,
   ApkInstallStatusDto,
   BatchFinishedDto,
@@ -22,6 +23,7 @@ import type {
   NoticeDto,
   PackageDeltaDto,
   PackageDetailsDto,
+  PackageDetailsErrorDto,
   PackageRowDto,
   PackagesLoadedDto,
   ProfileEvalDto,
@@ -214,14 +216,18 @@ export interface AppStoreState {
   focusedPackage: string | null;
   inspectorOpen: boolean;
   detailsCache: Record<string, PackageDetailsDto>;
+  detailsErrors: Record<string, string>;
   inspectingPackages: Record<string, true>;
   iconStates: Record<string, IconState>;
 
   // Modals & Progress
   dryRunLoading: boolean;
+  pendingDryRunItems: ActionItemInput[] | null;
   dryRunReport: DryRunReportDto | null;
   batchProgress: BatchProgressUi;
+  pendingApkInstallPaths: string[] | null;
   apkInstall: ApkInstallStatusDto;
+  apkInstallCancelRequested: boolean;
   activeTask: ActiveTaskDto | null;
 
   // Recovery, Profiles, Catalogs
@@ -232,6 +238,7 @@ export interface AppStoreState {
   activeProfileEval: ProfileEvalDto | null;
   installedCatalogs: CatalogInfoDto[];
   catalogUpdating: boolean;
+  uadBannerDismissed: boolean;
 
   // Toasts
   toasts: ToastItem[];
@@ -257,10 +264,15 @@ export interface AppStoreState {
   setFocusedPackage: (pid: string | null, openInspector?: boolean) => void;
   setInspectorOpen: (v: boolean) => void;
   markInspecting: (pid: string) => void;
+  clearDetailsError: (pid: string) => void;
   clearIconStateFor: (pid: string) => void;
   setDryRunLoading: (v: boolean) => void;
+  setPendingDryRunItems: (items: ActionItemInput[] | null) => void;
   setDryRunReport: (r: DryRunReportDto | null) => void;
   setCancelRequested: (v: boolean) => void;
+  setPendingApkInstallPaths: (paths: string[] | null) => void;
+  setApkInstallCancelRequested: (v: boolean) => void;
+  setUadBannerDismissed: (v: boolean) => void;
   setActiveSnapshotDiff: (d: SnapshotDiffDto | null) => void;
   setActiveUndoProposal: (u: UndoProposalDto | null) => void;
   setActiveProfileEval: (p: ProfileEvalDto | null) => void;
@@ -276,6 +288,7 @@ export interface AppStoreState {
   onPackagesReclassified: (p: { viewGen: number; rows: PackageRowDto[]; coverage: CoverageDto }) => void;
   onPackageDelta: (d: PackageDeltaDto) => void;
   onPackageDetails: (d: { viewGen: number; details: PackageDetailsDto }) => void;
+  onPackageDetailsError: (d: PackageDetailsErrorDto) => void;
   onIconEvent: (e: IconEventDto) => void;
   onIconCacheCleared: () => void;
   onBatchProgress: (p: BatchProgressDto) => void;
@@ -283,7 +296,7 @@ export interface AppStoreState {
   onApkInstall: (s: ApkInstallStatusDto) => void;
   onTaskBusy: (t: ActiveTaskDto) => void;
   onHistoryLoaded: (h: HistoryLoadedDto) => void;
-  onJournalReconciled: () => void;
+  onJournalReconciled: (payload?: { unresolvedCount?: number }) => void;
   onCatalogStatus: (c: { installedCatalogs: CatalogInfoDto[]; updating: boolean }) => void;
 }
 
@@ -292,63 +305,81 @@ const DEFAULT_TIER_FILTERS = Object.fromEntries(ALL_TIERS.map((t) => [t, true]))
   boolean
 >;
 
+/** Produces a clean initial data snapshot (used by store init and test isolation). */
+export function createInitialStoreState(overrides?: Partial<PersistedPrefs>) {
+  return {
+    lang: overrides?.lang ?? INITIAL_PREFS.lang,
+    theme: overrides?.theme ?? INITIAL_PREFS.theme,
+    reducedEffects: overrides?.reducedEffects ?? INITIAL_PREFS.reducedEffects,
+    windowFocused: true,
+    windowMaximized: false,
+    activeTab: 'apps' as NavTab,
+    safetyMode: 'safe' as SafetyMode,
+    downgradeSystemUninstallInSafe: true,
+
+    serverInfo: null as ServerInfoDto | null,
+    devices: [] as DeviceDto[],
+    unauthorizedSerials: [] as string[],
+    activeDevice: null as DeviceDto | null,
+    users: [] as UserDto[],
+    activeUserId: null as number | null,
+    activeViewGen: 0,
+    activeSessionGen: 0,
+    unresolvedJournalCount: 0,
+
+    rows: [] as PackageRowDto[],
+    counts: { ...EMPTY_COUNTS },
+    dynamicProtections: null as DynamicProtectionDto | null,
+    coverage: { ...EMPTY_COVERAGE },
+    lastScanMs: null as number | null,
+    lastScanRoundTrips: null as number | null,
+    loadingPackages: false,
+
+    searchQuery: '',
+    categoryFilter: 'all' as CategoryFilter,
+    tierFilters: { ...DEFAULT_TIER_FILTERS },
+    showAdvancedFilters: false,
+    sortCol: 'packageId' as SortColumn,
+    sortAsc: true,
+
+    selectedPackages: {} as Record<string, true>,
+    focusedPackage: null as string | null,
+    inspectorOpen: true,
+    detailsCache: {} as Record<string, PackageDetailsDto>,
+    detailsErrors: {} as Record<string, string>,
+    inspectingPackages: {} as Record<string, true>,
+    iconStates: {} as Record<string, IconState>,
+
+    dryRunLoading: false,
+    pendingDryRunItems: null as ActionItemInput[] | null,
+    dryRunReport: null as DryRunReportDto | null,
+    batchProgress: { ...EMPTY_BATCH },
+    pendingApkInstallPaths: null as string[] | null,
+    apkInstall: {
+      running: false,
+      label: null,
+      splitCount: 0,
+      outcome: null,
+      detail: null,
+    } as ApkInstallStatusDto,
+    apkInstallCancelRequested: false,
+    activeTask: null as ActiveTaskDto | null,
+
+    snapshots: [] as SnapshotDto[],
+    historyOperations: [] as HistoryOperationDto[],
+    activeSnapshotDiff: null as SnapshotDiffDto | null,
+    activeUndoProposal: null as UndoProposalDto | null,
+    activeProfileEval: null as ProfileEvalDto | null,
+    installedCatalogs: [] as CatalogInfoDto[],
+    catalogUpdating: false,
+    uadBannerDismissed: false,
+
+    toasts: [] as ToastItem[],
+  };
+}
+
 export const useAppStore = create<AppStoreState>((set) => ({
-  lang: INITIAL_PREFS.lang,
-  theme: INITIAL_PREFS.theme,
-  reducedEffects: INITIAL_PREFS.reducedEffects,
-  windowFocused: true,
-  windowMaximized: false,
-  activeTab: 'apps',
-  safetyMode: 'safe',
-  downgradeSystemUninstallInSafe: true,
-
-  serverInfo: null,
-  devices: [],
-  unauthorizedSerials: [],
-  activeDevice: null,
-  users: [],
-  activeUserId: null,
-  activeViewGen: 0,
-  activeSessionGen: 0,
-  unresolvedJournalCount: 0,
-
-  rows: [],
-  counts: EMPTY_COUNTS,
-  dynamicProtections: null,
-  coverage: EMPTY_COVERAGE,
-  lastScanMs: null,
-  lastScanRoundTrips: null,
-  loadingPackages: false,
-
-  searchQuery: '',
-  categoryFilter: 'all',
-  tierFilters: { ...DEFAULT_TIER_FILTERS },
-  showAdvancedFilters: false,
-  sortCol: 'packageId',
-  sortAsc: true,
-
-  selectedPackages: {},
-  focusedPackage: null,
-  inspectorOpen: true,
-  detailsCache: {},
-  inspectingPackages: {},
-  iconStates: {},
-
-  dryRunLoading: false,
-  dryRunReport: null,
-  batchProgress: { ...EMPTY_BATCH },
-  apkInstall: { running: false, label: null, splitCount: 0, outcome: null, detail: null },
-  activeTask: null,
-
-  snapshots: [],
-  historyOperations: [],
-  activeSnapshotDiff: null,
-  activeUndoProposal: null,
-  activeProfileEval: null,
-  installedCatalogs: [],
-  catalogUpdating: false,
-
-  toasts: [],
+  ...createInitialStoreState(),
 
   setLang: (lang) =>
     set((s) => {
@@ -406,7 +437,20 @@ export const useAppStore = create<AppStoreState>((set) => ({
     })),
   setInspectorOpen: (inspectorOpen) => set({ inspectorOpen }),
   markInspecting: (pid) =>
-    set((s) => ({ inspectingPackages: { ...s.inspectingPackages, [pid]: true } })),
+    set((s) => {
+      const nextErr = { ...s.detailsErrors };
+      delete nextErr[pid];
+      return {
+        detailsErrors: nextErr,
+        inspectingPackages: { ...s.inspectingPackages, [pid]: true },
+      };
+    }),
+  clearDetailsError: (pid) =>
+    set((s) => {
+      const nextErr = { ...s.detailsErrors };
+      delete nextErr[pid];
+      return { detailsErrors: nextErr };
+    }),
   clearIconStateFor: (pid) =>
     set((s) => {
       const next = { ...s.iconStates };
@@ -414,9 +458,17 @@ export const useAppStore = create<AppStoreState>((set) => ({
       return { iconStates: next };
     }),
   setDryRunLoading: (dryRunLoading) => set({ dryRunLoading }),
-  setDryRunReport: (dryRunReport) => set({ dryRunReport }),
+  setPendingDryRunItems: (pendingDryRunItems) => set({ pendingDryRunItems }),
+  setDryRunReport: (dryRunReport) =>
+    set((s) => ({
+      dryRunReport,
+      pendingDryRunItems: dryRunReport ? s.pendingDryRunItems : null,
+    })),
   setCancelRequested: (cancelRequested) =>
     set((s) => ({ batchProgress: { ...s.batchProgress, cancelRequested } })),
+  setPendingApkInstallPaths: (pendingApkInstallPaths) => set({ pendingApkInstallPaths }),
+  setApkInstallCancelRequested: (apkInstallCancelRequested) => set({ apkInstallCancelRequested }),
+  setUadBannerDismissed: (uadBannerDismissed) => set({ uadBannerDismissed }),
   setActiveSnapshotDiff: (activeSnapshotDiff) => set({ activeSnapshotDiff }),
   setActiveUndoProposal: (activeUndoProposal) => set({ activeUndoProposal }),
   setActiveProfileEval: (activeProfileEval) => set({ activeProfileEval }),
@@ -431,7 +483,17 @@ export const useAppStore = create<AppStoreState>((set) => ({
 
   onServerReady: (serverInfo) => set({ serverInfo }),
   onDevicesUpdated: (d) =>
-    set({ devices: d.devices, unauthorizedSerials: d.unauthorizedSerials }),
+    set((s) => {
+      const updatedActive = s.activeDevice
+        ? (d.devices.find((dev) => dev.physicalSerial === s.activeDevice?.physicalSerial) ??
+          s.activeDevice)
+        : null;
+      return {
+        devices: d.devices,
+        unauthorizedSerials: d.unauthorizedSerials,
+        activeDevice: updatedActive,
+      };
+    }),
   onDeviceDisconnected: () =>
     set({
       activeDevice: null,
@@ -444,10 +506,13 @@ export const useAppStore = create<AppStoreState>((set) => ({
       selectedPackages: {},
       focusedPackage: null,
       detailsCache: {},
+      detailsErrors: {},
       inspectingPackages: {},
       iconStates: {},
       dryRunLoading: false,
+      pendingDryRunItems: null,
       dryRunReport: null,
+      pendingApkInstallPaths: null,
       loadingPackages: false,
     }),
   onDeviceSelected: (d) =>
@@ -465,8 +530,10 @@ export const useAppStore = create<AppStoreState>((set) => ({
         selectedPackages: {},
         focusedPackage: null,
         detailsCache: {},
+        detailsErrors: {},
         inspectingPackages: {},
         iconStates: {},
+        pendingDryRunItems: null,
         dryRunReport: null,
         activeSnapshotDiff: null,
         activeUndoProposal: null,
@@ -538,15 +605,38 @@ export const useAppStore = create<AppStoreState>((set) => ({
       if (d.viewGen !== s.activeViewGen) return s;
       const nextInsp = { ...s.inspectingPackages };
       delete nextInsp[d.details.packageId];
+      const nextErr = { ...s.detailsErrors };
+      delete nextErr[d.details.packageId];
       return {
         inspectingPackages: nextInsp,
+        detailsErrors: nextErr,
         detailsCache: { ...s.detailsCache, [d.details.packageId]: d.details },
+      };
+    }),
+  onPackageDetailsError: (d) =>
+    set((s) => {
+      if (d.viewGen !== s.activeViewGen) return s;
+      const nextInsp = { ...s.inspectingPackages };
+      delete nextInsp[d.packageId];
+      return {
+        inspectingPackages: nextInsp,
+        detailsErrors: { ...s.detailsErrors, [d.packageId]: d.error },
       };
     }),
   onIconEvent: (e) =>
     set((s) => {
       if (e.viewGen !== s.activeViewGen) return s;
+      const trimmedLabel = e.appLabel?.trim();
+      let nextRows = s.rows;
+      if (trimmedLabel) {
+        const idx = s.rows.findIndex((r) => r.packageId === e.packageId);
+        if (idx >= 0 && s.rows[idx].friendlyName !== trimmedLabel) {
+          nextRows = s.rows.slice();
+          nextRows[idx] = { ...nextRows[idx], friendlyName: trimmedLabel };
+        }
+      }
       return {
+        rows: nextRows,
         iconStates: {
           ...s.iconStates,
           [e.packageId]: {
@@ -607,6 +697,10 @@ export const useAppStore = create<AppStoreState>((set) => ({
       return {
         batchProgress: { ...EMPTY_BATCH },
         selectedPackages: {},
+        unresolvedJournalCount:
+          typeof f.unresolvedJournalCount === 'number'
+            ? f.unresolvedJournalCount
+            : s.unresolvedJournalCount,
         toasts: [...s.toasts.slice(-3), { id, ...notice }],
       };
     }),
@@ -622,17 +716,27 @@ export const useAppStore = create<AppStoreState>((set) => ({
                 en: `Installed ${lbl} successfully.`,
                 vi: `Đã cài đặt ${lbl} thành công.`,
               }
-            : {
-                level: 'error',
-                en: `Install ${lbl}: ${apkInstall.detail ?? apkInstall.outcome}`,
-                vi: `Cài đặt ${lbl}: ${apkInstall.detail ?? apkInstall.outcome}`,
-              };
+            : apkInstall.outcome === 'cancelled'
+              ? {
+                  level: 'info',
+                  en: `Cancelled installing ${lbl}.`,
+                  vi: `Đã hủy cài đặt ${lbl}.`,
+                }
+              : {
+                  level: 'error',
+                  en: `Install ${lbl}: ${apkInstall.detail ?? apkInstall.outcome}`,
+                  vi: `Cài đặt ${lbl}: ${apkInstall.detail ?? apkInstall.outcome}`,
+                };
         return {
           apkInstall,
+          apkInstallCancelRequested: false,
           toasts: [...s.toasts.slice(-3), { id, ...notice }],
         };
       }
-      return { apkInstall };
+      return {
+        apkInstall,
+        apkInstallCancelRequested: apkInstall.running ? false : s.apkInstallCancelRequested,
+      };
     }),
   onTaskBusy: (task) =>
     set((s) => ({
@@ -640,7 +744,8 @@ export const useAppStore = create<AppStoreState>((set) => ({
     })),
   onHistoryLoaded: (h) =>
     set({ historyOperations: h.operations, snapshots: h.snapshots }),
-  onJournalReconciled: () => set({ unresolvedJournalCount: 0 }),
+  onJournalReconciled: (payload) =>
+    set({ unresolvedJournalCount: payload?.unresolvedCount ?? 0 }),
   onCatalogStatus: (c) =>
     set({ installedCatalogs: c.installedCatalogs, catalogUpdating: c.updating }),
 }));

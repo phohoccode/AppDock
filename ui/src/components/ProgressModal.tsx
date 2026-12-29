@@ -18,6 +18,8 @@ export function ProgressModal() {
   const lang = useAppStore((s) => s.lang);
   const bp = useAppStore((s) => s.batchProgress);
   const apkInstall = useAppStore((s) => s.apkInstall);
+  const apkInstallCancelRequested = useAppStore((s) => s.apkInstallCancelRequested);
+  const setApkInstallCancelRequested = useAppStore((s) => s.setApkInstallCancelRequested);
   const iconStates = useAppStore((s) => s.iconStates);
   const setCancelRequested = useAppStore((s) => s.setCancelRequested);
   const reduced = useAppStore((s) => s.reducedEffects);
@@ -30,7 +32,7 @@ export function ProgressModal() {
     ? t(lang, 'Installing APK', 'Đang cài đặt APK')
     : bp.preparingSnapshot
       ? t(lang, 'Preparing Changes', 'Đang chuẩn bị')
-      : bp.action === 'remove'
+      : bp.action === 'remove' || bp.action === 'removeKeepData'
         ? t(lang, 'Removing Apps', 'Đang gỡ ứng dụng')
         : bp.action === 'disable'
           ? t(lang, 'Disabling Apps', 'Đang tắt ứng dụng')
@@ -38,7 +40,9 @@ export function ProgressModal() {
             ? t(lang, 'Enabling Apps', 'Đang bật lại ứng dụng')
             : bp.action === 'restore'
               ? t(lang, 'Restoring Apps', 'Đang khôi phục ứng dụng')
-              : t(lang, 'Applying Changes', 'Đang áp dụng thay đổi');
+              : bp.action === 'resetUpdates'
+                ? t(lang, 'Resetting App Updates', 'Đang gỡ bản cập nhật')
+                : t(lang, 'Applying Changes', 'Đang áp dụng thay đổi');
 
   const total = Math.max(1, bp.totalSteps);
   const done = Math.min(total, bp.completedSteps);
@@ -90,8 +94,8 @@ export function ProgressModal() {
                     <div className="type-footnote text-[var(--text-muted)]">
                       {t(
                         lang,
-                        'Transferring and verifying package...',
-                        'Đang chuyển và xác minh gói cài đặt...',
+                        'Sending and verifying installer...',
+                        'Đang gửi và kiểm tra tệp cài đặt...',
                       )}
                       {apkInstall.splitCount > 1
                         ? ` (${apkInstall.splitCount} ${t(lang, 'files', 'tệp')})`
@@ -101,6 +105,21 @@ export function ProgressModal() {
                 </div>
                 <div className="mt-3.5 h-[7px] w-full rounded-full bg-[var(--bg-control)] overflow-hidden">
                   <div className="h-full w-1/2 rounded-full bg-[var(--accent)] animate-pulse" />
+                </div>
+                <div className="mt-4 flex justify-end">
+                  <AppleButton
+                    variant="secondary"
+                    disabled={apkInstallCancelRequested}
+                    icon={<X size={14} className="text-[var(--text-muted)]" />}
+                    onClick={() => {
+                      setApkInstallCancelRequested(true);
+                      void desktopApi.cancelActiveBatch();
+                    }}
+                  >
+                    {apkInstallCancelRequested
+                      ? t(lang, 'Stopping...', 'Đang dừng...')
+                      : t(lang, 'Stop', 'Dừng lại')}
+                  </AppleButton>
                 </div>
               </div>
             ) : bp.preparingSnapshot ? (

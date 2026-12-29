@@ -6,7 +6,7 @@
 //! - Never leaks raw Rust `Debug` strings, nanosecond ISO timestamps, or raw UUIDs into UI labels.
 //! - Every user-controlled package ID is validated through `PackageId::parse` in Rust.
 
-use appdock_adb::{AdbConnectionKind, AdbServerInfo};
+use appdock_adb::{AdbConnectionKind, AdbServerInfo, WirelessAdbService, WirelessServiceKind};
 use appdock_android::{
     AndroidUser, DeviceFingerprint, LogicalDevice, PackageDetails, PackageInstallState,
     PackageOrigin, PackageStateCounts, ScannedPackage,
@@ -170,6 +170,7 @@ pub struct PackageRowDto {
     pub friendly_name: String,
     pub origin: &'static str,
     pub state: &'static str,
+    pub has_launcher: bool,
     pub base_apk_path: String,
     pub tier: &'static str,
     pub safety_locked: bool,
@@ -187,13 +188,29 @@ pub struct PackageRowDto {
 
 impl PackageRowDto {
     pub fn from_scanned(pkg: &ScannedPackage, cls: &ClassificationResult) -> Self {
+        Self::from_scanned_with_label(pkg, cls, None)
+    }
+
+    pub fn from_scanned_with_label(
+        pkg: &ScannedPackage,
+        cls: &ClassificationResult,
+        cached_label: Option<&str>,
+    ) -> Self {
         let (clean_en, urls_en) = split_summary_urls(&cls.summary_en);
         let (clean_vi, _) = split_summary_urls(&cls.summary_vi);
+        let friendly_name = cached_label
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map_or_else(
+                || humanize_package_id(pkg.package_id.as_str()),
+                ToString::to_string,
+            );
         Self {
             package_id: pkg.package_id.as_str().to_string(),
-            friendly_name: humanize_package_id(pkg.package_id.as_str()),
+            friendly_name,
             origin: origin_str(pkg.origin),
             state: state_str(pkg.state),
+            has_launcher: pkg.has_launcher,
             base_apk_path: pkg.base_apk_path.clone(),
             tier: tier_str(cls.tier),
             safety_locked: cls.safety_locked,
@@ -439,16 +456,42 @@ impl BatchProgressDto {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct WirelessServiceDto {
+    pub instance_name: String,
+    pub ip: String,
+    pub port: u16,
+    pub endpoint: String,
+    pub kind: &'static str,
+}
+
+impl From<&WirelessAdbService> for WirelessServiceDto {
+    fn from(s: &WirelessAdbService) -> Self {
+        Self {
+            instance_name: s.instance_name.clone(),
+            ip: s.ip.to_string(),
+            port: s.port,
+            endpoint: s.endpoint(),
+            kind: match s.kind {
+                WirelessServiceKind::TlsConnect => "tlsConnect",
+                WirelessServiceKind::TlsPairing => "tlsPairing",
+            },
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct BatchFinishedDto {
     pub op_id: String,
     pub status: &'static str,
     pub total: usize,
     pub succeeded: usize,
     pub failed: usize,
+    pub unresolved_journal_count: usize,
 }
 
-impl From<&BatchExecutionReport> for BatchFinishedDto {
-    fn from(r: &BatchExecutionReport) -> Self {
+impl BatchFinishedDto {
+    pub fn from_report(r: &BatchExecutionReport, unresolved_journal_count: usize) -> Self {
         let succeeded = r
             .records
             .iter()
@@ -460,7 +503,9 @@ impl From<&BatchExecutionReport> for BatchFinishedDto {
             .filter(|rec| {
                 matches!(
                     rec.outcome,
-                    StepExecutionOutcome::Failed | StepExecutionOutcome::Uncertain
+                    StepExecutionOutcome::Failed
+                        | StepExecutionOutcome::Uncertain
+                        | StepExecutionOutcome::Interrupted
                 )
             })
             .count();
@@ -477,6 +522,7 @@ impl From<&BatchExecutionReport> for BatchFinishedDto {
             total: r.records.len(),
             succeeded,
             failed,
+            unresolved_journal_count,
         }
     }
 }
@@ -727,6 +773,7 @@ pub struct IconEventDto {
     pub status: &'static str,
     pub cache_key: Option<String>,
     pub size_bytes: Option<u64>,
+    pub app_label: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -864,6 +911,28 @@ impl ExecutePlanInput {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct InstallApksInput {
+    pub paths: Vec<String>,
+    #[serde(default)]
+    pub allow_downgrade: bool,
+    #[serde(default)]
+    pub grant_runtime_permissions: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnableTcpipInput {
+    #[serde(default = "default_tcpip_port")]
+    pub port: u16,
+    pub confirmed: bool,
+}
+
+const fn default_tcpip_port() -> u16 {
+    appdock_adb::DEFAULT_ADB_TCPIP_PORT
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ExportApkInput {
     pub package_id: String,
     pub dest_dir: String,
@@ -894,7 +963,7 @@ pub fn parse_package_action(raw: &str) -> Result<PackageAction, String> {
         "remove" | "uninstall" | "UninstallForUser" => {
             Ok(PackageAction::UninstallForUser { keep_data: false })
         }
-        "uninstallKeepData" | "UninstallForUser(keep_data)" => {
+        "removeKeepData" | "uninstallKeepData" | "UninstallForUser(keep_data)" => {
             Ok(PackageAction::UninstallForUser { keep_data: true })
         }
         "restore" | "RestoreExisting" => Ok(PackageAction::RestoreExisting),
@@ -911,12 +980,15 @@ pub const fn parse_export_format(split_folder: bool) -> ApkExportFormat {
     }
 }
 
-pub fn notice_from_export(rep: &ApkExportReport) -> NoticeDto {
+pub fn notice_from_export(rep: &ApkExportReport, display_name: &str) -> NoticeDto {
     let n = rep.files.len();
-    let out = rep.output_path.display().to_string();
+    let file_name = rep.output_path.file_name().map_or_else(
+        || rep.output_path.display().to_string(),
+        |f| f.to_string_lossy().into_owned(),
+    );
     NoticeDto::success(
-        format!("Exported {} ({n} file(s)) to {out}", rep.package_id),
-        format!("Đã xuất {} ({n} tệp) vào {out}", rep.package_id),
+        format!("Exported {display_name} ({n} file(s)) as {file_name}."),
+        format!("Đã xuất {display_name} ({n} tệp) thành {file_name}."),
     )
 }
 
@@ -928,15 +1000,15 @@ pub fn notice_from_recovery_scripts(w: &WrittenRecoveryScripts) -> NoticeDto {
     let n = w.restorable_package_count;
     NoticeDto::success(
         format!("Saved recovery scripts ({n} apps) to {folder}."),
-        format!("Đã xuất script khôi phục ({n} ứng dụng) vào {folder}."),
+        format!("Đã lưu tệp khôi phục ({n} ứng dụng) vào {folder}."),
     )
 }
 
 pub fn notice_from_reconcile(rep: &ReconciliationReport) -> NoticeDto {
     let n = rep.reconciled_items.len();
     NoticeDto::success(
-        format!("Checked device and synced {n} interrupted item(s)."),
-        format!("Đã kiểm tra thiết bị và đồng bộ {n} mục gián đoạn."),
+        format!("Checked device and updated {n} interrupted item(s)."),
+        format!("Đã kiểm tra lại máy và cập nhật {n} mục bị ngắt giữa chừng."),
     )
 }
 
@@ -975,7 +1047,8 @@ pub const fn action_str(a: PackageAction) -> &'static str {
     match a {
         PackageAction::Disable => "disable",
         PackageAction::Enable => "enable",
-        PackageAction::UninstallForUser { .. } => "remove",
+        PackageAction::UninstallForUser { keep_data: false } => "remove",
+        PackageAction::UninstallForUser { keep_data: true } => "removeKeepData",
         PackageAction::RestoreExisting => "restore",
         PackageAction::UninstallSystemUpdate => "resetUpdates",
     }
@@ -1141,9 +1214,41 @@ pub fn humanize_package_id(pkg: &str) -> String {
         "com.adobe.lrmobile" => return "Adobe Lightroom".into(),
         "com.agoda.mobile.consumer" => return "Agoda".into(),
         "cn.wps.moffice_eng" => return "WPS Office".into(),
-        "com.heytap.market" => return "App Market (HeyTap)".into(),
-        "com.heytap.browser" => return "OPPO Browser".into(),
+        "com.heytap.market" => return "App Market".into(),
+        "com.heytap.browser" => return "Trình Duyệt".into(),
         "com.heytap.cloud" => return "HeyTap Cloud".into(),
+        "com.heytap.mall" => return "OPPO Store".into(),
+        "com.heytap.music" => return "Nhạc".into(),
+        "com.nearme.gamecenter" => return "Game Center".into(),
+        "com.coloros.gallery3d" => return "Ảnh".into(),
+        "com.coloros.alarmclock" => return "Đồng hồ".into(),
+        "com.coloros.calculator" => return "Máy tính".into(),
+        "com.coloros.note" => return "Ghi chú".into(),
+        "com.coloros.filemanager" => return "Quản lý tệp".into(),
+        "com.coloros.soundrecorder" => return "Ghi âm".into(),
+        "com.coloros.weather2" => return "Thời tiết".into(),
+        "com.coloros.compass2" => return "La bàn".into(),
+        "com.coloros.video" => return "Video".into(),
+        "com.coloros.phonemanager" => return "Trình quản lý điện thoại".into(),
+        "com.coloros.backuprestore" => return "Sao lưu & Khôi phục".into(),
+        "com.oplus.camera" => return "Máy ảnh".into(),
+        "com.oplus.themestore" => return "Cửa hàng chủ đề".into(),
+        "com.oplus.games" => return "Trò chơi".into(),
+        "com.android.mms" => return "Tin nhắn".into(),
+        "com.android.contacts" => return "Danh bạ".into(),
+        "com.mic.bluezone" => return "PC-Covid".into(),
+        "com.gsm.customer" => return "Xanh SM".into(),
+        "com.snowcorp.soda.android" => return "SODA".into(),
+        "com.mm.android.smartlifeiot" => return "Smart Life".into(),
+        "com.niksoftware.snapseed" => return "Snapseed".into(),
+        "com.netflix.mediaclient" => return "Netflix".into(),
+        "com.google.android.apps.nbu.files" => return "Files by Google".into(),
+        "com.google.android.keep" => return "Google Keep".into(),
+        "com.google.android.googlequicksearchbox" => return "Google".into(),
+        "com.google.ar.lens" => return "Google Lens".into(),
+        "com.google.android.apps.googleassistant" => return "Google Assistant".into(),
+        "com.mi.android.globalFileexplorer" => return "File Manager".into(),
+        "com.vivo.easyshare" => return "EasyShare".into(),
         "com.shopee.vn" => return "Shopee".into(),
         "com.lazada.android" => return "Lazada".into(),
         "com.grabtaxi.passenger" => return "Grab".into(),

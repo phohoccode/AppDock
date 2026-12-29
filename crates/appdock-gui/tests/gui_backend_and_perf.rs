@@ -604,6 +604,7 @@ fn virtualized_list_filter_and_sort_benchmark_2000_packages() {
                     state: states[i % states.len()],
                     base_apk_path: format!("/system/app/App{i}/base.apk"),
                     apk_size_bytes: Some(1_048_576),
+                    has_launcher: false,
                 },
                 ClassificationResult {
                     package_id: pid,

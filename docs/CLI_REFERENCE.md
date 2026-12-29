@@ -72,7 +72,7 @@ Zero-mutation **Dry-Run** preview validated by `SafetyEngine`. Shows effective a
 
 ```bash
 appdock-cli plan [--serial <SERIAL>] [--user <USER_ID>] \
-  --action <disable|enable|uninstall|uninstall-keep-data|restore> \
+  --action <disable|enable|uninstall|uninstall-keep-data|restore|reset-updates> \
   [--expert] [--no-downgrade-system] \
   <PACKAGE>...
 ```
@@ -83,7 +83,7 @@ Execute a Safety-Engine-validated operation. Requires `--confirm` and applicable
 
 ```bash
 appdock-cli apply [--serial <SERIAL>] [--user <USER_ID>] \
-  --action <disable|enable|uninstall|uninstall-keep-data|restore> \
+  --action <disable|enable|uninstall|uninstall-keep-data|restore|reset-updates> \
   --confirm \
   [--expert] [--ack-expert] [--ack-user-data-loss] [--ack-system-uninstall] \
   [--no-snapshot] \

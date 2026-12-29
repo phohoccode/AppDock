@@ -6,7 +6,6 @@ import {
   Ban,
   Copy,
   Download,
-  Info,
   Lock,
   Play,
   RotateCcw,
@@ -18,7 +17,7 @@ import { shortOriginLabel, stateLabel, t, tierLabel } from '../lib/i18n';
 import { useAppStore } from '../store/useAppStore';
 import type { ActionItemInput, ClassificationTier, PackageRowDto, SortColumn } from '../types/ipc';
 import { AppIcon } from './AppIcon';
-import { PillBadge } from './AppleControls';
+import { AppleCheckbox, PillBadge } from './AppleControls';
 import { ContextMenu, type ContextMenuItem } from './ContextMenu';
 
 function tierTone(tier: ClassificationTier) {
@@ -156,30 +155,41 @@ export function PackageTable({
 
   const busy = batchRunning || loadingPackages || dryRunLoading;
 
+  const anyHasLauncher = useMemo(() => rows.some((r) => Boolean(r.hasLauncher)), [rows]);
+
   const ctxItems: ContextMenuItem[] = useMemo(() => {
     if (!ctxRow) return [];
     const lockedOrBusy = ctxRow.safetyLocked || busy;
     const lockTitle = ctxRow.safetyLocked
-      ? (ctxRow.lockReason ?? t(lang, 'Locked by Safety Engine', 'Bị khóa bởi lớp bảo vệ lõi'))
+      ? (ctxRow.lockReason ??
+        t(lang, 'Protected to prevent device issues', 'Được bảo vệ để tránh lỗi máy'))
       : undefined;
+    const canOpen = !anyHasLauncher || Boolean(ctxRow.hasLauncher);
     const list: ContextMenuItem[] = [
       {
-        id: 'inspect',
-        label: t(lang, 'Show Details', 'Xem chi tiết'),
-        icon: <Info size={14} className="text-[var(--text-muted)]" />,
-        onSelect: () => setFocusedPackage(ctxRow.packageId, true),
-      },
-      {
         id: 'copy-id',
-        label: t(lang, 'Copy Package ID', 'Sao chép mã gói'),
+        label: t(lang, 'Copy App ID', 'Sao chép mã ứng dụng'),
         icon: <Copy size={14} className="text-[var(--text-muted)]" />,
         onSelect: () => {
-          void navigator.clipboard?.writeText(ctxRow.packageId);
-          pushToast({
-            level: 'info',
-            en: `Copied ${ctxRow.packageId}`,
-            vi: `Đã sao chép ${ctxRow.packageId}`,
-          });
+          void (async () => {
+            try {
+              if (!navigator.clipboard?.writeText) {
+                throw new Error('Clipboard API unavailable');
+              }
+              await navigator.clipboard.writeText(ctxRow.packageId);
+              pushToast({
+                level: 'info',
+                en: `Copied ${ctxRow.packageId}`,
+                vi: `Đã sao chép ${ctxRow.packageId}`,
+              });
+            } catch {
+              pushToast({
+                level: 'error',
+                en: `Could not copy ${ctxRow.packageId} to clipboard.`,
+                vi: `Không thể sao chép ${ctxRow.packageId} vào bộ nhớ tạm.`,
+              });
+            }
+          })();
         },
       },
     ];
@@ -232,30 +242,47 @@ export function PackageTable({
       });
     }
 
+    if (ctxRow.origin === 'updatedSystem' && ctxRow.state !== 'uninstalledForUser') {
+      list.push({
+        id: 'reset-updates',
+        label: t(lang, 'Reset Updates...', 'Gỡ bản cập nhật...'),
+        icon: <RotateCcw size={14} className="text-[var(--text-muted)]" />,
+        disabled: lockedOrBusy,
+        title: lockTitle,
+        onSelect: () => onRequestDryRun([{ packageId: ctxRow.packageId, action: 'resetUpdates' }]),
+      });
+    }
+
     if (ctxRow.state !== 'uninstalledForUser') {
+      let hasRunSection = false;
       if (ctxRow.state === 'enabled') {
-        list.push({
-          id: 'open',
-          label: t(lang, 'Open App', 'Mở ứng dụng'),
-          icon: <Play size={14} className="text-[var(--text-muted)]" />,
-          disabled: busy,
-          dividerBefore: true,
-          onSelect: () => void desktopApi.launchPackage(ctxRow.packageId),
-        });
+        if (canOpen) {
+          list.push({
+            id: 'open',
+            label: t(lang, 'Open App', 'Mở ứng dụng'),
+            icon: <Play size={14} className="text-[var(--text-muted)]" />,
+            disabled: busy,
+            dividerBefore: true,
+            onSelect: () => void desktopApi.launchPackage(ctxRow.packageId),
+          });
+          hasRunSection = true;
+        }
         list.push({
           id: 'force-stop',
           label: t(lang, 'Force Stop', 'Buộc dừng'),
           icon: <Square size={13} className="text-[var(--text-muted)]" />,
           disabled: busy,
+          dividerBefore: !hasRunSection,
           onSelect: () => void desktopApi.forceStopPackage(ctxRow.packageId),
         });
+        hasRunSection = true;
       }
       list.push({
         id: 'export-apk',
         label: t(lang, 'Export APK...', 'Xuất tệp APK...'),
         icon: <Download size={14} className="text-[var(--text-muted)]" />,
         disabled: busy,
-        dividerBefore: ctxRow.state !== 'enabled',
+        dividerBefore: !hasRunSection,
         onSelect: () => {
           void desktopApi
             .pickFolder()
@@ -275,7 +302,7 @@ export function PackageTable({
     }
 
     return list;
-  }, [ctxRow, busy, lang, setFocusedPackage, onRequestDryRun, pushToast]);
+  }, [ctxRow, anyHasLauncher, busy, lang, onRequestDryRun, pushToast]);
 
   return (
     <div
@@ -392,19 +419,18 @@ export function PackageTable({
                       <span
                         title={
                           row.lockReason ??
-                          t(lang, 'Protected system component', 'Thành phần hệ thống được bảo vệ')
+                          t(lang, 'Essential system app', 'Ứng dụng quan trọng của máy')
                         }
                         className="w-6 h-6 rounded-[var(--radius-badge)] bg-[var(--danger-soft)] text-[var(--danger)] inline-flex items-center justify-center"
                       >
                         <Lock size={13} strokeWidth={2} />
                       </span>
                     ) : (
-                      <input
-                        type="checkbox"
-                        aria-label={`${t(lang, 'Select', 'Chọn')} ${row.friendlyName}`}
+                      <AppleCheckbox
+                        size="sm"
+                        ariaLabel={`${t(lang, 'Select', 'Chọn')} ${row.friendlyName}`}
                         checked={isSelected}
                         onChange={() => toggleSelectPackage(row.packageId)}
-                        className="w-[15px] h-[15px] rounded accent-[var(--accent)] cursor-pointer"
                       />
                     )}
                   </div>

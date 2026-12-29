@@ -17,10 +17,11 @@ import { motion } from 'motion/react';
 import { desktopApi } from '../api/tauri';
 import { formatBytes, originLabel, t, tierLabel } from '../lib/i18n';
 import { INSTANT_TRANSITION, SPRING_SHEET } from '../lib/motion';
+import { formatPermissionList } from '../lib/permissions';
 import { useAppStore } from '../store/useAppStore';
 import type { ActionItemInput, ClassificationTier } from '../types/ipc';
 import { AppIcon } from './AppIcon';
-import { AppleButton, AppleDisclosure, PillBadge } from './AppleControls';
+import { AppleButton, AppleDisclosure, AppleIconButton, PillBadge } from './AppleControls';
 
 function tierTone(tier: ClassificationTier) {
   switch (tier) {
@@ -50,8 +51,10 @@ export function PackageInspector({
   const focusedPackage = useAppStore((s) => s.focusedPackage);
   const setInspectorOpen = useAppStore((s) => s.setInspectorOpen);
   const detailsCache = useAppStore((s) => s.detailsCache);
+  const detailsErrors = useAppStore((s) => s.detailsErrors);
   const inspectingPackages = useAppStore((s) => s.inspectingPackages);
   const markInspecting = useAppStore((s) => s.markInspecting);
+  const clearDetailsError = useAppStore((s) => s.clearDetailsError);
   const iconStates = useAppStore((s) => s.iconStates);
   const clearIconStateFor = useAppStore((s) => s.clearIconStateFor);
   const batchRunning = useAppStore((s) => s.batchProgress.running);
@@ -65,13 +68,25 @@ export function PackageInspector({
 
   const row = rows.find((r) => r.packageId === focusedPackage) ?? null;
 
-  // Auto-inspect focused package (bounded by Rust semaphore)
+  // Auto-inspect focused package (bounded by Rust semaphore; stops retrying automatically on error)
   useEffect(() => {
     if (!activeDevice || !focusedPackage) return;
-    if (detailsCache[focusedPackage] || inspectingPackages[focusedPackage]) return;
+    if (
+      detailsCache[focusedPackage] ||
+      inspectingPackages[focusedPackage] ||
+      detailsErrors[focusedPackage]
+    ) {
+      return;
+    }
     markInspecting(focusedPackage);
-    void desktopApi.inspectPackage(focusedPackage);
-  }, [activeDevice, focusedPackage, detailsCache, inspectingPackages, markInspecting]);
+    void desktopApi.inspectPackage(focusedPackage).catch((e) => {
+      useAppStore.getState().onPackageDetailsError({
+        viewGen: useAppStore.getState().activeViewGen,
+        packageId: focusedPackage,
+        error: String(e),
+      });
+    });
+  }, [activeDevice, focusedPackage, detailsCache, inspectingPackages, detailsErrors, markInspecting]);
 
   useEffect(() => {
     setPermsOpen(false);
@@ -98,6 +113,7 @@ export function PackageInspector({
 
   const iconInfo = iconStates[row.packageId];
   const details = detailsCache[row.packageId];
+  const detailsError = detailsErrors[row.packageId];
   const isInspecting = Boolean(inspectingPackages[row.packageId]);
   const summary = lang === 'vi' ? row.summaryVi : row.summaryEn;
   const impact = lang === 'vi' ? row.impactVi : row.impactEn;
@@ -119,13 +135,24 @@ export function PackageInspector({
     }
   };
 
-  const handleCopyId = () => {
-    void navigator.clipboard?.writeText(row.packageId);
-    pushToast({
-      level: 'info',
-      en: `Copied ${row.packageId}`,
-      vi: `Đã sao chép ${row.packageId}`,
-    });
+  const handleCopyId = async () => {
+    try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error('Clipboard API unavailable');
+      }
+      await navigator.clipboard.writeText(row.packageId);
+      pushToast({
+        level: 'info',
+        en: `Copied ${row.packageId}`,
+        vi: `Đã sao chép ${row.packageId}`,
+      });
+    } catch {
+      pushToast({
+        level: 'error',
+        en: `Could not copy ${row.packageId} to clipboard.`,
+        vi: `Không thể sao chép ${row.packageId} vào bộ nhớ tạm.`,
+      });
+    }
   };
 
   return (
@@ -152,23 +179,22 @@ export function PackageInspector({
           </h2>
           <button
             type="button"
-            onClick={handleCopyId}
-            title={t(lang, 'Click to copy package ID', 'Nhấn để sao chép mã gói')}
+            onClick={() => void handleCopyId()}
+            title={t(lang, 'Click to copy app ID', 'Nhấn để sao chép mã ứng dụng')}
             className="mt-0.5 inline-flex items-center gap-1 max-w-full font-mono-code text-[11.5px] text-[var(--text-muted)] hover:text-[var(--accent)] transition-colors cursor-pointer text-left break-all"
           >
             <span className="truncate">{row.packageId}</span>
             <Copy size={11} className="shrink-0 opacity-70" />
           </button>
         </div>
-        <button
-          type="button"
+        <AppleIconButton
+          size="sm"
           aria-label={t(lang, 'Hide Info', 'Ẩn chi tiết')}
           title={t(lang, 'Hide Info (Ctrl+I)', 'Ẩn chi tiết (Ctrl+I)')}
           onClick={() => setInspectorOpen(false)}
-          className="p-1.5 rounded-[var(--radius-badge)] text-[var(--text-muted)] hover:bg-[var(--bg-control)] hover:text-[var(--text-primary)] cursor-pointer transition-colors shrink-0"
         >
           <X size={15} />
-        </button>
+        </AppleIconButton>
       </div>
 
       {/* Oversized APK manual icon loader */}
@@ -180,8 +206,8 @@ export function PackageInspector({
             icon={<Download size={13} className="text-[var(--text-muted)]" />}
             title={t(
               lang,
-              'Downloads APK temporarily to extract its real icon (cached locally).',
-              'Tải tạm tệp APK để trích xuất icon thật (chỉ cần làm một lần và lưu đệm).',
+              'Downloads APK temporarily to extract its real icon (saved locally).',
+              'Tải tạm tệp APK để lấy biểu tượng thật (chỉ cần làm một lần và lưu tạm).',
             )}
             onClick={() => {
               clearIconStateFor(row.packageId);
@@ -208,7 +234,7 @@ export function PackageInspector({
           <Lock size={14} className="text-[var(--danger)] shrink-0 mt-0.5" />
           <div className="min-w-0">
             <div className="type-subheadline font-semibold text-[var(--danger)]">
-              {t(lang, 'Protected System Component', 'Thành phần hệ thống được bảo vệ')}
+              {t(lang, 'Essential System App', 'Ứng dụng quan trọng của máy')}
             </div>
             {row.lockReason && (
               <p className="type-footnote text-[var(--text-primary)] mt-0.5 leading-snug">
@@ -278,6 +304,21 @@ export function PackageInspector({
               onClick={() => onRequestDryRun([{ packageId: row.packageId, action: 'restore' }])}
             >
               {t(lang, 'Restore App', 'Khôi phục ứng dụng')}
+            </AppleButton>
+          )}
+          {row.origin === 'updatedSystem' && row.state !== 'uninstalledForUser' && (
+            <AppleButton
+              variant="secondary"
+              disabled={lockedOrBusy}
+              icon={<RotateCcw size={14} className="text-[var(--text-muted)]" />}
+              title={t(
+                lang,
+                'Uninstall updates and revert this system app to its factory version (validated by Safety Engine).',
+                'Gỡ bản cập nhật để đưa ứng dụng hệ thống về bản gốc (được kiểm tra bởi Safety Engine).',
+              )}
+              onClick={() => onRequestDryRun([{ packageId: row.packageId, action: 'resetUpdates' }])}
+            >
+              {t(lang, 'Reset Updates', 'Gỡ cập nhật')}
             </AppleButton>
           )}
         </div>
@@ -357,12 +398,26 @@ export function PackageInspector({
                 open={permsOpen}
                 onToggle={() => setPermsOpen((v) => !v)}
               >
-                <ul className="pl-4 flex flex-col gap-1 font-mono-code text-[11.5px] text-[var(--text-muted)] break-all">
+                <ul className="pl-3.5 flex flex-col gap-1.5 text-[12px] text-[var(--text-secondary)]">
                   {details.grantedPermissions.length === 0 ? (
-                    <li className="font-sans">{t(lang, 'None', 'Không có')}</li>
+                    <li className="text-[var(--text-muted)]">{t(lang, 'None', 'Không có')}</li>
                   ) : (
-                    details.grantedPermissions.map((p) => (
-                      <li key={p}>{p.replace(/^android\.permission\./, '')}</li>
+                    formatPermissionList(details.grantedPermissions, lang).map((perm) => (
+                      <li
+                        key={perm.raw}
+                        title={perm.raw}
+                        className="flex items-start gap-2 leading-snug"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={`w-1.5 h-1.5 rounded-full shrink-0 mt-[6px] ${
+                            perm.sensitive
+                              ? 'bg-[var(--warning)]'
+                              : 'bg-[var(--text-muted)]/45'
+                          }`}
+                        />
+                        <span className="min-w-0 break-words">{perm.label}</span>
+                      </li>
                     ))
                   )}
                 </ul>
@@ -372,6 +427,32 @@ export function PackageInspector({
             <div className="mt-1 flex items-center gap-2 type-footnote text-[var(--text-muted)]">
               <Loader2 size={14} className="animate-spin text-[var(--accent)]" />
               <span>{t(lang, 'Loading info...', 'Đang tải thông tin...')}</span>
+            </div>
+          ) : detailsError ? (
+            <div className="mt-1.5 rounded-[var(--radius-inner)] bg-[var(--danger-soft)] border border-[color-mix(in_srgb,var(--danger)_30%,transparent)] px-2.5 py-2 flex flex-col gap-1.5">
+              <span className="type-footnote text-[var(--danger)] break-words">
+                {t(lang, 'Could not load package details.', 'Không thể tải thông tin chi tiết.')}
+              </span>
+              <div>
+                <AppleButton
+                  variant="secondary"
+                  size="compact"
+                  icon={<RotateCcw size={12} className="text-[var(--text-muted)]" />}
+                  onClick={() => {
+                    clearDetailsError(row.packageId);
+                    markInspecting(row.packageId);
+                    void desktopApi.inspectPackage(row.packageId).catch((e) => {
+                      useAppStore.getState().onPackageDetailsError({
+                        viewGen: useAppStore.getState().activeViewGen,
+                        packageId: row.packageId,
+                        error: String(e),
+                      });
+                    });
+                  }}
+                >
+                  {t(lang, 'Retry', 'Thử lại')}
+                </AppleButton>
+              </div>
             </div>
           ) : null}
         </div>
@@ -422,8 +503,8 @@ function KvRow({ label, value, mono }: { label: string; value: string; mono?: bo
     <div className="flex flex-wrap items-baseline gap-1.5">
       <span className="font-semibold text-[var(--text-muted)] shrink-0">{label}:</span>
       <span
-        className={`text-[var(--text-primary)] tabular-nums break-all ${
-          mono ? 'font-mono-code text-[11.5px]' : ''
+        className={`text-[var(--text-primary)] tabular-nums ${
+          mono ? 'font-mono-code text-[11.5px] break-all' : 'break-words'
         }`}
       >
         {value}

@@ -7,6 +7,7 @@
 
 pub mod apk_export;
 pub mod apk_install;
+pub mod apk_label;
 pub mod commands;
 pub mod error;
 pub mod executor;
@@ -31,10 +32,11 @@ pub use executor::{
     ExecutionOptions, StepExecutionOutcome, StepExecutionRecord,
 };
 pub use icons::{
-    AUTO_ICON_MAX_APK_USB_BYTES, AUTO_ICON_MAX_APK_WIFI_BYTES, DecodedAppIcon,
+    AUTO_ICON_MAX_APK_USB_BYTES, AUTO_ICON_MAX_APK_WIFI_BYTES, DecodedAppIcon, ExtractedApkVisuals,
     ICON_CACHE_MAX_BYTES, ICON_CACHE_MAX_ENTRIES, ICON_NORMALIZED_PX, MANUAL_ICON_MAX_APK_BYTES,
-    compute_icon_cache_key, compute_icon_cache_key_scoped, extract_icon_from_apk_file,
-    load_cached_icon_png, load_cached_icon_png_bytes,
+    compute_icon_cache_key, compute_icon_cache_key_scoped, extract_icon_and_label_from_apk_file,
+    extract_icon_from_apk_file, load_cached_app_label, load_cached_icon_png,
+    load_cached_icon_png_bytes,
 };
 pub use planner::{DryRunOutput, DryRunPlanner, DryRunReport, DryRunStepPreview};
 pub use profile::{

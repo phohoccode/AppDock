@@ -95,7 +95,7 @@ pub fn build_action_commands(
         PackageAction::RestoreExisting => {
             if sdk_int > 0 && sdk_int < 23 {
                 vec![format!("pm unhide{user_flag} {pkg}")]
-            } else if sdk_int == 23 {
+            } else if (23..26).contains(&sdk_int) {
                 vec![format!("pm install-existing{user_flag} {pkg}")]
             } else {
                 vec![format!("cmd package install-existing{user_flag} {pkg}")]
@@ -321,6 +321,31 @@ pub fn parse_single_package_state(package_id: &PackageId, raw: &str) -> SinglePa
     }
 }
 
+/// Parses and strictly validates the `<package>/<activity>` component output by
+/// `cmd package resolve-activity --brief`. Rejects shell metacharacters and `"No activity found"`.
+pub fn parse_resolved_launcher_component(raw: &str, expected_pkg: &PackageId) -> Option<String> {
+    let expected = expected_pkg.as_str();
+    for line in raw.lines().rev() {
+        let trimmed = line.trim().trim_end_matches('\r');
+        if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("no activity found") {
+            continue;
+        }
+        let Some((pkg_part, act_part)) = trimmed.split_once('/') else {
+            continue;
+        };
+        if pkg_part != expected || act_part.is_empty() {
+            continue;
+        }
+        let valid_act = act_part
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'$' | b'-'));
+        if valid_act {
+            return Some(format!("{pkg_part}/{act_part}"));
+        }
+    }
+    None
+}
+
 /// Launches a validated package on `(device, user_id)` after verifying live `physical_serial`.
 /// Does not mutate package installation state.
 pub async fn launch_package<T: AdbTransport + ?Sized>(
@@ -346,13 +371,52 @@ pub async fn launch_package<T: AdbTransport + ?Sized>(
     }
 
     let pkg = package_id.as_str();
-    let cmd = if device.sdk_int == 0 || device.sdk_int >= 24 {
-        format!(
-            "cmd package resolve-activity --brief --user {user_id} -a android.intent.action.MAIN -c android.intent.category.LAUNCHER {pkg} | tail -n 1 | xargs -r am start --user {user_id} -n"
-        )
-    } else {
-        format!("monkey -p {pkg} -c android.intent.category.LAUNCHER 1")
-    };
+    if device.sdk_int == 0 || device.sdk_int >= 24 {
+        // Two-step Rust-parsed launch avoids `toybox xargs -r` incompatibilities on Android 7-9
+        // and surfaces a clean error when a package has no launchable MAIN/LAUNCHER activity.
+        let resolve_cmd = format!(
+            "cmd package resolve-activity --brief --user {user_id} -a android.intent.action.MAIN -c android.intent.category.LAUNCHER {pkg}"
+        );
+        let resolved = transport
+            .shell(
+                &device.transport_serial,
+                &resolve_cmd,
+                Some(Duration::from_secs(10)),
+                cancel.clone(),
+            )
+            .await?;
+
+        let Some(component) = parse_resolved_launcher_component(&resolved.stdout, package_id)
+        else {
+            return Err(crate::error::CoreError::InvalidState(format!(
+                "No launchable activity found for '{pkg}' (user {user_id})."
+            )));
+        };
+
+        let start_cmd = format!("am start --user {user_id} -n {component}");
+        let out = transport
+            .shell(
+                &device.transport_serial,
+                &start_cmd,
+                Some(Duration::from_secs(12)),
+                cancel,
+            )
+            .await?;
+        let msg = format!("{}{}", out.stdout.trim(), out.stderr.trim());
+        if !out.is_success() || msg.contains("Error:") || msg.contains("Exception") {
+            return Err(crate::error::CoreError::InvalidState(format!(
+                "Failed to launch '{pkg}': {msg}"
+            )));
+        }
+        return Ok(if msg.is_empty() {
+            format!("Launched {pkg} (user {user_id})")
+        } else {
+            msg
+        });
+    }
+
+    // Legacy Android (SDK < 24) fallback without `cmd package resolve-activity`.
+    let cmd = format!("monkey -p {pkg} -c android.intent.category.LAUNCHER 1");
     let out = transport
         .shell(
             &device.transport_serial,
@@ -362,7 +426,11 @@ pub async fn launch_package<T: AdbTransport + ?Sized>(
         )
         .await?;
     let msg = format!("{}{}", out.stdout.trim(), out.stderr.trim());
-    if !out.is_success() || msg.contains("Error:") || msg.contains("Exception") {
+    if !out.is_success()
+        || msg.contains("Error:")
+        || msg.contains("Exception")
+        || msg.contains("No activities found")
+    {
         return Err(crate::error::CoreError::InvalidState(format!(
             "Failed to launch '{pkg}': {msg}"
         )));
@@ -443,6 +511,14 @@ mod tests {
                 vec!["cmd package install-existing --user 10 com.oem.bloat"]
             );
             assert_eq!(
+                build_action_commands(PackageAction::RestoreExisting, &pkg, 10, 24),
+                vec!["pm install-existing --user 10 com.oem.bloat"]
+            );
+            assert_eq!(
+                build_action_commands(PackageAction::RestoreExisting, &pkg, 10, 22),
+                vec!["pm unhide --user 10 com.oem.bloat"]
+            );
+            assert_eq!(
                 build_action_commands(
                     PackageAction::UninstallForUser { keep_data: true },
                     &pkg,
@@ -450,6 +526,32 @@ mod tests {
                     33
                 ),
                 vec!["pm uninstall -k --user 999 com.oem.bloat"]
+            );
+        }
+    }
+
+    #[test]
+    fn parses_resolved_launcher_component_and_rejects_malformed_or_missing() {
+        let pkg = PackageId::parse("com.example.demo").ok();
+        if let Some(pkg) = pkg {
+            assert_eq!(
+                parse_resolved_launcher_component(
+                    "priority=0 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=true\ncom.example.demo/.MainActivity\n",
+                    &pkg
+                ),
+                Some("com.example.demo/.MainActivity".to_string())
+            );
+            assert_eq!(
+                parse_resolved_launcher_component("No activity found\n", &pkg),
+                None
+            );
+            assert_eq!(
+                parse_resolved_launcher_component("com.example.demo/.Main;rm -rf /\n", &pkg),
+                None
+            );
+            assert_eq!(
+                parse_resolved_launcher_component("com.other.pkg/.Main\n", &pkg),
+                None
             );
         }
     }

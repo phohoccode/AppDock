@@ -2,8 +2,10 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App } from '../App';
-import { useAppStore } from '../store/useAppStore';
+import { createInitialStoreState, useAppStore } from '../store/useAppStore';
 import { desktopApi } from '../api/tauri';
+import { formatPermissionList } from '../lib/permissions';
+import { normalizeSearchText } from '../pages/AppsPage';
 import type { DryRunReportDto, PackageRowDto } from '../types/ipc';
 
 const MOCK_ROWS: PackageRowDto[] = [
@@ -128,35 +130,13 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     vi.spyOn(desktopApi, 'inspectPackage').mockResolvedValue();
     vi.spyOn(desktopApi, 'requestPackageIcon').mockResolvedValue();
     vi.spyOn(desktopApi, 'refreshHistory').mockResolvedValue();
-    useAppStore.setState({
-      lang: 'en',
-      theme: 'light',
-      reducedEffects: true,
-      activeTab: 'apps',
-      safetyMode: 'safe',
-      activeViewGen: 0,
-      loadingPackages: false,
-      searchQuery: '',
-      categoryFilter: 'all',
-      selectedPackages: {},
-      focusedPackage: null,
-      dryRunLoading: false,
-      dryRunReport: null,
-      batchProgress: {
-        running: false,
-        preparingSnapshot: false,
-        cancelRequested: false,
-        stepIndex: 0,
-        totalSteps: 0,
-        completedSteps: 0,
-        succeeded: 0,
-        failed: 0,
-        packageId: null,
-        friendlyName: null,
-        action: null,
-      },
-      toasts: [],
-    });
+    useAppStore.setState(
+      createInitialStoreState({
+        lang: 'en',
+        theme: 'light',
+        reducedEffects: true,
+      }),
+    );
     seedConnectedDevice();
   });
 
@@ -298,10 +278,12 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     render(<App />);
 
     await user.click(screen.getByRole('button', { name: 'Settings' }));
-    const checkbox = screen.getByRole('checkbox', { name: /reduce motion & transparency/i });
+    const toggleSwitch = screen.getByRole('switch', { name: /reduce motion & transparency/i });
+    expect(toggleSwitch).toHaveAttribute('aria-checked', 'false');
     expect(document.documentElement.classList.contains('reduced-effects')).toBe(false);
 
-    await user.click(checkbox);
+    await user.click(toggleSwitch);
+    expect(toggleSwitch).toHaveAttribute('aria-checked', 'true');
     expect(document.documentElement.classList.contains('reduced-effects')).toBe(true);
 
     // Open Review modal and dismiss via Escape key
@@ -541,5 +523,345 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(document.activeElement).toBe(settingsBtn);
+  });
+
+  it('clears Inspector spinner on ADB error and lets user retry cleanly', async () => {
+    const user = userEvent.setup();
+    const inspectSpy = vi.spyOn(desktopApi, 'inspectPackage').mockResolvedValue();
+    render(<App />);
+
+    act(() => {
+      useAppStore.getState().onPackageDetailsError({
+        viewGen: 1,
+        packageId: 'com.facebook.system',
+        error: 'ADB timeout',
+      });
+    });
+
+    expect(await screen.findByText(/Could not load package details/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Loading info/i)).not.toBeInTheDocument();
+
+    const retryBtn = screen.getByRole('button', { name: /Retry/i });
+    await user.click(retryBtn);
+    expect(inspectSpy).toHaveBeenCalledWith('com.facebook.system');
+  });
+
+  it('gates UAD-NG onboarding on AppsPage behind explicit GPL-3.0 consent checkbox', async () => {
+    const user = userEvent.setup();
+    const dlSpy = vi.spyOn(desktopApi, 'downloadUadCatalog').mockResolvedValue();
+    render(<App />);
+
+    const banner = screen.getByRole('region', { name: /Optional UAD-NG Community List/i });
+    const dlBtn = within(banner).getByRole('button', { name: /Download UAD-NG/i });
+    expect(dlBtn).toBeDisabled();
+
+    await user.click(within(banner).getByRole('checkbox', { name: /GNU GPL-3\.0/i }));
+    expect(dlBtn).toBeEnabled();
+
+    await user.click(dlBtn);
+    expect(dlSpy).toHaveBeenCalledWith(true);
+
+    await user.click(within(banner).getByRole('button', { name: /Dismiss/i }));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('region', { name: /Optional UAD-NG Community List/i }),
+      ).not.toBeInTheDocument(),
+    );
+  });
+
+  it('keeps APK install optional flags off by default and allows canceling active APK install', async () => {
+    const user = userEvent.setup();
+    const installSpy = vi.spyOn(desktopApi, 'installApks').mockResolvedValue();
+    const cancelSpy = vi.spyOn(desktopApi, 'cancelActiveBatch').mockResolvedValue(true);
+
+    useAppStore.getState().setPendingApkInstallPaths(['C:\\tmp\\demo.apk']);
+    render(<App />);
+
+    const dialog = await screen.findByRole('dialog');
+    const downgradeBox = within(dialog).getByRole('checkbox', { name: /Allow older version/i });
+    const grantBox = within(dialog).getByRole('checkbox', { name: /Grant app permissions automatically/i });
+    expect(downgradeBox).not.toBeChecked();
+    expect(grantBox).not.toBeChecked();
+
+    await user.click(within(dialog).getByRole('button', { name: /Install Now \(1\)/i }));
+    await waitFor(() => {
+      expect(installSpy).toHaveBeenCalledWith({
+        paths: ['C:\\tmp\\demo.apk'],
+        allowDowngrade: false,
+        grantRuntimePermissions: false,
+      });
+    });
+
+    act(() => {
+      useAppStore.getState().onApkInstall({
+        running: true,
+        label: 'demo.apk',
+        splitCount: 1,
+        outcome: null,
+        detail: null,
+      });
+    });
+    const progDialog = await screen.findByRole('dialog');
+    await user.click(within(progDialog).getByRole('button', { name: 'Stop' }));
+    expect(cancelSpy).toHaveBeenCalledTimes(1);
+    expect(within(progDialog).getByRole('button', { name: 'Stopping...' })).toBeDisabled();
+  });
+
+  it('shows Reset Updates only for updatedSystem apps and rebuilds plan when keep_data (-k) is toggled', async () => {
+    const user = userEvent.setup();
+    const updatedRow: PackageRowDto = {
+      ...MOCK_ROWS[1],
+      packageId: 'com.google.android.youtube',
+      friendlyName: 'YouTube',
+      origin: 'updatedSystem',
+    };
+    const dryRunSpy = vi.spyOn(desktopApi, 'buildDryRun').mockResolvedValue({
+      planId: 'plan-keep-data',
+      deviceModel: 'CPH2251',
+      userId: 0,
+      executableSteps: [
+        {
+          packageId: 'com.example.demo',
+          friendlyName: 'Demo User App',
+          effectiveAction: 'removeKeepData',
+          reversibility: 'irreversibleUserDataLoss',
+          adbCommands: ['pm uninstall -k --user 0 com.example.demo'],
+        },
+      ],
+      blockedItems: [],
+      warnings: [],
+      requiresExpertAck: false,
+      requiresSystemUninstallAck: false,
+      requiresUserDataLossAck: true,
+    });
+
+    useAppStore.getState().onPackagesLoaded({
+      viewGen: 1,
+      userId: 0,
+      rows: [...MOCK_ROWS, updatedRow],
+      counts: {
+        total: 4,
+        user: 1,
+        system: 2,
+        updatedSystem: 1,
+        enabled: 4,
+        disabled: 0,
+        uninstalledForUser: 0,
+      },
+      dynamic: useAppStore.getState().dynamicProtections!,
+      coverage: useAppStore.getState().coverage,
+      elapsedMs: 100,
+      roundTrips: 1,
+    });
+    useAppStore.getState().setFocusedPackage('com.google.android.youtube', true);
+
+    render(<App />);
+    const resetBtn = screen.getByRole('button', { name: /Reset Updates/i });
+    await user.click(resetBtn);
+    await waitFor(() => {
+      expect(dryRunSpy).toHaveBeenCalledWith({
+        mode: 'safe',
+        downgradeSystemUninstall: true,
+        items: [{ packageId: 'com.google.android.youtube', action: 'resetUpdates' }],
+      });
+    });
+
+    act(() => {
+      useAppStore.getState().setPendingDryRunItems([{ packageId: 'com.example.demo', action: 'remove' }]);
+      useAppStore.getState().setDryRunReport({
+        planId: 'plan-rm',
+        deviceModel: 'CPH2251',
+        userId: 0,
+        executableSteps: [
+          {
+            packageId: 'com.example.demo',
+            friendlyName: 'Demo User App',
+            effectiveAction: 'remove',
+            reversibility: 'irreversibleUserDataLoss',
+            adbCommands: ['pm uninstall --user 0 com.example.demo'],
+          },
+        ],
+        blockedItems: [],
+        warnings: [],
+        requiresExpertAck: false,
+        requiresSystemUninstallAck: false,
+        requiresUserDataLossAck: true,
+      });
+    });
+    const keepBox = await screen.findByRole('checkbox', { name: /Keep app data & cache/i });
+    expect(keepBox).not.toBeChecked();
+    await user.click(keepBox);
+    await waitFor(() => {
+      expect(dryRunSpy).toHaveBeenCalledWith({
+        mode: 'safe',
+        downgradeSystemUninstall: true,
+        items: [{ packageId: 'com.example.demo', action: 'removeKeepData' }],
+      });
+    });
+  });
+
+  it('exposes mDNS scan and explicit confirmation gate for USB TCP/IP in SettingsPage', async () => {
+    const user = userEvent.setup();
+    const mdnsSpy = vi.spyOn(desktopApi, 'discoverWirelessDevices').mockResolvedValue([
+      {
+        instanceName: 'adb-tls-1',
+        ip: '192.168.1.50',
+        port: 41234,
+        endpoint: '192.168.1.50:41234',
+        kind: 'tlsConnect',
+      },
+    ]);
+    const tcpipSpy = vi.spyOn(desktopApi, 'enableUsbTcpip').mockResolvedValue('restarting in TCP mode port: 5555');
+
+    useAppStore.setState({
+      activeDevice: { ...useAppStore.getState().activeDevice!, connection: 'usb' },
+      activeTab: 'settings',
+    });
+
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: /Scan Wi-Fi Devices/i }));
+    expect(mdnsSpy).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText('192.168.1.50:41234')).toBeInTheDocument();
+
+    const enableTcpipBtn = screen.getByRole('button', { name: /Enable Wi-Fi Mode/i });
+    expect(enableTcpipBtn).toBeDisabled();
+    await user.click(screen.getByRole('checkbox', { name: /confirm enabling Wi-Fi connection/i }));
+    expect(enableTcpipBtn).toBeEnabled();
+    await user.click(enableTcpipBtn);
+    await waitFor(() => {
+      expect(tcpipSpy).toHaveBeenCalledWith({ port: 5555, confirmed: true });
+    });
+  });
+
+  it('does not silently hide removed system apps beyond 40 in RecoveryPage', async () => {
+    const user = userEvent.setup();
+    const removedRows: PackageRowDto[] = Array.from({ length: 45 }, (_, i) => ({
+      ...MOCK_ROWS[1],
+      packageId: `com.oem.removed${i}`,
+      friendlyName: `Removed Sys ${i}`,
+      origin: 'system',
+      state: 'uninstalledForUser',
+    }));
+    useAppStore.setState({ rows: removedRows, activeTab: 'recovery' });
+
+    render(<App />);
+    expect(screen.queryByText('Removed Sys 44')).not.toBeInTheDocument();
+    const expandBtn = screen.getByRole('button', { name: /Show all removed system apps \(\+5\)/i });
+    await user.click(expandBtn);
+    expect(screen.getByText('Removed Sys 44')).toBeInTheDocument();
+  });
+
+  it('reports clipboard error honestly when navigator.clipboard.writeText rejects', async () => {
+    const user = userEvent.setup();
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: vi.fn().mockRejectedValue(new Error('Permission denied')) },
+    });
+
+    render(<App />);
+    await user.click(screen.getByTitle(/Click to copy app ID/i));
+    expect(await screen.findByText(/Could not copy com\.facebook\.system/i)).toBeInTheDocument();
+  });
+
+  it('matches Vietnamese diacritics and punctuation variants in search and updates row label live on icon event', async () => {
+    expect(normalizeSearchText('PC-Covid')).toBe('pc covid');
+    expect(normalizeSearchText('Trình Duyệt')).toBe('trinh duyet');
+    expect(normalizeSearchText('Đang bật')).toBe('dang bat');
+
+    useAppStore.setState({
+      rows: [
+        {
+          ...MOCK_ROWS[1],
+          packageId: 'com.mic.bluezone',
+          friendlyName: 'Mic Bluezone',
+          origin: 'user',
+          hasLauncher: true,
+        },
+        {
+          ...MOCK_ROWS[1],
+          packageId: 'com.heytap.browser',
+          friendlyName: 'Trình Duyệt',
+          origin: 'system',
+          hasLauncher: true,
+        },
+      ],
+    });
+
+    act(() => {
+      useAppStore.getState().onIconEvent({
+        viewGen: 0,
+        packageId: 'com.mic.bluezone',
+        status: 'ready',
+        cacheKey: 'stale-key',
+        sizeBytes: 100,
+        appLabel: 'WRONG STALE',
+      });
+      useAppStore.getState().onIconEvent({
+        viewGen: 1,
+        packageId: 'com.mic.bluezone',
+        status: 'ready',
+        cacheKey: 'real-key',
+        sizeBytes: 28_274_981,
+        appLabel: 'PC-Covid',
+      });
+    });
+
+    const updated = useAppStore.getState().rows.find((r) => r.packageId === 'com.mic.bluezone');
+    expect(updated?.friendlyName).toBe('PC-Covid');
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    expect(screen.getByRole('tab', { name: /Home Screen \(2\)/i })).toBeInTheDocument();
+
+    const searchInput = screen.getByPlaceholderText('Search apps...');
+    await user.type(searchInput, 'PC Covid');
+    await waitFor(() => {
+      expect(screen.getByText('com.mic.bluezone')).toBeInTheDocument();
+    });
+
+    await user.clear(searchInput);
+    await user.type(searchInput, 'trinh duyet');
+    await waitFor(() => {
+      expect(screen.getByText('com.heytap.browser')).toBeInTheDocument();
+    });
+  });
+
+  it('renders TitleBar dropdown in document.body portal and syncs activeDevice connection on onDevicesUpdated', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    act(() => {
+      const dev = useAppStore.getState().activeDevice!;
+      useAppStore.getState().onDevicesUpdated({
+        devices: [{ ...dev, connection: 'wifi', transportSerial: '192.168.1.50:5555' }],
+        unauthorizedSerials: [],
+      });
+    });
+    expect(useAppStore.getState().activeDevice?.connection).toBe('wifi');
+
+    const header = document.querySelector('header')!;
+    await user.click(screen.getByRole('button', { name: /OPPO Reno6 5G · Wi-Fi/i }));
+    const menu = await screen.findByRole('menu');
+    expect(header.contains(menu)).toBe(false);
+    expect(document.body.contains(menu)).toBe(true);
+  });
+
+  it('maps Android permissions into plain-language Vietnamese and sorts sensitive permissions first', () => {
+    const mapped = formatPermissionList(
+      [
+        'android.permission.POST_NOTIFICATIONS',
+        'android.permission.SYSTEM_ALERT_WINDOW',
+        'com.android.vending.BILLING',
+        'com.google.android.gms.permission.AD_ID',
+      ],
+      'vi',
+    );
+    expect(mapped[0].raw).toBe('android.permission.SYSTEM_ALERT_WINDOW');
+    expect(mapped[0].sensitive).toBe(true);
+    expect(mapped[0].label).toBe('Hiển thị đè lên ứng dụng khác');
+    expect(mapped.some((p) => p.label === 'Gửi thông báo')).toBe(true);
+    expect(mapped.some((p) => p.label === 'Thanh toán trong ứng dụng (Google Play)')).toBe(true);
+    expect(mapped.some((p) => p.label === 'Dùng mã định danh quảng cáo')).toBe(true);
   });
 });

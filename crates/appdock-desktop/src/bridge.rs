@@ -10,23 +10,27 @@ use crate::dto::{
     DryRunReportDto, DryRunRequestInput, DynamicProtectionDto, ExecutePlanInput, ExportApkInput,
     ExportProfileInput, HistoryLoadedDto, HistoryOperationDto, IconEventDto, NoticeDto,
     PackageDeltaDto, PackageDetailsDto, PackageRowDto, PackagesLoadedDto, ProfileEvalDto,
-    ServerInfoDto, SnapshotDiffDto, SnapshotDto, UndoProposalDto, UserDto, notice_from_export,
-    notice_from_reconcile, notice_from_recovery_scripts, origin_str, parse_export_format,
-    parse_package_action, parse_safety_mode, state_str,
+    ServerInfoDto, SnapshotDiffDto, SnapshotDto, UndoProposalDto, UserDto, WirelessServiceDto,
+    humanize_package_id, notice_from_export, notice_from_reconcile, notice_from_recovery_scripts,
+    origin_str, parse_export_format, parse_package_action, parse_safety_mode, state_str,
 };
-use appdock_adb::{AdbClient, AdbConnectionKind, AdbDeviceState, AdbTransport};
+use appdock_adb::{
+    AdbClient, AdbConnectionKind, AdbDeviceState, AdbTransport, discover_wireless_services,
+};
 use appdock_android::{
-    DeviceFingerprint, LogicalDevice, PackageId, ScannedPackage, deduplicate_devices,
-    discover_users, inspect_package_details, probe_device_fingerprint, scan_packages_for_user,
+    DeviceFingerprint, LogicalDevice, PackageId, PackageOrigin, ScannedPackage,
+    deduplicate_devices, discover_users, inspect_package_details, probe_device_fingerprint,
+    scan_packages_for_user,
 };
 use appdock_classify::{CatalogManager, ClassificationEngine, OFFICIAL_UAD_NG_JSON_URL};
 use appdock_core::{
     AUTO_ICON_MAX_APK_USB_BYTES, AUTO_ICON_MAX_APK_WIFI_BYTES, ApkExporter, ApkInstallOptions,
     ApkInstallOutcome, ApkInstaller, BatchExecutor, DeviceLockRegistry, DryRunPlanner,
     ExecutionOptions, ICON_CACHE_MAX_BYTES, ICON_CACHE_MAX_ENTRIES, MANUAL_ICON_MAX_APK_BYTES,
-    ProfileEngine, RecoveryEngine, SinglePackageLiveState, SnapshotEngine,
-    compute_icon_cache_key_scoped, extract_icon_from_apk_file, force_stop_package, launch_package,
-    load_cached_icon_png_bytes, verify_single_package_state,
+    ProfileEngine, RecoveryEngine, SinglePackageLiveState, SnapshotEngine, StepExecutionOutcome,
+    compute_icon_cache_key_scoped, extract_icon_and_label_from_apk_file, force_stop_package,
+    launch_package, load_cached_app_label, load_cached_icon_png_bytes,
+    verify_device_physical_serial, verify_single_package_state,
 };
 use appdock_safety::{
     DynamicProtectionSnapshot, OperationTarget, PackageAction, PlanItemRequest, PlanRequest,
@@ -166,6 +170,8 @@ pub enum BackendCmd {
     RefreshHistory,
     InstallApks {
         paths: Vec<PathBuf>,
+        allow_downgrade: bool,
+        grant_runtime_permissions: bool,
     },
     ExportApk {
         input: ExportApkInput,
@@ -202,6 +208,14 @@ pub enum BackendCmd {
         endpoint: String,
         code: String,
     },
+    DiscoverWireless {
+        reply: oneshot::Sender<Result<Vec<WirelessServiceDto>, String>>,
+    },
+    EnableUsbTcpip {
+        port: u16,
+        confirmed: bool,
+        reply: oneshot::Sender<Result<String, String>>,
+    },
     GetCatalogStatus {
         reply: oneshot::Sender<CatalogStatusDto>,
     },
@@ -211,8 +225,15 @@ pub struct DesktopController {
     cmd_tx: mpsc::UnboundedSender<BackendCmd>,
     active_view_gen: Arc<AtomicU64>,
     active_batch_cancel: Arc<StdMutex<Option<CancellationToken>>>,
+    shutdown_cancel: CancellationToken,
     icon_store: Arc<IconStore>,
     _runtime: Option<tokio::runtime::Runtime>,
+}
+
+impl Drop for DesktopController {
+    fn drop(&mut self) {
+        self.shutdown_cancel.cancel();
+    }
 }
 
 impl std::fmt::Debug for DesktopController {
@@ -247,11 +268,12 @@ impl DesktopController {
         let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
         let active_view_gen = Arc::new(AtomicU64::new(0));
         let active_batch_cancel = Arc::new(StdMutex::new(None));
+        let shutdown_cancel = CancellationToken::new();
         let icon_store = Arc::new(IconStore::new(icons_dir.clone()));
 
         let actor = DesktopActor::new(
             adb.clone(),
-            Some(adb),
+            Some(Arc::clone(&adb)),
             store,
             Some(db_path),
             icons_dir,
@@ -263,11 +285,17 @@ impl DesktopController {
             Arc::clone(&active_batch_cancel),
         );
         rt.spawn(actor.run(cmd_rx));
+        rt.spawn(run_device_hotplug_tracker(
+            adb,
+            cmd_tx.clone(),
+            shutdown_cancel.clone(),
+        ));
 
         Ok(Self {
             cmd_tx,
             active_view_gen,
             active_batch_cancel,
+            shutdown_cancel,
             icon_store,
             _runtime: Some(rt),
         })
@@ -285,6 +313,7 @@ impl DesktopController {
         let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
         let active_view_gen = Arc::new(AtomicU64::new(0));
         let active_batch_cancel = Arc::new(StdMutex::new(None));
+        let shutdown_cancel = CancellationToken::new();
         let icon_store = Arc::new(IconStore::new(icons_dir.clone()));
 
         let actor = DesktopActor::new(
@@ -306,6 +335,55 @@ impl DesktopController {
             cmd_tx,
             active_view_gen,
             active_batch_cancel,
+            shutdown_cancel,
+            icon_store,
+            _runtime: None,
+        }
+    }
+
+    /// Spawns the backend on an existing Tokio runtime with a concrete [`AdbClient`]
+    /// (supporting `track_devices` hotplug, `enable_tcpip`, and wireless commands) for tests.
+    pub fn spawn_for_tests_with_adb(
+        adb: Arc<AdbClient>,
+        store: AppDockStore,
+        classify: ClassificationEngine,
+        icons_dir: Option<PathBuf>,
+        sink: Arc<dyn EventSink>,
+        enable_hotplug_tracker: bool,
+    ) -> Self {
+        let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
+        let active_view_gen = Arc::new(AtomicU64::new(0));
+        let active_batch_cancel = Arc::new(StdMutex::new(None));
+        let shutdown_cancel = CancellationToken::new();
+        let icon_store = Arc::new(IconStore::new(icons_dir.clone()));
+
+        let actor = DesktopActor::new(
+            adb.clone(),
+            Some(Arc::clone(&adb)),
+            store,
+            None,
+            icons_dir,
+            Arc::clone(&icon_store),
+            None,
+            classify,
+            sink,
+            Arc::clone(&active_view_gen),
+            Arc::clone(&active_batch_cancel),
+        );
+        tokio::spawn(actor.run(cmd_rx));
+        if enable_hotplug_tracker {
+            tokio::spawn(run_device_hotplug_tracker(
+                adb,
+                cmd_tx.clone(),
+                shutdown_cancel.clone(),
+            ));
+        }
+
+        Self {
+            cmd_tx,
+            active_view_gen,
+            active_batch_cancel,
+            shutdown_cancel,
             icon_store,
             _runtime: None,
         }
@@ -386,6 +464,73 @@ impl DesktopController {
         rx.await
             .map_err(|_| "Backend closed before catalog status returned".to_string())
     }
+
+    pub async fn discover_wireless_devices(&self) -> Result<Vec<WirelessServiceDto>, String> {
+        let (tx, rx) = oneshot::channel();
+        self.send(BackendCmd::DiscoverWireless { reply: tx })?;
+        rx.await
+            .map_err(|_| "Backend closed before wireless discovery finished".to_string())?
+    }
+
+    pub async fn enable_usb_tcpip(&self, port: u16, confirmed: bool) -> Result<String, String> {
+        let (tx, rx) = oneshot::channel();
+        self.send(BackendCmd::EnableUsbTcpip {
+            port,
+            confirmed,
+            reply: tx,
+        })?;
+        rx.await
+            .map_err(|_| "Backend closed before TCP/IP enable finished".to_string())?
+    }
+}
+
+/// Persistent `host:track-devices-l` hotplug watcher that notifies [`DesktopActor`]
+/// whenever USB/Wi-Fi devices attach, detach, or change authorization state.
+async fn run_device_hotplug_tracker(
+    adb: Arc<AdbClient>,
+    cmd_tx: mpsc::UnboundedSender<BackendCmd>,
+    shutdown: CancellationToken,
+) {
+    let mut backoff = Duration::from_millis(500);
+    let mut last_sig: Option<Vec<(String, AdbDeviceState)>> = None;
+
+    while !shutdown.is_cancelled() {
+        if let Ok(mut rx) = adb.track_devices(shutdown.clone()).await {
+            backoff = Duration::from_millis(500);
+            while !shutdown.is_cancelled() {
+                let next = tokio::select! {
+                    biased;
+                    () = shutdown.cancelled() => break,
+                    item = rx.recv() => item,
+                };
+                match next {
+                    Some(Ok(entries)) => {
+                        let mut sig: Vec<(String, AdbDeviceState)> =
+                            entries.into_iter().map(|e| (e.serial, e.state)).collect();
+                        sig.sort_by(|a, b| a.0.cmp(&b.0));
+                        let changed = last_sig.as_ref().is_some_and(|prev| prev != &sig);
+                        last_sig = Some(sig);
+                        if changed && cmd_tx.send(BackendCmd::RefreshDevices).is_err() {
+                            return;
+                        }
+                    }
+                    Some(Err(_)) | None => {
+                        break;
+                    }
+                }
+            }
+        }
+
+        if shutdown.is_cancelled() || cmd_tx.is_closed() {
+            break;
+        }
+        tokio::select! {
+            biased;
+            () = shutdown.cancelled() => break,
+            () = tokio::time::sleep(backoff) => {}
+        }
+        backoff = (backoff * 2).min(Duration::from_secs(3));
+    }
 }
 
 struct DesktopActor {
@@ -409,6 +554,8 @@ struct DesktopActor {
     selected_user_id: Option<u32>,
     last_dynamic: Option<DynamicProtectionSnapshot>,
     last_packages: Vec<ScannedPackage>,
+    /// Resolved real APK labels cached for the active device (`package_id -> label`).
+    cached_labels: HashMap<String, String>,
     /// Sealed execution plans live strictly inside Rust — NEVER exposed to frontend JS.
     pending_plans: HashMap<String, ValidatedExecutionPlan>,
     view_cancel: CancellationToken,
@@ -450,10 +597,20 @@ impl DesktopActor {
             selected_user_id: None,
             last_dynamic: None,
             last_packages: Vec::new(),
+            cached_labels: HashMap::new(),
             pending_plans: HashMap::new(),
             view_cancel: CancellationToken::new(),
             active_batch_cancel,
         }
+    }
+
+    fn resolve_display_name(&self, package_id: &str) -> String {
+        if let Some(lbl) = self.cached_labels.get(package_id)
+            && !lbl.trim().is_empty()
+        {
+            return lbl.clone();
+        }
+        humanize_package_id(package_id)
     }
 
     fn emit<T: Serialize>(&self, event: &str, payload: &T) {
@@ -527,7 +684,14 @@ impl DesktopActor {
                 let _ = reply.send(self.cmd_build_undo(&op_id));
             }
             BackendCmd::RefreshHistory => self.cmd_refresh_history(),
-            BackendCmd::InstallApks { paths } => self.cmd_install_apks(&paths).await,
+            BackendCmd::InstallApks {
+                paths,
+                allow_downgrade,
+                grant_runtime_permissions,
+            } => {
+                self.cmd_install_apks(&paths, allow_downgrade, grant_runtime_permissions)
+                    .await;
+            }
             BackendCmd::ExportApk { input } => self.cmd_export_apk(input).await,
             BackendCmd::LaunchPackage { package_id } => self.cmd_launch_package(&package_id).await,
             BackendCmd::ForceStopPackage { package_id } => {
@@ -552,6 +716,20 @@ impl DesktopActor {
             BackendCmd::ConnectWifi { endpoint } => self.cmd_connect_wifi(&endpoint).await,
             BackendCmd::PairWireless { endpoint, code } => {
                 self.cmd_pair_wireless(&endpoint, &code).await;
+            }
+            BackendCmd::DiscoverWireless { reply } => {
+                tokio::spawn(async move {
+                    let services = discover_wireless_services(Duration::from_millis(2500)).await;
+                    let dtos = services.iter().map(WirelessServiceDto::from).collect();
+                    let _ = reply.send(Ok(dtos));
+                });
+            }
+            BackendCmd::EnableUsbTcpip {
+                port,
+                confirmed,
+                reply,
+            } => {
+                let _ = reply.send(self.cmd_enable_usb_tcpip(port, confirmed).await);
             }
             BackendCmd::GetCatalogStatus { reply } => {
                 let _ = reply.send(self.current_catalog_status(false));
@@ -781,14 +959,45 @@ impl DesktopActor {
         self.last_dynamic = Some(dynamic.clone());
         self.last_packages.clone_from(&scan.packages);
 
+        // Hydrate cached real Android APK labels from SQLite (<1ms, auto-invalidated if APK path changed).
+        self.cached_labels.clear();
+        if let Ok(db_labels) = self
+            .store
+            .load_cached_labels_for_device(&dev.physical_serial)
+        {
+            for pkg in &scan.packages {
+                if let Some((cached_path, lbl)) = db_labels.get(pkg.package_id.as_str())
+                    && cached_path == &pkg.base_apk_path
+                {
+                    self.cached_labels
+                        .insert(pkg.package_id.as_str().to_string(), lbl.clone());
+                }
+            }
+        }
+
         let mut rows = Vec::with_capacity(scan.packages.len());
         let mut cls_only = Vec::with_capacity(scan.packages.len());
+        let mut warmup_targets: Vec<(PackageId, String)> = Vec::new();
         for pkg in &scan.packages {
             let cls = self
                 .classify
                 .classify(&pkg.package_id, &dev, Some(&dynamic));
-            rows.push(PackageRowDto::from_scanned(pkg, &cls));
+            let cached_lbl = self
+                .cached_labels
+                .get(pkg.package_id.as_str())
+                .map(String::as_str);
+            rows.push(PackageRowDto::from_scanned_with_label(
+                pkg, &cls, cached_lbl,
+            ));
             cls_only.push(cls);
+
+            // Queue bounded background label + icon warmup for Home Screen (Launcher) and User apps.
+            if (pkg.has_launcher || pkg.origin == PackageOrigin::User)
+                && !pkg.base_apk_path.is_empty()
+                && cached_lbl.is_none()
+            {
+                warmup_targets.push((pkg.package_id.clone(), pkg.base_apk_path.clone()));
+            }
         }
         let coverage = ClassificationEngine::summarize_coverage(&cls_only, dev.rom_family);
 
@@ -805,6 +1014,12 @@ impl DesktopActor {
                 round_trips: scan.round_trips,
             },
         );
+
+        // Warm up real labels & icons for Home Screen + User apps in bounded concurrency
+        // (automatically cancelled on device/user switch or rescan).
+        for (pkg_id, apk_path) in warmup_targets {
+            self.cmd_request_icon(pkg_id, apk_path, false);
+        }
     }
 
     fn cmd_inspect_package(&self, package_id: PackageId) {
@@ -825,7 +1040,7 @@ impl DesktopActor {
             if cancel.is_cancelled() || active_gen.load(Ordering::SeqCst) != view_gen {
                 return;
             }
-            if let Ok(details) = inspect_package_details(
+            match inspect_package_details(
                 transport.as_ref(),
                 &dev.transport_serial,
                 &package_id,
@@ -834,14 +1049,30 @@ impl DesktopActor {
                 cancel.clone(),
             )
             .await
-                && !cancel.is_cancelled()
-                && active_gen.load(Ordering::SeqCst) == view_gen
-                && let Ok(val) = serde_json::to_value(serde_json::json!({
-                    "viewGen": view_gen,
-                    "details": PackageDetailsDto::from(&details),
-                }))
             {
-                sink.emit_json("appdock://package-details", val);
+                Ok(details) => {
+                    if !cancel.is_cancelled()
+                        && active_gen.load(Ordering::SeqCst) == view_gen
+                        && let Ok(val) = serde_json::to_value(serde_json::json!({
+                            "viewGen": view_gen,
+                            "details": PackageDetailsDto::from(&details),
+                        }))
+                    {
+                        sink.emit_json("appdock://package-details", val);
+                    }
+                }
+                Err(err) => {
+                    if !cancel.is_cancelled()
+                        && active_gen.load(Ordering::SeqCst) == view_gen
+                        && let Ok(val) = serde_json::to_value(serde_json::json!({
+                            "viewGen": view_gen,
+                            "packageId": package_id.as_str(),
+                            "error": err.to_string(),
+                        }))
+                    {
+                        sink.emit_json("appdock://package-details-error", val);
+                    }
+                }
             }
         });
     }
@@ -902,6 +1133,7 @@ impl DesktopActor {
                         status: "unavailable",
                         cache_key: None,
                         size_bytes: None,
+                        app_label: None,
                     });
                     return;
                 }
@@ -917,11 +1149,14 @@ impl DesktopActor {
             );
             let rel_png = format!("{cache_key}.png");
             let rel_none = format!("{cache_key}.none");
+            let rel_label = format!("{cache_key}.label");
 
             // 1. Check disk/SQLite LRU cache first (0 APK transfer!)
             if let Some(ref dir) = icons_dir {
                 let png_path = dir.join(&rel_png);
                 let none_path = dir.join(&rel_none);
+                let label_path = dir.join(&rel_label);
+                let cached_label = load_cached_app_label(&label_path);
                 if png_path.exists() {
                     let png_bg = png_path.clone();
                     let db_bg = db_path.clone();
@@ -947,6 +1182,7 @@ impl DesktopActor {
                             status: "ready",
                             cache_key: Some(cache_key),
                             size_bytes: Some(apk_size),
+                            app_label: cached_label,
                         });
                         return;
                     }
@@ -957,6 +1193,7 @@ impl DesktopActor {
                         status: "unavailable",
                         cache_key: None,
                         size_bytes: None,
+                        app_label: cached_label,
                     });
                     return;
                 }
@@ -970,11 +1207,12 @@ impl DesktopActor {
                     status: "tooLarge",
                     cache_key: None,
                     size_bytes: Some(apk_size),
+                    app_label: None,
                 });
                 return;
             }
 
-            // 3. Stream APK via ADB SYNC RECV to temporary file, extract 64x64 PNG, save to LRU
+            // 3. Stream APK via ADB SYNC RECV to temporary file, extract 64x64 PNG + real label, save to LRU
             let Ok(tmp) = tempfile::NamedTempFile::new() else {
                 return;
             };
@@ -995,6 +1233,7 @@ impl DesktopActor {
                     status: "unavailable",
                     cache_key: None,
                     size_bytes: None,
+                    app_label: None,
                 });
                 return;
             }
@@ -1002,44 +1241,69 @@ impl DesktopActor {
             let icons_dir_bg = icons_dir.clone();
             let db_bg = db_path.clone();
             let key_bg = cache_key.clone();
-            let saved = tokio::task::spawn_blocking(move || {
-                let extracted = extract_icon_from_apk_file(&tmp_path);
+            let serial_bg = dev.physical_serial.clone();
+            let pkg_bg = package_id.as_str().to_string();
+            let apk_path_bg = base_apk_path.clone();
+            let (saved_dest, extracted_label) = tokio::task::spawn_blocking(move || {
+                let visuals = extract_icon_and_label_from_apk_file(&tmp_path, "vi");
                 drop(tmp);
-                let dir = icons_dir_bg?;
-                let _ = std::fs::create_dir_all(&dir);
-                let Some(dec) = extracted else {
-                    let _ = std::fs::write(dir.join(&rel_none), b"");
-                    return None;
+                let Some(dir) = icons_dir_bg else {
+                    return (None, visuals.app_label);
                 };
-                let dest = dir.join(&rel_png);
-                if appdock_store::atomic_write_file(&dest, &dec.png_bytes).is_ok() {
-                    if let Some(ref db_p) = db_bg
-                        && let Ok(mut s) = AppDockStore::open(db_p)
-                    {
-                        let _ = s.upsert_icon_cache_entry(&IconCacheEntry {
-                            cache_key: key_bg,
-                            file_rel_path: rel_png,
-                            size_bytes: dec.png_bytes.len() as u64,
-                            width: dec.width,
-                            height: dec.height,
-                        });
-                        if let Ok(evicted) =
-                            s.evict_icons_lru(ICON_CACHE_MAX_BYTES, ICON_CACHE_MAX_ENTRIES)
+                let _ = std::fs::create_dir_all(&dir);
+
+                if let Some(ref lbl) = visuals.app_label {
+                    let _ = appdock_store::atomic_write_file(&dir.join(&rel_label), lbl.as_bytes());
+                }
+
+                let mut icon_dest: Option<PathBuf> = None;
+                if let Some(dec) = visuals.icon {
+                    let dest = dir.join(&rel_png);
+                    if appdock_store::atomic_write_file(&dest, &dec.png_bytes).is_ok() {
+                        if let Some(ref db_p) = db_bg
+                            && let Ok(mut s) = AppDockStore::open(db_p)
                         {
-                            for old_rel in evicted.evicted_rel_paths {
-                                let _ = std::fs::remove_file(dir.join(old_rel));
+                            let _ = s.upsert_icon_cache_entry(&IconCacheEntry {
+                                cache_key: key_bg.clone(),
+                                file_rel_path: rel_png,
+                                size_bytes: dec.png_bytes.len() as u64,
+                                width: dec.width,
+                                height: dec.height,
+                            });
+                            if let Ok(evicted) =
+                                s.evict_icons_lru(ICON_CACHE_MAX_BYTES, ICON_CACHE_MAX_ENTRIES)
+                            {
+                                for old_rel in evicted.evicted_rel_paths {
+                                    let _ = std::fs::remove_file(dir.join(old_rel));
+                                }
                             }
                         }
+                        icon_dest = Some(dest);
                     }
-                    return Some(dest);
+                } else {
+                    let _ = std::fs::write(dir.join(&rel_none), b"");
                 }
-                None
+
+                if let Some(ref lbl) = visuals.app_label
+                    && let Some(ref db_p) = db_bg
+                    && let Ok(mut s) = AppDockStore::open(db_p)
+                {
+                    let _ = s.upsert_package_label(
+                        &serial_bg,
+                        &pkg_bg,
+                        &apk_path_bg,
+                        "vi",
+                        lbl,
+                        icon_dest.as_ref().map(|_| key_bg.as_str()),
+                    );
+                }
+
+                (icon_dest, visuals.app_label)
             })
             .await
-            .ok()
-            .flatten();
+            .unwrap_or((None, None));
 
-            if let Some(dest) = saved {
+            if let Some(dest) = saved_dest {
                 icon_store.register(cache_key.clone(), dest);
                 emit_icon(IconEventDto {
                     view_gen,
@@ -1047,6 +1311,7 @@ impl DesktopActor {
                     status: "ready",
                     cache_key: Some(cache_key),
                     size_bytes: Some(apk_size),
+                    app_label: extracted_label,
                 });
             } else {
                 emit_icon(IconEventDto {
@@ -1055,6 +1320,7 @@ impl DesktopActor {
                     status: "unavailable",
                     cache_key: None,
                     size_bytes: None,
+                    app_label: extracted_label,
                 });
             }
         });
@@ -1067,7 +1333,9 @@ impl DesktopActor {
         {
             for entry in entries.flatten() {
                 let p = entry.path();
-                if p.extension().is_some_and(|e| e == "png") && std::fs::remove_file(&p).is_ok() {
+                if p.extension().is_some_and(|e| e == "png" || e == "none")
+                    && std::fs::remove_file(&p).is_ok()
+                {
                     removed += 1;
                 }
             }
@@ -1078,8 +1346,8 @@ impl DesktopActor {
         self.emit(
             "appdock://notice",
             &NoticeDto::success(
-                format!("Cleared {removed} cached icon file(s)."),
-                format!("Đã xóa {removed} tệp icon lưu đệm."),
+                format!("Cleared {removed} cached app icon(s)."),
+                format!("Đã dọn {removed} biểu tượng lưu tạm."),
             ),
         );
     }
@@ -1179,6 +1447,10 @@ impl DesktopActor {
             {
                 Ok(snap) => Some(snap.snapshot_id),
                 Err(e) => {
+                    let unresolved = self
+                        .store
+                        .find_items_requiring_reconciliation(&dev.physical_serial)
+                        .map_or(0, |v| v.len());
                     self.emit(
                         "appdock://batch-finished",
                         &BatchFinishedDto {
@@ -1187,6 +1459,7 @@ impl DesktopActor {
                             total: total_steps,
                             succeeded: 0,
                             failed: total_steps,
+                            unresolved_journal_count: unresolved,
                         },
                     );
                     return Err(format!(
@@ -1201,6 +1474,8 @@ impl DesktopActor {
         let batch_cancel = CancellationToken::new();
         self.set_active_batch_cancel(Some(batch_cancel.clone()));
 
+        let pre_view_gen = self.active_view_gen.load(Ordering::SeqCst);
+        let pre_session_gen = self.session_gen.load(Ordering::SeqCst);
         let sess_gen = Arc::clone(&self.session_gen);
         let prog_sink = Arc::clone(&self.sink);
         let exec_res = BatchExecutor::execute_with_progress(
@@ -1224,43 +1499,48 @@ impl DesktopActor {
         .await;
         self.set_active_batch_cancel(None);
 
+        let unresolved = self
+            .store
+            .find_items_requiring_reconciliation(&dev.physical_serial)
+            .map_or(0, |v| v.len());
+
         match exec_res {
             Ok(report) => {
                 let view_gen = self.active_view_gen.load(Ordering::SeqCst);
-                for rec in &report.records {
-                    if let Ok(live_state) = verify_single_package_state(
-                        self.transport.as_ref(),
-                        &plan.target().transport_serial,
-                        &rec.package_id,
-                        plan.target().user_id,
-                        plan.device_sdk(),
-                        Duration::from_secs(8),
-                        CancellationToken::new(),
-                    )
-                    .await
-                    {
-                        let delta = match live_state {
-                            SinglePackageLiveState::Absent => PackageDeltaDto {
-                                view_gen,
-                                package_id: rec.package_id.as_str().to_string(),
-                                present: false,
-                                origin: None,
-                                state: None,
-                            },
-                            SinglePackageLiveState::Present { origin, state, .. } => {
-                                PackageDeltaDto {
-                                    view_gen,
-                                    package_id: rec.package_id.as_str().to_string(),
-                                    present: true,
-                                    origin: Some(origin_str(origin)),
-                                    state: Some(state_str(state)),
-                                }
-                            }
-                        };
-                        self.emit("appdock://package-delta", &delta);
+                let target_still_active = view_gen == pre_view_gen
+                    && self.session_gen.load(Ordering::SeqCst) == pre_session_gen
+                    && self
+                        .selected_device
+                        .as_ref()
+                        .is_some_and(|d| d.physical_serial == plan.target().physical_serial)
+                    && self.selected_user_id == Some(plan.target().user_id);
+
+                // Authoritative state sync: ONLY mutate `self.last_packages` from live-verified
+                // device state (never synthesize state on disconnect/timeout/uncertain), and
+                // ALWAYS update `self.last_packages` BEFORE emitting `appdock://package-delta`.
+                if target_still_active {
+                    for rec in &report.records {
+                        if rec.outcome == StepExecutionOutcome::Skipped {
+                            continue;
+                        }
+                        if let Ok(live_state) = verify_single_package_state(
+                            self.transport.as_ref(),
+                            &plan.target().transport_serial,
+                            &rec.package_id,
+                            plan.target().user_id,
+                            plan.device_sdk(),
+                            Duration::from_secs(8),
+                            CancellationToken::new(),
+                        )
+                        .await
+                        {
+                            self.apply_verified_package_delta(&rec.package_id, &live_state);
+                            let delta = package_delta_dto(view_gen, &rec.package_id, &live_state);
+                            self.emit("appdock://package-delta", &delta);
+                        }
                     }
                 }
-                let finished = BatchFinishedDto::from(&report);
+                let finished = BatchFinishedDto::from_report(&report, unresolved);
                 self.emit("appdock://batch-finished", &finished);
                 self.cmd_refresh_history();
                 Ok(())
@@ -1274,9 +1554,50 @@ impl DesktopActor {
                         total: total_steps,
                         succeeded: 0,
                         failed: total_steps,
+                        unresolved_journal_count: unresolved,
                     },
                 );
                 Err(format!("Execution blocked/failed: {e}"))
+            }
+        }
+    }
+
+    /// Synchronizes authoritative `self.last_packages` strictly from a live-verified
+    /// [`SinglePackageLiveState`] (never fabricates unverified state).
+    fn apply_verified_package_delta(
+        &mut self,
+        package_id: &PackageId,
+        live_state: &SinglePackageLiveState,
+    ) {
+        match live_state {
+            SinglePackageLiveState::Absent => {
+                self.last_packages.retain(|p| p.package_id != *package_id);
+            }
+            SinglePackageLiveState::Present {
+                origin,
+                state,
+                base_apk_path,
+            } => {
+                if let Some(existing) = self
+                    .last_packages
+                    .iter_mut()
+                    .find(|p| p.package_id == *package_id)
+                {
+                    existing.origin = *origin;
+                    existing.state = *state;
+                    if !base_apk_path.is_empty() {
+                        existing.base_apk_path.clone_from(base_apk_path);
+                    }
+                } else {
+                    self.last_packages.push(ScannedPackage {
+                        package_id: package_id.clone(),
+                        origin: *origin,
+                        state: *state,
+                        base_apk_path: base_apk_path.clone(),
+                        apk_size_bytes: None,
+                        has_launcher: false,
+                    });
+                }
             }
         }
     }
@@ -1387,7 +1708,43 @@ impl DesktopActor {
         );
         match res {
             Ok(rep) => {
-                self.emit("appdock://journal-reconciled", &serde_json::json!({}));
+                let view_gen = self.active_view_gen.load(Ordering::SeqCst);
+                let active_uid = self.selected_user_id;
+                let still_same_device = self
+                    .selected_device
+                    .as_ref()
+                    .is_some_and(|d| d.physical_serial == dev.physical_serial);
+                if still_same_device && let Some(uid) = active_uid {
+                    for item in &rep.reconciled_items {
+                        if item.user_id != uid {
+                            continue;
+                        }
+                        if let Ok(pkg_id) = PackageId::parse(&item.package_id)
+                            && let Ok(live_state) = verify_single_package_state(
+                                self.transport.as_ref(),
+                                &dev.transport_serial,
+                                &pkg_id,
+                                uid,
+                                dev.sdk_int,
+                                Duration::from_secs(8),
+                                self.view_cancel.clone(),
+                            )
+                            .await
+                        {
+                            self.apply_verified_package_delta(&pkg_id, &live_state);
+                            let delta = package_delta_dto(view_gen, &pkg_id, &live_state);
+                            self.emit("appdock://package-delta", &delta);
+                        }
+                    }
+                }
+                let remaining = self
+                    .store
+                    .find_items_requiring_reconciliation(&dev.physical_serial)
+                    .map_or(0, |v| v.len());
+                self.emit(
+                    "appdock://journal-reconciled",
+                    &serde_json::json!({ "unresolvedCount": remaining }),
+                );
                 self.emit("appdock://notice", &notice_from_reconcile(&rep));
                 self.cmd_refresh_history();
             }
@@ -1442,7 +1799,12 @@ impl DesktopActor {
         );
     }
 
-    async fn cmd_install_apks(&mut self, paths: &[PathBuf]) {
+    async fn cmd_install_apks(
+        &mut self,
+        paths: &[PathBuf],
+        allow_downgrade: bool,
+        grant_runtime_permissions: bool,
+    ) {
         let (Some(dev), Some(uid)) = (self.selected_device.clone(), self.selected_user_id) else {
             return;
         };
@@ -1460,9 +1822,11 @@ impl DesktopActor {
             }
         };
 
+        let source_label = bundle.source_label.clone();
+        let split_count = bundle.splits.len();
         self.emit(
             "appdock://apk-install",
-            &ApkInstallStatusDto::started(bundle.source_label.clone(), bundle.splits.len()),
+            &ApkInstallStatusDto::started(source_label.clone(), split_count),
         );
         let cancel = CancellationToken::new();
         self.set_active_batch_cancel(Some(cancel.clone()));
@@ -1473,7 +1837,11 @@ impl DesktopActor {
             &dev,
             uid,
             &bundle,
-            ApkInstallOptions::default(),
+            ApkInstallOptions {
+                allow_downgrade,
+                grant_runtime_permissions,
+                ..ApkInstallOptions::default()
+            },
             cancel,
         )
         .await;
@@ -1493,22 +1861,17 @@ impl DesktopActor {
                 }
             }
             Err(e) => {
+                // Emit ONLY `appdock://apk-install` (frontend `onApkInstall` surfaces a single
+                // localized error toast; never emit a duplicate `appdock://notice`).
                 self.emit(
                     "appdock://apk-install",
                     &ApkInstallStatusDto {
                         running: false,
-                        label: None,
-                        split_count: 0,
+                        label: Some(source_label),
+                        split_count,
                         outcome: Some("failed"),
                         detail: Some(e.to_string()),
                     },
-                );
-                self.emit(
-                    "appdock://notice",
-                    &NoticeDto::error(
-                        format!("APK install failed: {e}"),
-                        format!("Cài đặt APK thất bại: {e}"),
-                    ),
                 );
             }
         }
@@ -1548,7 +1911,10 @@ impl DesktopActor {
             },
         );
         match res {
-            Ok(rep) => self.emit("appdock://notice", &notice_from_export(&rep)),
+            Ok(rep) => {
+                let display = self.resolve_display_name(&rep.package_id);
+                self.emit("appdock://notice", &notice_from_export(&rep, &display));
+            }
             Err(e) => self.emit(
                 "appdock://notice",
                 &NoticeDto::error(
@@ -1563,6 +1929,7 @@ impl DesktopActor {
         let (Some(dev), Some(uid)) = (self.selected_device.clone(), self.selected_user_id) else {
             return;
         };
+        let display = self.resolve_display_name(package_id.as_str());
         match launch_package(
             self.transport.as_ref(),
             &dev,
@@ -1572,14 +1939,36 @@ impl DesktopActor {
         )
         .await
         {
-            Ok(msg) => self.emit("appdock://notice", &NoticeDto::info(msg.clone(), msg)),
-            Err(e) => self.emit(
+            Ok(_raw_stdout) => self.emit(
                 "appdock://notice",
-                &NoticeDto::error(
-                    format!("Could not open app: {e}"),
-                    format!("Không thể mở ứng dụng: {e}"),
+                &NoticeDto::success(
+                    format!("Opened {display} on device."),
+                    format!("Đã mở {display} trên điện thoại."),
                 ),
             ),
+            Err(e) => {
+                let msg = e.to_string();
+                let no_launcher = msg.contains("No launcher")
+                    || msg.contains("no launchable")
+                    || msg.contains("resolve-activity");
+                if no_launcher {
+                    self.emit(
+                        "appdock://notice",
+                        &NoticeDto::info(
+                            format!("{display} runs in the background and has no screen to open."),
+                            format!("{display} chạy nền và không có giao diện để mở."),
+                        ),
+                    );
+                } else {
+                    self.emit(
+                        "appdock://notice",
+                        &NoticeDto::error(
+                            format!("Could not open {display}."),
+                            format!("Không thể mở {display} trên điện thoại."),
+                        ),
+                    );
+                }
+            }
         }
     }
 
@@ -1587,6 +1976,7 @@ impl DesktopActor {
         let (Some(dev), Some(uid)) = (self.selected_device.clone(), self.selected_user_id) else {
             return;
         };
+        let display = self.resolve_display_name(package_id.as_str());
         match force_stop_package(
             self.transport.as_ref(),
             &dev,
@@ -1599,15 +1989,15 @@ impl DesktopActor {
             Ok(()) => self.emit(
                 "appdock://notice",
                 &NoticeDto::success(
-                    format!("Stopped {}.", package_id.as_str()),
-                    format!("Đã buộc dừng {}.", package_id.as_str()),
+                    format!("Stopped {display}."),
+                    format!("Đã buộc dừng {display}."),
                 ),
             ),
             Err(e) => self.emit(
                 "appdock://notice",
                 &NoticeDto::error(
-                    format!("Force stop failed: {e}"),
-                    format!("Buộc dừng thất bại: {e}"),
+                    format!("Could not stop {display}: {e}"),
+                    format!("Không thể buộc dừng {display}: {e}"),
                 ),
             ),
         }
@@ -1699,7 +2089,13 @@ impl DesktopActor {
             let cls = self
                 .classify
                 .classify(&pkg.package_id, dev, self.last_dynamic.as_ref());
-            rows.push(PackageRowDto::from_scanned(pkg, &cls));
+            let cached_lbl = self
+                .cached_labels
+                .get(pkg.package_id.as_str())
+                .map(String::as_str);
+            rows.push(PackageRowDto::from_scanned_with_label(
+                pkg, &cls, cached_lbl,
+            ));
             cls_only.push(cls);
         }
         let coverage = ClassificationEngine::summarize_coverage(&cls_only, dev.rom_family);
@@ -1888,7 +2284,13 @@ impl DesktopActor {
         match res {
             Ok(msg) => {
                 info!(endpoint, msg, "Wireless ADB connected");
-                self.emit("appdock://notice", &NoticeDto::success(msg.clone(), msg));
+                self.emit(
+                    "appdock://notice",
+                    &NoticeDto::success(
+                        format!("Connected over Wi-Fi ({endpoint})."),
+                        format!("Đã kết nối qua Wi-Fi ({endpoint})."),
+                    ),
+                );
                 self.cmd_refresh_devices().await;
             }
             Err(e) => self.emit(
@@ -1925,7 +2327,13 @@ impl DesktopActor {
         match res {
             Ok(msg) => {
                 info!(endpoint, msg, "Wireless Debugging paired");
-                self.emit("appdock://notice", &NoticeDto::success(msg.clone(), msg));
+                self.emit(
+                    "appdock://notice",
+                    &NoticeDto::success(
+                        format!("Paired wireless device ({endpoint})."),
+                        format!("Đã ghép đôi thiết bị không dây ({endpoint})."),
+                    ),
+                );
             }
             Err(e) => self.emit(
                 "appdock://notice",
@@ -1935,5 +2343,89 @@ impl DesktopActor {
                 ),
             ),
         }
+    }
+
+    async fn cmd_enable_usb_tcpip(&mut self, port: u16, confirmed: bool) -> Result<String, String> {
+        if !confirmed {
+            return Err(
+                "Explicit user confirmation is required before enabling ADB over TCP/IP.".into(),
+            );
+        }
+        if port == 0 {
+            return Err("TCP/IP port must be non-zero.".into());
+        }
+        let Some(ref adb) = self.raw_adb else {
+            return Err("ADB client unavailable in current session.".into());
+        };
+        let Some(dev) = self.selected_device.clone() else {
+            return Err("Connect a USB Android device first.".into());
+        };
+        if dev.connection != AdbConnectionKind::Usb {
+            return Err(
+                "Active device is not connected over USB. Plug in USB to enable TCP/IP mode."
+                    .into(),
+            );
+        }
+        let live_serial = verify_device_physical_serial(
+            self.transport.as_ref(),
+            &dev.transport_serial,
+            Duration::from_secs(8),
+            CancellationToken::new(),
+        )
+        .await
+        .map_err(|e| format!("Failed to verify device identity before enabling TCP/IP: {e}"))?;
+        if live_serial != dev.physical_serial {
+            return Err(format!(
+                "Device identity mismatch: expected '{}', got '{}'. Aborted.",
+                dev.physical_serial, live_serial
+            ));
+        }
+
+        let reply = adb
+            .enable_tcpip(&dev.transport_serial, port)
+            .await
+            .map_err(|e| format!("Failed to enable TCP/IP on port {port}: {e}"))?;
+        let summary = if reply.is_empty() {
+            format!(
+                "Enabled ADB TCP/IP on port {port} for {}.",
+                dev.display_name
+            )
+        } else {
+            reply
+        };
+        self.emit(
+            "appdock://notice",
+            &NoticeDto::success(
+                summary.clone(),
+                format!(
+                    "Đã bật kết nối Wi-Fi (cổng {port}) trên {}.",
+                    dev.display_name
+                ),
+            ),
+        );
+        Ok(summary)
+    }
+}
+
+fn package_delta_dto(
+    view_gen: u64,
+    package_id: &PackageId,
+    live_state: &SinglePackageLiveState,
+) -> PackageDeltaDto {
+    match live_state {
+        SinglePackageLiveState::Absent => PackageDeltaDto {
+            view_gen,
+            package_id: package_id.as_str().to_string(),
+            present: false,
+            origin: None,
+            state: None,
+        },
+        SinglePackageLiveState::Present { origin, state, .. } => PackageDeltaDto {
+            view_gen,
+            package_id: package_id.as_str().to_string(),
+            present: true,
+            origin: Some(origin_str(*origin)),
+            state: Some(state_str(*state)),
+        },
     }
 }

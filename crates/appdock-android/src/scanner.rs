@@ -37,6 +37,8 @@ pub struct ScannedPackage {
     pub state: PackageInstallState,
     pub base_apk_path: String,
     pub apk_size_bytes: Option<u64>,
+    #[serde(default)]
+    pub has_launcher: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -87,7 +89,8 @@ pub async fn scan_packages_for_user<T: AdbTransport + ?Sized>(
          echo ===USER3===; pm list packages -3 -u{user_flag}; \
          echo ===INST===; pm list packages{user_flag}; \
          echo ===DIS===; pm list packages -d{user_flag}; \
-         echo ===SYS===; pm list packages -s -u{user_flag}"
+         echo ===SYS===; pm list packages -s -u{user_flag}; \
+         echo ===LAUNCHER===; cmd package query-activities{user_flag} -a android.intent.action.MAIN -c android.intent.category.LAUNCHER 2>/dev/null"
     );
 
     let out = transport
@@ -211,6 +214,7 @@ pub fn parse_package_scan_output(raw: &str) -> (Vec<ScannedPackage>, Vec<String>
         Inst,
         Dis,
         Sys,
+        Launcher,
     }
 
     let mut section = Section::None;
@@ -219,6 +223,7 @@ pub fn parse_package_scan_output(raw: &str) -> (Vec<ScannedPackage>, Vec<String>
     let mut inst_set: HashSet<String> = HashSet::new();
     let mut dis_set: HashSet<String> = HashSet::new();
     let mut sys_set: HashSet<String> = HashSet::new();
+    let mut launcher_set: HashSet<String> = HashSet::new();
     let mut skipped_nonstandard = 0usize;
 
     for line in raw.lines() {
@@ -244,7 +249,21 @@ pub fn parse_package_scan_output(raw: &str) -> (Vec<ScannedPackage>, Vec<String>
                 section = Section::Sys;
                 continue;
             }
+            "===LAUNCHER===" => {
+                section = Section::Launcher;
+                continue;
+            }
             _ => {}
+        }
+
+        if matches!(section, Section::Launcher) {
+            if let Some(pkg_name) = trimmed.strip_prefix("packageName=") {
+                let clean = pkg_name.trim();
+                if !clean.is_empty() {
+                    launcher_set.insert(clean.to_string());
+                }
+            }
+            continue;
         }
 
         let Some(body) = trimmed.strip_prefix("package:") else {
@@ -252,7 +271,7 @@ pub fn parse_package_scan_output(raw: &str) -> (Vec<ScannedPackage>, Vec<String>
         };
 
         match section {
-            Section::None => {}
+            Section::None | Section::Launcher => {}
             Section::AllU => {
                 // Format: `/path/to/base.apk=com.example.pkg` (path itself may contain `=`).
                 if let Some((apk_path, pkg_name)) = body.rsplit_once('=') {
@@ -290,6 +309,7 @@ pub fn parse_package_scan_output(raw: &str) -> (Vec<ScannedPackage>, Vec<String>
         .into_iter()
         .map(|(package_id, base_apk_path)| {
             let name = package_id.as_str();
+            let has_launcher = launcher_set.contains(name);
             let (origin, state) = classify_package(
                 &base_apk_path,
                 PackageListMembership {
@@ -305,6 +325,7 @@ pub fn parse_package_scan_output(raw: &str) -> (Vec<ScannedPackage>, Vec<String>
                 state,
                 base_apk_path,
                 apk_size_bytes: None,
+                has_launcher,
             }
         })
         .collect();
@@ -382,6 +403,12 @@ package:com.android.systemui
 package:com.google.android.youtube
 package:com.oem.disabled
 package:com.oem.removed
+===LAUNCHER===
+  Activity #0:
+    packageName=com.user.app
+    name=com.user.app.MainActivity
+  Activity #1:
+    packageName=com.google.android.youtube
 ";
 
         let (pkgs, warnings) = parse_package_scan_output(sample);
@@ -393,12 +420,14 @@ package:com.oem.removed
 
         assert_eq!(by_id["com.user.app"].origin, PackageOrigin::User);
         assert_eq!(by_id["com.user.app"].state, PackageInstallState::Enabled);
+        assert!(by_id["com.user.app"].has_launcher);
 
         assert_eq!(by_id["com.android.systemui"].origin, PackageOrigin::System);
         assert_eq!(
             by_id["com.android.systemui"].state,
             PackageInstallState::Enabled
         );
+        assert!(!by_id["com.android.systemui"].has_launcher);
 
         assert_eq!(
             by_id["com.google.android.youtube"].origin,
@@ -408,6 +437,7 @@ package:com.oem.removed
             by_id["com.google.android.youtube"].state,
             PackageInstallState::Enabled
         );
+        assert!(by_id["com.google.android.youtube"].has_launcher);
 
         assert_eq!(by_id["com.oem.disabled"].origin, PackageOrigin::System);
         assert_eq!(

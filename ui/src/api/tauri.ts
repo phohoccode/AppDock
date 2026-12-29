@@ -6,10 +6,12 @@ import type {
   ActionItemInput,
   CatalogStatusDto,
   DryRunReportDto,
+  InstallApksInput,
   ProfileEvalDto,
   SafetyMode,
   SnapshotDiffDto,
   UndoProposalDto,
+  WirelessServiceDto,
 } from '../types/ipc';
 
 export function isTauriRuntime(): boolean {
@@ -52,7 +54,7 @@ export const desktopApi = {
   buildUndo: (opId: string) => invoke<UndoProposalDto>('build_undo', { opId }),
   refreshHistory: () => invoke<void>('refresh_history'),
 
-  installApks: (paths: string[]) => invoke<void>('install_apks', { paths }),
+  installApks: (input: InstallApksInput) => invoke<void>('install_apks', { input }),
   exportPackageApk: (input: { packageId: string; destDir: string; splitFolder: boolean }) =>
     invoke<void>('export_package_apk', { input }),
   launchPackage: (packageId: string) => invoke<void>('launch_package', { packageId }),
@@ -79,6 +81,9 @@ export const desktopApi = {
   connectWifi: (endpoint: string) => invoke<void>('connect_wifi', { endpoint }),
   pairWireless: (endpoint: string, code: string) =>
     invoke<void>('pair_wireless', { endpoint, code }),
+  discoverWirelessDevices: () => invoke<WirelessServiceDto[]>('discover_wireless_devices'),
+  enableUsbTcpip: (input: { port: number; confirmed: boolean }) =>
+    invoke<string>('enable_usb_tcpip', { input }),
 
   // Native OS file/folder pickers (only dialog plugin is granted!)
   pickApkFiles: async (): Promise<string[] | null> => {

@@ -1304,27 +1304,43 @@ impl BackendActor {
         .await;
         self.set_active_batch_cancel(None);
 
+        let pre_view_gen = self.active_view_gen.load(Ordering::SeqCst);
         match exec_res {
             Ok(report) => {
                 let view_gen = self.active_view_gen.load(Ordering::SeqCst);
+                let target_still_active = view_gen == pre_view_gen
+                    && self
+                        .selected_device
+                        .as_ref()
+                        .is_some_and(|d| d.physical_serial == plan.target().physical_serial)
+                    && self.selected_user_id == Some(plan.target().user_id);
+
                 // Targeted single-package delta refresh (never rescans all 400+ packages!).
-                for rec in &report.records {
-                    if let Ok(live_state) = verify_single_package_state(
-                        self.transport.as_ref(),
-                        &plan.target().transport_serial,
-                        &rec.package_id,
-                        plan.target().user_id,
-                        plan.device_sdk(),
-                        Duration::from_secs(8),
-                        CancellationToken::new(),
-                    )
-                    .await
-                    {
-                        self.emit(UiEvent::PackageDeltaUpdated {
-                            view_gen,
-                            package_id: rec.package_id.clone(),
-                            live_state,
-                        });
+                // Only update authoritative `self.last_packages` from verified live device state,
+                // BEFORE emitting `PackageDeltaUpdated` so all backend consumers stay consistent.
+                if target_still_active {
+                    for rec in &report.records {
+                        if matches!(rec.outcome, appdock_core::StepExecutionOutcome::Skipped) {
+                            continue;
+                        }
+                        if let Ok(live_state) = verify_single_package_state(
+                            self.transport.as_ref(),
+                            &plan.target().transport_serial,
+                            &rec.package_id,
+                            plan.target().user_id,
+                            plan.device_sdk(),
+                            Duration::from_secs(8),
+                            CancellationToken::new(),
+                        )
+                        .await
+                        {
+                            self.apply_verified_package_delta(&rec.package_id, &live_state);
+                            self.emit(UiEvent::PackageDeltaUpdated {
+                                view_gen,
+                                package_id: rec.package_id.clone(),
+                                live_state,
+                            });
+                        }
                     }
                 }
                 self.emit(UiEvent::BatchFinished { report });
@@ -1334,6 +1350,46 @@ impl BackendActor {
                 self.emit(UiEvent::ErrorNotice(format!(
                     "Execution blocked/failed: {e}"
                 )));
+            }
+        }
+    }
+
+    /// Updates authoritative `self.last_packages` strictly from a live-verified
+    /// [`SinglePackageLiveState`] (never fabricates unverified state).
+    fn apply_verified_package_delta(
+        &mut self,
+        package_id: &PackageId,
+        live_state: &SinglePackageLiveState,
+    ) {
+        match live_state {
+            SinglePackageLiveState::Absent => {
+                self.last_packages.retain(|p| p.package_id != *package_id);
+            }
+            SinglePackageLiveState::Present {
+                origin,
+                state,
+                base_apk_path,
+            } => {
+                if let Some(existing) = self
+                    .last_packages
+                    .iter_mut()
+                    .find(|p| p.package_id == *package_id)
+                {
+                    existing.origin = *origin;
+                    existing.state = *state;
+                    if !base_apk_path.is_empty() {
+                        existing.base_apk_path.clone_from(base_apk_path);
+                    }
+                } else {
+                    self.last_packages.push(ScannedPackage {
+                        package_id: package_id.clone(),
+                        origin: *origin,
+                        state: *state,
+                        base_apk_path: base_apk_path.clone(),
+                        apk_size_bytes: None,
+                        has_launcher: false,
+                    });
+                }
             }
         }
     }

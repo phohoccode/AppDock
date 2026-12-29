@@ -4,7 +4,9 @@
 //! crash, or `Uncertain` / `Interrupted` left by a USB/Wi-Fi drop) is verified directly on
 //! the reconnected device (`physical_serial` + `user_id`) before proposing resume or undo.
 
-use crate::commands::{verify_device_physical_serial, verify_single_package_state};
+use crate::commands::{
+    build_action_commands, verify_device_physical_serial, verify_single_package_state,
+};
 use crate::error::{CoreError, CoreResult};
 use appdock_adb::AdbTransport;
 use appdock_android::{
@@ -108,42 +110,26 @@ impl RecoveryEngine {
             .filter(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.'))
             .take(64)
             .collect();
-        let user_flag = if device.sdk_int == 0 || device.sdk_int >= 21 {
-            format!(" --user {user_id}")
-        } else {
-            String::new()
-        };
-
         let mut cmds: Vec<String> = Vec::new();
         for pkg in packages {
             let pid = pkg.package_id.as_str();
-            if PackageId::parse(pid).is_err() {
+            let Ok(parsed) = PackageId::parse(pid) else {
                 continue;
-            }
-            let cmd = match pkg.state {
-                PackageInstallState::Disabled => {
-                    if device.sdk_int > 0 && device.sdk_int < 23 {
-                        Some(format!("pm unhide{user_flag} {pid}"))
-                    } else {
-                        Some(format!("pm enable{user_flag} {pid}"))
-                    }
-                }
+            };
+            let action = match pkg.state {
+                PackageInstallState::Disabled => Some(PackageAction::Enable),
                 PackageInstallState::UninstalledForUser if pkg.origin != PackageOrigin::User => {
-                    if device.sdk_int > 0 && device.sdk_int < 28 {
-                        Some(format!("pm install-existing{user_flag} {pid}"))
-                    } else {
-                        Some(format!("cmd package install-existing{user_flag} {pid}"))
-                    }
+                    Some(PackageAction::RestoreExisting)
                 }
                 _ => None,
             };
-            if let Some(c) = cmd {
-                cmds.push(c);
+            if let Some(act) = action {
+                cmds.extend(build_action_commands(act, &parsed, user_id, device.sdk_int));
             }
         }
         let count = cmds.len();
 
-        // --- Windows Batch (.bat) with strict device, user, and confirmation guards ---
+        // --- Windows Batch (.bat) with strict device, user, ADB discovery, and confirmation guards ---
         let mut bat = String::new();
         let _ = writeln!(bat, "@echo off");
         let _ = writeln!(bat, "setlocal enabledelayedexpansion");
@@ -164,9 +150,21 @@ impl RecoveryEngine {
         let _ = writeln!(bat, "set \"TARGET_TRANSPORT={safe_transport}\"");
         let _ = writeln!(bat, "set \"TARGET_USER={user_id}\"");
         let _ = writeln!(bat, "where adb >nul 2>&1");
+        let _ = writeln!(bat, "if errorlevel 1 (");
         let _ = writeln!(
             bat,
-            "if errorlevel 1 (echo ERROR: adb not found in PATH. Install Android Platform Tools first. & exit /b 1)"
+            "    for %%D in (\"%LOCALAPPDATA%\\AppDock\\tools\\platform-tools\" \"%ANDROID_HOME%\\platform-tools\" \"%ANDROID_SDK_ROOT%\\platform-tools\" \"%LOCALAPPDATA%\\Android\\Sdk\\platform-tools\") do ("
+        );
+        let _ = writeln!(
+            bat,
+            "        if exist \"%%~D\\adb.exe\" set \"PATH=%%~D;!PATH!\""
+        );
+        let _ = writeln!(bat, "    )");
+        let _ = writeln!(bat, ")");
+        let _ = writeln!(bat, "where adb >nul 2>&1");
+        let _ = writeln!(
+            bat,
+            "if errorlevel 1 (echo ERROR: adb not found in PATH or standard Android SDK locations. Install Android Platform Tools first. & exit /b 1)"
         );
         let _ = writeln!(bat, "set \"LIVE_SERIAL=\"");
         let _ = writeln!(
@@ -241,9 +239,20 @@ impl RecoveryEngine {
         let _ = writeln!(sh, "EXPECTED_PHYSICAL='{safe_physical}'");
         let _ = writeln!(sh, "TARGET_TRANSPORT='{safe_transport}'");
         let _ = writeln!(sh, "TARGET_USER='{user_id}'");
+        let _ = writeln!(sh, "if ! command -v adb >/dev/null 2>&1; then");
         let _ = writeln!(
             sh,
-            "command -v adb >/dev/null 2>&1 || {{ echo 'ERROR: adb not found in PATH.' >&2; exit 1; }}"
+            "  for d in \"$HOME/.local/share/appdock/tools/platform-tools\" \"${{ANDROID_HOME:-}}/platform-tools\" \"${{ANDROID_SDK_ROOT:-}}/platform-tools\" \"$HOME/Android/Sdk/platform-tools\" \"$HOME/Library/Android/sdk/platform-tools\" /opt/homebrew/bin /usr/local/bin; do"
+        );
+        let _ = writeln!(
+            sh,
+            "    if [ -x \"$d/adb\" ]; then PATH=\"$d:$PATH\"; export PATH; break; fi"
+        );
+        let _ = writeln!(sh, "  done");
+        let _ = writeln!(sh, "fi");
+        let _ = writeln!(
+            sh,
+            "command -v adb >/dev/null 2>&1 || {{ echo 'ERROR: adb not found in PATH or standard Android SDK locations.' >&2; exit 1; }}"
         );
         let _ = writeln!(
             sh,

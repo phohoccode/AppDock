@@ -8,8 +8,9 @@
 
 use crate::bridge::{BackendCmd, DesktopController};
 use crate::dto::{
-    CatalogStatusDto, DryRunReportDto, DryRunRequestInput, ExecutePlanInput, ExportApkInput,
-    ExportProfileInput, ProfileEvalDto, SnapshotDiffDto, UndoProposalDto,
+    CatalogStatusDto, DryRunReportDto, DryRunRequestInput, EnableTcpipInput, ExecutePlanInput,
+    ExportApkInput, ExportProfileInput, InstallApksInput, ProfileEvalDto, SnapshotDiffDto,
+    UndoProposalDto, WirelessServiceDto,
 };
 use appdock_android::PackageId;
 use std::path::PathBuf;
@@ -125,12 +126,17 @@ pub fn refresh_history(ctrl: State<'_, DesktopController>) -> Result<(), String>
 }
 
 #[tauri::command]
-pub fn install_apks(ctrl: State<'_, DesktopController>, paths: Vec<String>) -> Result<(), String> {
-    if paths.is_empty() {
+pub fn install_apks(
+    ctrl: State<'_, DesktopController>,
+    input: InstallApksInput,
+) -> Result<(), String> {
+    if input.paths.is_empty() {
         return Err("No APK files selected.".into());
     }
     ctrl.send(BackendCmd::InstallApks {
-        paths: paths.into_iter().map(PathBuf::from).collect(),
+        paths: input.paths.into_iter().map(PathBuf::from).collect(),
+        allow_downgrade: input.allow_downgrade,
+        grant_runtime_permissions: input.grant_runtime_permissions,
     })
 }
 
@@ -254,4 +260,27 @@ pub fn pair_wireless(
         endpoint: ep,
         code: c,
     })
+}
+
+#[tauri::command]
+pub async fn discover_wireless_devices(
+    ctrl: State<'_, DesktopController>,
+) -> Result<Vec<WirelessServiceDto>, String> {
+    ctrl.discover_wireless_devices().await
+}
+
+#[tauri::command]
+pub async fn enable_usb_tcpip(
+    ctrl: State<'_, DesktopController>,
+    input: EnableTcpipInput,
+) -> Result<String, String> {
+    if !input.confirmed {
+        return Err(
+            "Explicit user confirmation is required before enabling ADB over TCP/IP.".into(),
+        );
+    }
+    if input.port == 0 {
+        return Err("TCP/IP port must be between 1 and 65535.".into());
+    }
+    ctrl.enable_usb_tcpip(input.port, input.confirmed).await
 }

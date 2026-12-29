@@ -1,38 +1,29 @@
 # AppDock — Tech Stack Decision & System Architecture
 
-> **Hợp nhất Tài liệu số 3 (`TECH_STACK_DECISION.md`) & Tài liệu số 4 (`SYSTEM_ARCHITECTURE.md`)**.
+> **Hợp nhất Tài liệu số 3 (`TECH_STACK_DECISION.md`) & Tài liệu số 4 (`SYSTEM_ARCHITECTURE.md`)**.  
+> **Cập nhật kiến trúc chính thức:** AppDock sử dụng **Rust Core + Tauri v2 (`appdock-desktop`) + React 19 + TypeScript + Tailwind CSS v4 (`ui/`)** làm giao diện desktop chính thức. Crate `appdock-gui` (`eframe` + `egui` + `glow`) là giao diện legacy đang chờ quyết định gỡ bỏ sau khi nghiệm thu.
 
 ---
 
-## Phần A: Quyết định Tech Stack
+## Phần A: Quyết định Tech Stack hiện tại
 
-### 1. So sánh khung giao diện Desktop (GUI Framework)
+### 1. Stack chính thức (Desktop v2 + Shared Rust Core + CLI)
 
-| Tiêu chí | `egui` + `eframe` (**Đề xuất**) | `iced` (UAD-ng) | `Tauri v2` | `Slint` | `GPUI` (Zed) |
-|---|---|---|---|---|---|
-| **Thuần Rust native** | Có (100% Rust) | Có (100% Rust) | Không (HTML/JS/TS + OS WebView2) | `.slint` DSL + Rust | Có (100% Rust) |
-| **Giấy phép** | `MIT OR Apache-2.0` | `MIT` | `MIT OR Apache-2.0` | `GPL-3.0` / Commercial *(xung đột permissive)* | `Apache-2.0` |
-| **Virtualized List/Table** | Có sẵn `ScrollArea::show_rows` & `egui_extras::TableBuilder` (đã kiểm chứng trên `rust-adbtools`) | Không có virtual multi-column table chuẩn sẵn; tự xây dựng phức tạp | Rất mạnh (TanStack Table) | Có `ListView` | Có qua `gpui-kit` (hệ sinh thái còn mới) |
-| **Độ chín trên Windows** | Rất cao (đã chạy thực tế trên `iDock` với `wgpu` + fallback `glow`) | Tốt (`wgpu`), nhưng API hay breaking change giữa các bản | Tốt (phụ thuộc WebView2 runtime) | Cao | Đang hoàn thiện ngoài Zed |
-| **Hiệu năng & Bộ nhớ** | Nhẹ, reactive repaint (`request_repaint`), 1 binary độc lập | Nhẹ, kiến trúc Elm | Tốn RAM WebView2 (~80–150 MB), 2 toolchain (Rust + Node) | Rất nhẹ | Rất nhanh |
-| **Độ phù hợp với AppDock** | **Cao nhất**: đáp ứng trọn vẹn yêu cầu thuần Rust, không Electron, không GPL, phát triển nhanh UI dữ liệu lớn (bảng package, inspector, diff preview, recovery center). | Trung bình (nhiều boilerplate cho modal/table phức tạp). | Không tối ưu do kéo theo WebView + JS toolchain. | Loại do GPL-3.0/Commercial. | Chưa đủ ổn định cho production Windows-first. |
-
-> **Ràng buộc kiến trúc GUI**: Để tránh khóa chặt vào `egui`, toàn bộ logic nghiệp vụ nằm trong `appdock-core`. Crate `appdock-gui` chỉ là lớp trình diễn nhận `AppEvent` / `UiSnapshot` từ runtime nền và gửi `UserCommand` qua channel bất đồng bộ (`tokio::sync::mpsc`).
-
-### 2. Tech Stack đề xuất đầy đủ
-
-| Lớp | Công nghệ / Crate | Giấy phép | Lý do chọn |
+| Lớp | Công nghệ / Crate thực tế trong `Cargo.toml` & `ui/package.json` | Giấy phép | Vai trò |
 |---|---|---|---|
-| **Ngôn ngữ** | Rust (Edition 2024, MSRV 1.88+) | — | An toàn bộ nhớ, hiệu năng native, build single binary cross-platform. |
+| **Core & Backend** | Rust (Edition 2024, MSRV 1.89+) | `MIT OR Apache-2.0` | Toàn bộ logic ADB, Safety Engine, Classification, SQLite WAL, APK Install/Export, Recovery, Profiles — **0 logic nghiệp vụ trên frontend**. |
+| **Desktop Host (Chính thức)** | `appdock-desktop` (`tauri v2`, `tauri-plugin-dialog`) | `MIT OR Apache-2.0` | Lớp host mỏng phơi bày 31 lệnh IPC có kiểu rõ ràng, 19 sự kiện push `appdock://...`, giao thức riêng `appdock-icon://` (chỉ đọc PNG cache 24-hex), least-privilege capability (không mở generic `fs`/`shell`/`http`). |
+| **Desktop UI (Chính thức)** | `ui/` (`React 19`, `TypeScript 5.8`, `Tailwind CSS v4`, `Zustand`, `@tanstack/react-virtual`, `Motion`, `lucide-react`) | `MIT` | Apple HIG–Inspired Modern Desktop Design + Subtle Liquid Glass, Light/Dark/System, EN/VI, bảng ảo hóa, Focus Trap, Context Menu, phím tắt bàn phím. |
+| **Desktop Legacy (Chờ gỡ)** | `appdock-gui` (`eframe` + `egui` + `glow`) | `MIT OR Apache-2.0` | Giữ lại tạm thời trong giai đoạn đối chiếu parity & nghiệm thu; ngừng phát triển tính năng mới. |
 | **Async Runtime** | `tokio` (multi-thread), `tokio-util` (`CancellationToken`) | `MIT` | Quản lý concurrency có giới hạn (`Semaphore`), I/O bất đồng bộ cho ADB socket, hủy tác vụ dài tức thì. |
-| **ADB Transport** | `appdock-adb` (Pure-Rust smart-socket trên `tokio::net::TcpStream` + `mdns-sd`) | `MIT OR Apache-2.0` | Không spawn hàng trăm process `adb.exe`, hỗ trợ `host:track-devices-l`, `shell,v2`, `sync:SEND`/`RECV`, không kill ADB server sẵn có. |
-| **GUI** | `eframe` + `egui` + `egui_extras` (backend `wgpu` + fallback `glow`), `rfd` (native file dialog), `lucide-icons` | `MIT OR Apache-2.0` | Đã kiểm chứng thực tế trên Windows qua `iDock` và `rust-adbtools`; không console flash, hỗ trợ ảo hóa danh sách. |
-| **APK & Icon Parsing** | `apk-info` (`Apache-2.0`), `zip` (`MIT`), `image` (`MIT OR Apache-2.0`, chỉ bật `png`, `webp`) | Permissive | Phân tích manifest/label/icon từ APK hoàn toàn bằng Rust, không cần Java/`aapt2`. |
-| **Persistence & Journal** | `rusqlite` (feature `bundled` SQLite 3, WAL mode) | `MIT` / Public Domain | Giao dịch ACID cho Transaction Journal, lưu snapshot và cache metadata/phiên bản cực nhanh với `COLLATE BINARY`. |
-| **Serialization & Crypto** | `serde`, `serde_json`, `sha2`, `chrono`, `uuid` | `MIT OR Apache-2.0` | Chuẩn hóa snapshot/profile JSON, kiểm tra SHA-256 cho catalog update và DEX helper. |
-| **Networking (Opt-in)** | `reqwest` (`rustls-tls`, không OpenSSL) hoặc `ureq` | `MIT OR Apache-2.0` | Chỉ dùng khi người dùng chủ động cập nhật catalog hoặc tải feed cộng đồng. |
-| **Logging & Errors** | `tracing`, `tracing-subscriber`, `thiserror` | `MIT OR Apache-2.0` | Structured tracing có filter theo device serial & operation ID. |
-| **CLI (Phase 5)** | `clap` (derive) | `MIT OR Apache-2.0` | Companion CLI cho kỹ thuật viên dùng chung 100% `appdock-core`. |
+| **ADB Transport** | `appdock-adb` (Pure-Rust smart-socket trên `tokio::net::TcpStream` + `mdns-sd`) | `MIT OR Apache-2.0` | Kết nối trực tiếp `127.0.0.1:5037`, `host:track-devices-l` hotplug, `shell,v2` + fallback, streaming `sync:SEND`/`RECV`/`STA2`, mDNS LAN discovery, không kill ADB server sẵn có. |
+| **APK & Icon Parsing** | `zip`, `image` (`png`, `webp`) | Permissive | Kiểm tra Zip-Slip, ZIP-bomb, `AndroidManifest.xml` nhị phân, trích xuất icon `.png`/`.webp` chuẩn hóa `64×64` PNG. |
+| **Persistence & Journal** | `rusqlite` (`bundled` SQLite 3, WAL `synchronous=FULL`) | `MIT` / Public Domain | Transaction Journal chống sập nguồn/mất cáp, Package State Snapshots, LRU Icon Cache (`50 MiB / 1.000 icon`). |
+| **Serialization & Crypto** | `serde`, `serde_json`, `sha2`, `ring`, `jiff`, `uuid` | `MIT OR Apache-2.0` | Chuẩn hóa DTO/snapshot/profile JSON, SHA-256, xác minh chữ ký Ed25519 cho catalog AppDock. |
+| **Networking (Opt-in)** | `ureq` (`rustls` + `webpki-roots`, không OpenSSL) | `MIT OR Apache-2.0` | Chỉ dùng khi người dùng chủ động đồng ý tải external catalog (UAD-NG). |
+| **CLI** | `appdock-cli` (`clap` derive) | `MIT OR Apache-2.0` | Companion CLI chia sẻ 100% `appdock-core`, `appdock-safety`, `appdock-classify`. |
+
+> **Ràng buộc bảo mật IPC (Desktop v2):** Frontend JS được coi là **không đáng tin cậy (untrusted)**. `ValidatedExecutionPlan` được niêm phong hoàn toàn trong bộ nhớ Rust (`DesktopActor::pending_plans`), chỉ cấp `plan_id` dùng một lần (single-use anti-replay). Mọi `package_id` từ frontend đều đi qua `PackageId::parse` trong Rust.
 
 ---
 
@@ -40,30 +31,25 @@
 
 ```text
 AppDock/
-├── Cargo.toml                      # Workspace manifest + shared lints/dependencies
+├── Cargo.toml                      # 9-crate Workspace manifest + shared lints/dependencies
 ├── Cargo.lock
-├── deny.toml                       # cargo-deny license & security policy
-├── LICENSE-MIT
-├── LICENSE-APACHE
-├── THIRD-PARTY-NOTICES.md
-├── README.md
-├── docs/                           # Bộ tài liệu kiến trúc & lập kế hoạch
-├── catalog/                        # AppDock clean-room baseline catalog (Apache-2.0)
-│   ├── schema/v1.schema.json
-│   ├── safety/hard_blocklist.json
-│   └── rules/                      # Luật phân loại theo OEM / AOSP / Google / SDK
+├── deny.toml                       # cargo-deny license & advisory policy
+├── catalog/                        # AppDock clean-room baseline catalog (Apache-2.0, 52 rules)
+│   ├── LICENSE
+│   └── rules/baseline_v1.json
 ├── crates/
-│   ├── appdock-adb/                # Pure-Rust ADB smart-socket, shell_v2, sync, wireless mDNS
-│   ├── appdock-android/            # Package scanner, dumpsys parser, pm/cmd builder, APK/icon extractor
-│   ├── appdock-safety/             # Hard blocklist, dynamic probes, Safety Invariants, Plan validator
-│   ├── appdock-classify/           # 6-tier Classification Engine, OEM/SDK/ROM overlay, external feed adapter
-│   ├── appdock-store/              # SQLite WAL store: Transaction Journal, Snapshots, Profiles, Metadata Cache
-│   ├── appdock-core/               # Orchestrator: DeviceSession, BatchExecutor, DryRunPlanner, RecoveryEngine
-│   ├── appdock-gui/                # Binary desktop GUI (eframe/egui), ViewModels, Virtualized Table
-│   └── appdock-cli/                # Binary CLI (Phase 5, thin wrapper over appdock-core)
-├── agent/                          # (Phase 4 - Tùy chọn) Nguồn Java/Kotlin siêu gọn cho read-only appdock-agent.dex
-├── packaging/                      # Windows MSI/portable, Linux AppImage/.desktop, macOS bundle
-└── .github/workflows/              # CI (fmt, clippy, cargo-deny, unit + mock ADB tests, cross-OS build)
+│   ├── appdock-adb/                # Pure-Rust ADB smart-socket, track-devices-l, shell_v2, sync, mDNS
+│   ├── appdock-android/            # Device fingerprint, multi-user, 5-state scanner, dumpsys parser
+│   ├── appdock-store/              # SQLite WAL store, migrations, journal, snapshots, LRU icon cache
+│   ├── appdock-safety/             # Hard blocklist, Dynamic Probes (fail-closed), sealed ValidatedExecutionPlan
+│   ├── appdock-classify/           # 6-tier Classification Engine, Clean-Room Catalog, isolated UAD-NG updater
+│   ├── appdock-core/               # DryRunPlanner, BatchExecutor, Snapshot, Recovery, APK Install/Export, Profiles
+│   ├── appdock-desktop/            # [Chính thức] Tauri v2 thin Rust host (31 IPC commands, 19 events, appdock-icon://)
+│   ├── appdock-cli/                # [Chính thức] Companion CLI dùng chung 100% appdock-core
+│   └── appdock-gui/                # [Legacy — chờ gỡ sau nghiệm thu] eframe/egui/glow GUI
+├── ui/                             # [Chính thức] React 19 + TS + Tailwind CSS v4 + Zustand + Vitest
+├── docs/                           # Tài liệu hướng dẫn, kiến trúc, kiểm thử & bảo mật
+└── .github/workflows/ci.yml        # CI đa nền tảng (Windows / Linux / macOS)
 ```
 
 ---
@@ -74,29 +60,35 @@ AppDock/
 
 ```mermaid
 flowchart TD
-    UI["appdock-gui (eframe/egui)<br/>Zero business logic, Virtualized List"]
+    UI["ui/ (React 19 + TS + Tailwind v4)<br/>Untrusted presentation layer"]
+    DESK["appdock-desktop (Tauri v2 Rust host)<br/>31 IPC commands · 19 push events · appdock-icon://"]
     CLI["appdock-cli (clap)<br/>Automation / Headless"]
+    LEGACY["appdock-gui (Legacy eframe/egui)<br/>Pending retirement"]
 
-    CORE["appdock-core (Tokio Actor / Orchestrator)<br/>DeviceRegistry · DryRunPlanner · BatchExecutor · RecoveryEngine"]
+    CORE["appdock-core<br/>DryRunPlanner · BatchExecutor · Snapshot · Recovery · APK · Profiles"]
 
-    SAFE["appdock-safety<br/>Hard Blocklist · Dynamic Probes<br/>Safety Invariants"]
-    CLASS["appdock-classify<br/>6-Tier Taxonomy · OEM/SDK/ROM Rules<br/>External Feed Adapter"]
-    ANDR["appdock-android<br/>Package Scanner · dumpsys Parser<br/>pm/cmd Builder · APK/Icon Extractor"]
-    STORE["appdock-store (SQLite WAL)<br/>Transaction Journal · Snapshots<br/>Profiles · Metadata/Icon Cache"]
+    SAFE["appdock-safety<br/>Hard Blocklist · Dynamic Probes (fail-closed) · Sealed Plan"]
+    CLASS["appdock-classify<br/>6-Tier Engine · Clean-Room Apache-2.0 · Isolated UAD-NG (GPL-3.0)"]
+    ANDR["appdock-android<br/>Fingerprint · Multi-User · 5-State Scanner · dumpsys"]
+    STORE["appdock-store (SQLite WAL FULL)<br/>Journal · Snapshots · LRU Icon Cache"]
 
-    ADB["appdock-adb (Pure-Rust TCP Smart-Socket)<br/>127.0.0.1:5037 · track-devices-l · shell,v2 · sync:SEND/RECV · mDNS"]
+    ADB["appdock-adb (Pure-Rust Smart-Socket)<br/>127.0.0.1:5037 · track-devices-l · shell,v2 · sync · mDNS"]
 
     DAEMON["Host ADB Server (127.0.0.1:5037)<br/>(Never killed by AppDock)"]
     DEV["Android Devices (USB / Wi-Fi TLS / TCP-IP)<br/>Multi-User & Work Profiles"]
 
-    UI <-->|"mpsc Commands / Events<br/>(Non-blocking)"| CORE
-    CLI <--> CORE
+    UI <-->|"Typed IPC + appdock://"| DESK
+    DESK --> CORE
+    DESK --> CLASS
+    CLI --> CORE
+    CLI --> CLASS
+    LEGACY --> CORE
+    LEGACY --> CLASS
 
     CORE --> SAFE
-    CORE --> CLASS
-    CORE --> ANDR
     CORE --> STORE
-
+    CORE --> ANDR
+    CLASS --> SAFE
     SAFE --> ANDR
     ANDR --> ADB
     ADB <--> DAEMON

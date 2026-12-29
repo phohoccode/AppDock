@@ -16,11 +16,11 @@ export function tierLabel(tier: ClassificationTier, lang: Language): string {
     case 'optional':
       return t(lang, 'Optional', 'Tùy chọn');
     case 'advanced':
-      return t(lang, 'Advanced', 'Nâng cao');
+      return t(lang, 'Caution', 'Cẩn thận');
     case 'expert':
-      return t(lang, 'Expert', 'Chuyên sâu');
+      return t(lang, 'High Risk', 'Cân nhắc kỹ');
     case 'unsafe':
-      return t(lang, 'Protected', 'Hệ thống lõi');
+      return t(lang, 'Protected', 'Được bảo vệ');
     case 'unknown':
       return t(lang, 'Unknown', 'Chưa rõ');
   }
@@ -62,8 +62,11 @@ export function actionLabel(action: string, lang: Language): string {
       return t(lang, 'Enable', 'Bật lại');
     case 'remove':
     case 'UninstallForUser':
-    case 'UninstallForUser(keep_data)':
       return t(lang, 'Remove', 'Gỡ bỏ');
+    case 'removeKeepData':
+    case 'uninstallKeepData':
+    case 'UninstallForUser(keep_data)':
+      return t(lang, 'Remove (Keep Data)', 'Gỡ bỏ (Giữ dữ liệu)');
     case 'restore':
     case 'RestoreExisting':
       return t(lang, 'Restore', 'Khôi phục');
@@ -87,6 +90,7 @@ export function historyActionLabel(raw: string, lang: Language): string {
 export function progressVerb(action: string | null, lang: Language): string {
   switch (action) {
     case 'remove':
+    case 'removeKeepData':
       return t(lang, 'Removing', 'Đang gỡ bỏ');
     case 'disable':
       return t(lang, 'Disabling', 'Đang tắt');
@@ -121,6 +125,6 @@ export function formatFriendlyDate(iso: string, lang: Language): string {
 }
 
 export const UAD_NG_NOTICE_EN =
-  'Optional community list maintained by Universal Android Debloater Next Generation (GPL-3.0). Downloaded locally on demand and kept isolated from AppDock core.';
+  'Optional community cleanup list from Universal Android Debloater Next Generation (GPL-3.0). Downloaded locally only when you agree and kept separate from AppDock safety locks.';
 export const UAD_NG_NOTICE_VI =
-  'Danh sách cộng đồng tùy chọn từ Universal Android Debloater Next Generation (giấy phép GPL-3.0). Chỉ tải cục bộ khi bạn đồng ý và lưu tách biệt với lõi AppDock.';
+  'Danh sách gợi ý dọn dẹp từ cộng đồng Universal Android Debloater Next Generation (giấy phép GPL-3.0). Chỉ tải về máy khi bạn đồng ý và luôn tách biệt với bảo vệ an toàn của AppDock.';

@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { INSTANT_TRANSITION, SPRING_SNAPPY } from '../lib/motion';
 import { useAppStore } from '../store/useAppStore';
@@ -100,7 +101,7 @@ export function ContextMenu({
     };
   }, [open, items, activeIndex, onClose]);
 
-  return (
+  return createPortal(
     <AnimatePresence>
       {open && (
         <motion.div
@@ -113,7 +114,7 @@ export function ContextMenu({
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={reduced ? undefined : { opacity: 0, scale: 0.96, y: -4 }}
           transition={reduced ? INSTANT_TRANSITION : SPRING_SNAPPY}
-          className="apple-glass fixed z-50 min-w-[216px] rounded-[var(--radius-menu)] border p-1.5 select-none"
+          className="apple-glass-popover fixed z-50 min-w-[216px] rounded-[var(--radius-menu)] border p-1.5 select-none"
         >
           {items.map((item, idx) => {
             const focused = idx === activeIndex;
@@ -131,7 +132,7 @@ export function ContextMenu({
                     onClose();
                     item.onSelect();
                   }}
-                  className={`w-full flex items-center gap-2.5 h-[32px] px-2.5 rounded-[var(--radius-control)] text-left text-[13px] font-medium transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                  className={`w-full flex items-center gap-2.5 h-[34px] px-2.5 rounded-[var(--radius-control)] text-left text-[13px] font-medium transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
                     item.danger
                       ? focused
                         ? 'bg-[var(--danger-soft)] text-[var(--danger)]'
@@ -146,13 +147,14 @@ export function ContextMenu({
                       {item.icon}
                     </span>
                   )}
-                  <span className="truncate leading-none">{item.label}</span>
+                  <span className="truncate leading-[1.35]">{item.label}</span>
                 </button>
               </div>
             );
           })}
         </motion.div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body,
   );
 }

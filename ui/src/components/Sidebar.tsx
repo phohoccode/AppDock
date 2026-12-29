@@ -79,7 +79,7 @@ export function Sidebar() {
                     selected ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]'
                   }`}
                 />
-                <span className="relative z-10 leading-none">{item.label}</span>
+                <span className="relative z-10 leading-[1.35]">{item.label}</span>
               </button>
             );
           })}
@@ -94,7 +94,7 @@ export function Sidebar() {
             strokeWidth={1.9}
             className={activeDevice ? 'text-[var(--accent)] shrink-0' : 'text-[var(--text-muted)] shrink-0'}
           />
-          <span className="truncate leading-none">
+          <span className="truncate leading-[1.35]">
             {activeDevice
               ? `${totalApps} ${t(lang, 'apps ready', 'ứng dụng')}`
               : t(lang, 'Waiting for device', 'Chờ thiết bị')}
@@ -107,27 +107,27 @@ export function Sidebar() {
             dynamic?.allMandatoryVerified
               ? t(
                   lang,
-                  'System Safety Engine is actively protecting critical launcher, keyboard, and WebView components.',
-                  'Lớp bảo vệ lõi đang tự động khóa trình khởi chạy, bàn phím và WebView quan trọng.',
+                  'AppDock automatically protects your home screen, keyboard, and essential system apps.',
+                  'AppDock tự động bảo vệ màn hình chính, bàn phím và các ứng dụng quan trọng của máy.',
                 )
               : t(
                   lang,
-                  'Protection is in strict mode until device checks complete.',
-                  'Đang bật chế độ bảo vệ nghiêm ngặt cho tới khi kiểm tra xong.',
+                  'Strict protection is active until device checks complete.',
+                  'Đang bật bảo vệ nghiêm ngặt cho tới khi kiểm tra máy xong.',
                 )
           }
         >
           {dynamic?.allMandatoryVerified ? (
             <>
               <ShieldCheck size={14} strokeWidth={2} className="text-[var(--success)] shrink-0" />
-              <span className="text-[var(--success)] leading-none truncate">
+              <span className="text-[var(--success)] leading-[1.35] truncate">
                 {t(lang, 'Protection Active', 'Đang bảo vệ')}
               </span>
             </>
           ) : (
             <>
               <ShieldAlert size={14} strokeWidth={2} className="text-[var(--warning)] shrink-0" />
-              <span className="text-[var(--warning)] leading-none truncate">
+              <span className="text-[var(--warning)] leading-[1.35] truncate">
                 {t(lang, 'Strict Safety', 'Bảo vệ nghiêm ngặt')}
               </span>
             </>

@@ -1,22 +1,30 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bookmark,
   Check,
+  Database,
+  Download,
+  FolderOpen,
   Loader2,
   PanelRightClose,
   PanelRightOpen,
-  Search,
   SlidersHorizontal,
   Smartphone,
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { desktopApi } from '../api/tauri';
-import { t, tierLabel } from '../lib/i18n';
+import { t, tierLabel, UAD_NG_NOTICE_EN, UAD_NG_NOTICE_VI } from '../lib/i18n';
 import { INSTANT_TRANSITION, SPRING_GENTLE } from '../lib/motion';
 import { useAppStore } from '../store/useAppStore';
 import type { ActionItemInput, CategoryFilter, ClassificationTier } from '../types/ipc';
-import { AppleButton, Kbd, SegmentedControl } from '../components/AppleControls';
+import {
+  AppleButton,
+  AppleCheckbox,
+  AppleIconButton,
+  AppleSearchField,
+  SegmentedControl,
+} from '../components/AppleControls';
 import { PackageInspector } from '../components/PackageInspector';
 import { PackageTable } from '../components/PackageTable';
 import { SelectionBar } from '../components/SelectionBar';
@@ -45,6 +53,24 @@ const STATE_RANK = {
   uninstalledForUser: 2,
 };
 
+/**
+ * Normalizes Vietnamese diacritics (`đ`/`Đ` + NFD combining marks) and punctuation/hyphens
+ * so queries like "PC Covid", "pccovid", or "trinh duyet" match "PC-Covid" and "Trình Duyệt".
+ */
+export function normalizeSearchText(input: string): string {
+  return input
+    .replace(/[đĐ]/g, 'd')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function compactSearchText(normalized: string): string {
+  return normalized.replace(/\s+/g, '');
+}
+
 export function AppsPage({
   onRequestDryRun,
 }: {
@@ -69,8 +95,34 @@ export function AppsPage({
   const setInspectorOpen = useAppStore((s) => s.setInspectorOpen);
   const selectAllSafeRecommended = useAppStore((s) => s.selectAllSafeRecommended);
   const reduced = useAppStore((s) => s.reducedEffects);
+  const coverage = useAppStore((s) => s.coverage);
+  const installedCatalogs = useAppStore((s) => s.installedCatalogs);
+  const catalogUpdating = useAppStore((s) => s.catalogUpdating);
+  const uadBannerDismissed = useAppStore((s) => s.uadBannerDismissed);
+  const setUadBannerDismissed = useAppStore((s) => s.setUadBannerDismissed);
+  const pushToast = useAppStore((s) => s.pushToast);
 
+  const [gplConsent, setGplConsent] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
+
+  const hasExternalUad = installedCatalogs.some((c) => c.kind === 'externalUadNg');
+  const showUadOnboarding =
+    Boolean(activeDevice) &&
+    !loadingPackages &&
+    rows.length > 0 &&
+    !hasExternalUad &&
+    !uadBannerDismissed;
+
+  const handleImportUadLocal = async () => {
+    try {
+      const path = await desktopApi.pickJsonFile('UAD-NG JSON');
+      if (path) {
+        await desktopApi.importUadCatalog(path, true);
+      }
+    } catch (e) {
+      pushToast({ level: 'error', en: String(e), vi: String(e) });
+    }
+  };
 
   // Listen for native Ctrl+K / Ctrl+F search focus shortcut
   useEffect(() => {
@@ -90,11 +142,30 @@ export function AppsPage({
     [rows],
   );
 
+  const launcherCount = useMemo(
+    () => rows.filter((r) => Boolean(r.hasLauncher)).length,
+    [rows],
+  );
+
+  const searchIndex = useMemo(() => {
+    const map = new Map<string, { spaced: string; compact: string }>();
+    for (const r of rows) {
+      const combined = `${r.friendlyName} ${r.packageId} ${r.summaryEn} ${r.summaryVi}`;
+      const spaced = normalizeSearchText(combined);
+      map.set(r.packageId, { spaced, compact: compactSearchText(spaced) });
+    }
+    return map;
+  }, [rows]);
+
   const filteredRows = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const qRaw = searchQuery.trim().toLowerCase();
+    const qNorm = normalizeSearchText(searchQuery);
+    const qCompact = compactSearchText(qNorm);
     const list = rows.filter((r) => {
       let catOk = true;
-      if (categoryFilter === 'safeToClean') {
+      if (categoryFilter === 'launcher') {
+        catOk = Boolean(r.hasLauncher);
+      } else if (categoryFilter === 'safeToClean') {
         catOk = !r.safetyLocked && r.tier === 'recommended' && r.state === 'enabled';
       } else if (categoryFilter === 'user') {
         catOk = r.origin === 'user';
@@ -107,18 +178,23 @@ export function AppsPage({
       }
       if (!catOk) return false;
       if (categoryFilter !== 'safeToClean' && !tierFilters[r.tier]) return false;
-      if (!q) return true;
-      return (
-        r.packageId.toLowerCase().includes(q) ||
-        r.friendlyName.toLowerCase().includes(q) ||
-        r.summaryEn.toLowerCase().includes(q) ||
-        r.summaryVi.toLowerCase().includes(q)
-      );
+      if (!qRaw) return true;
+      if (
+        r.packageId.toLowerCase().includes(qRaw) ||
+        r.friendlyName.toLowerCase().includes(qRaw)
+      ) {
+        return true;
+      }
+      const idx = searchIndex.get(r.packageId);
+      if (!idx) return false;
+      if (qNorm && idx.spaced.includes(qNorm)) return true;
+      if (qCompact.length >= 2 && idx.compact.includes(qCompact)) return true;
+      return false;
     });
 
     list.sort((a, b) => {
       let ord = 0;
-      if (sortCol === 'packageId') ord = a.packageId.localeCompare(b.packageId);
+      if (sortCol === 'packageId') ord = a.friendlyName.localeCompare(b.friendlyName, lang === 'vi' ? 'vi' : 'en') || a.packageId.localeCompare(b.packageId);
       else if (sortCol === 'state')
         ord = STATE_RANK[a.state] - STATE_RANK[b.state] || a.packageId.localeCompare(b.packageId);
       else ord = TIER_RANK[a.tier] - TIER_RANK[b.tier] || a.packageId.localeCompare(b.packageId);
@@ -126,7 +202,7 @@ export function AppsPage({
     });
 
     return list;
-  }, [rows, searchQuery, categoryFilter, tierFilters, sortCol, sortAsc]);
+  }, [rows, searchIndex, searchQuery, categoryFilter, tierFilters, sortCol, sortAsc, lang]);
 
   const segVal: CategoryFilter =
     categoryFilter === 'uninstalledForUser' ? 'all' : categoryFilter;
@@ -134,6 +210,10 @@ export function AppsPage({
     safeToCleanCount > 0
       ? `${t(lang, 'Safe to Clean', 'Nên dọn')} (${safeToCleanCount})`
       : t(lang, 'Safe to Clean', 'Nên dọn');
+  const launcherLabel =
+    launcherCount > 0
+      ? `${t(lang, 'Home Screen', 'Màn hình chính')} (${launcherCount})`
+      : t(lang, 'Home Screen', 'Màn hình chính');
 
   return (
     <div className="flex-1 min-w-0 h-full flex overflow-hidden">
@@ -197,6 +277,7 @@ export function AppsPage({
             onChange={setCategoryFilter}
             options={[
               { value: 'all', label: t(lang, 'All', 'Tất cả') },
+              ...(launcherCount > 0 ? [{ value: 'launcher' as const, label: launcherLabel }] : []),
               { value: 'safeToClean', label: safeLabel },
               { value: 'user', label: t(lang, 'User', 'Người dùng') },
               { value: 'system', label: t(lang, 'System', 'Hệ thống') },
@@ -204,32 +285,17 @@ export function AppsPage({
             ]}
           />
 
-          {/* Search input (34px exact height, concentric 8px radius, Ctrl K hint) */}
-          <div className="h-[34px] flex-1 min-w-[180px] max-w-[276px] flex items-center gap-2 px-2.5 rounded-[var(--radius-control)] bg-[var(--bg-card)] border border-[var(--border)] shadow-[var(--shadow-card)] focus-within:border-[var(--accent)] transition-colors">
-            <Search size={14} className="text-[var(--text-muted)] shrink-0" />
-            <input
-              ref={searchInputRef}
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={t(lang, 'Search apps...', 'Tìm ứng dụng...')}
-              aria-label={t(lang, 'Search apps', 'Tìm ứng dụng')}
-              aria-keyshortcuts="Control+K"
-              className="w-full bg-transparent text-[13.5px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
-            />
-            {searchQuery ? (
-              <button
-                type="button"
-                aria-label={t(lang, 'Clear search', 'Xóa tìm kiếm')}
-                onClick={() => setSearchQuery('')}
-                className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer p-0.5"
-              >
-                <X size={13} />
-              </button>
-            ) : (
-              <Kbd>Ctrl K</Kbd>
-            )}
-          </div>
+          {/* Search input (Apple recessed field + 3px halo + Ctrl K hint) */}
+          <AppleSearchField
+            ref={searchInputRef}
+            value={searchQuery}
+            onChange={setSearchQuery}
+            placeholder={t(lang, 'Search apps...', 'Tìm ứng dụng...')}
+            ariaLabel={t(lang, 'Search apps', 'Tìm ứng dụng')}
+            clearAriaLabel={t(lang, 'Clear search', 'Xóa tìm kiếm')}
+            shortcutHint="Ctrl K"
+            className="flex-1 min-w-[180px] max-w-[276px]"
+          />
 
           <AppleButton
             variant="toggle"
@@ -272,33 +338,130 @@ export function AppsPage({
                 {t(lang, 'Safety Levels:', 'Mức độ an toàn:')}
               </span>
               {TIERS.map((tier) => (
-                <label key={tier} className="inline-flex items-center gap-1.5 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={tierFilters[tier]}
-                    onChange={() => toggleTierFilter(tier)}
-                    className="w-3.5 h-3.5 rounded accent-[var(--accent)] cursor-pointer"
-                  />
-                  <span className="text-[var(--text-primary)]">{tierLabel(tier, lang)}</span>
-                </label>
+                <AppleCheckbox
+                  key={tier}
+                  size="sm"
+                  checked={tierFilters[tier]}
+                  onChange={() => toggleTierFilter(tier)}
+                  label={tierLabel(tier, lang)}
+                  className="text-[var(--text-primary)]"
+                />
               ))}
               <span className="h-4 w-px bg-[var(--border)]" />
-              <button
-                type="button"
+              <AppleButton
+                variant="toggle"
+                size="compact"
+                active={categoryFilter === 'uninstalledForUser'}
                 onClick={() =>
                   setCategoryFilter(
                     categoryFilter === 'uninstalledForUser' ? 'all' : 'uninstalledForUser',
                   )
                 }
-                className={`px-2 py-0.5 rounded-[var(--radius-badge)] type-footnote font-semibold cursor-pointer transition-colors ${
-                  categoryFilter === 'uninstalledForUser'
-                    ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
-                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                }`}
               >
                 {t(lang, 'Removed', 'Đã gỡ')} ({counts.uninstalledForUser})
-              </button>
+              </AppleButton>
             </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Optional Community Catalog (UAD-NG) Onboarding Banner */}
+        <AnimatePresence>
+          {showUadOnboarding && (
+            <motion.section
+              key="uad-onboarding-banner"
+              aria-label={t(
+                lang,
+                'Optional UAD-NG Community List',
+                'Danh sách cộng đồng UAD-NG tùy chọn',
+              )}
+              initial={reduced ? false : { opacity: 0, y: -4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={reduced ? undefined : { opacity: 0, y: -4 }}
+              transition={reduced ? INSTANT_TRANSITION : SPRING_GENTLE}
+              className="shrink-0 mt-2.5 rounded-[var(--radius-panel)] apple-card-specular border px-3.5 py-3 flex flex-col gap-2"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <Database
+                    size={16}
+                    className="text-[var(--accent)] shrink-0 mt-0.5"
+                  />
+                  <div className="min-w-0">
+                    <div className="text-[13.5px] font-semibold text-[var(--text-primary)]">
+                      {t(
+                        lang,
+                        'Improve Cleanup Suggestions with Community List (UAD-NG)',
+                        'Bổ sung gợi ý dọn dẹp từ cộng đồng (UAD-NG)',
+                      )}
+                      {coverage.totalPackages > 0 && (
+                        <span className="ml-2 font-normal text-[12.5px] text-[var(--text-muted)] tabular-nums">
+                          ({coverage.classifiedPercent.toFixed(1)}%{' '}
+                          {t(lang, 'recognized', 'đã nhận diện')} · {coverage.unknownPackages}{' '}
+                          {t(lang, 'unknown', 'chưa rõ')})
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-0.5 text-[12px] text-[var(--text-muted)] leading-relaxed">
+                      {lang === 'vi' ? UAD_NG_NOTICE_VI : UAD_NG_NOTICE_EN}{' '}
+                      {t(
+                        lang,
+                        'Kept separate from AppDock built-in rules; safety locks always take priority.',
+                        'Lưu tách biệt, không ảnh hưởng đến bảo vệ an toàn của AppDock.',
+                      )}
+                    </p>
+                  </div>
+                </div>
+                <AppleIconButton
+                  size="sm"
+                  aria-label={t(lang, 'Dismiss', 'Ẩn gợi ý')}
+                  onClick={() => setUadBannerDismissed(true)}
+                >
+                  <X size={14} />
+                </AppleIconButton>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                <AppleCheckbox
+                  size="sm"
+                  align="start"
+                  checked={gplConsent}
+                  onChange={setGplConsent}
+                  className="text-[12.5px] text-[var(--text-primary)]"
+                  label={t(
+                    lang,
+                    'I accept the GNU GPL-3.0 license and consent to load UAD-NG locally',
+                    'Tôi đồng ý giấy phép GNU GPL-3.0 để tải/nạp dữ liệu UAD-NG cục bộ',
+                  )}
+                />
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <AppleButton
+                    variant="primary"
+                    size="compact"
+                    disabled={!gplConsent || catalogUpdating}
+                    icon={
+                      catalogUpdating ? (
+                        <Loader2 size={13} className="animate-spin" />
+                      ) : (
+                        <Download size={13} />
+                      )
+                    }
+                    onClick={() => void desktopApi.downloadUadCatalog(true)}
+                  >
+                    {t(lang, 'Download UAD-NG', 'Tải UAD-NG')}
+                  </AppleButton>
+                  <AppleButton
+                    variant="secondary"
+                    size="compact"
+                    disabled={!gplConsent || catalogUpdating}
+                    icon={<FolderOpen size={13} className="text-[var(--text-muted)]" />}
+                    onClick={() => void handleImportUadLocal()}
+                  >
+                    {t(lang, 'Import JSON...', 'Nhập JSON...')}
+                  </AppleButton>
+                </div>
+              </div>
+            </motion.section>
           )}
         </AnimatePresence>
 

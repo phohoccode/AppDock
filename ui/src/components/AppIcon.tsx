@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Bluetooth,
   Calendar,
@@ -84,6 +84,11 @@ export function AppIcon({
   size = 30,
 }: AppIconProps) {
   const [imgFailed, setImgFailed] = useState(false);
+
+  // Reset fallback flag whenever cacheKey changes (e.g. reload or app update)
+  useEffect(() => {
+    setImgFailed(false);
+  }, [cacheKey]);
   // Apple HIG continuous squircle proportion (~22.5% of icon dimension)
   const radius = Math.min(12, Math.max(6, Math.round(size * 0.225)));
 

@@ -8,6 +8,7 @@ import { AppIcon } from '../components/AppIcon';
 import { AppleButton, AppleCard, PillBadge } from '../components/AppleControls';
 
 const HISTORY_COLLAPSE_LIMIT = 3;
+const REMOVED_SYSTEM_COLLAPSE_LIMIT = 40;
 
 export function RecoveryPage({
   onRequestDryRun,
@@ -29,6 +30,7 @@ export function RecoveryPage({
   const pushToast = useAppStore((s) => s.pushToast);
 
   const [expandedOps, setExpandedOps] = useState<Record<string, boolean>>({});
+  const [showAllRemoved, setShowAllRemoved] = useState(false);
 
   const hasDev = Boolean(activeDevice);
   const removedSystem = rows.filter(
@@ -225,7 +227,10 @@ export function RecoveryPage({
             </p>
           ) : (
             <div className="mt-2 divide-y divide-[var(--border)]">
-              {removedSystem.slice(0, 40).map((row) => (
+              {(showAllRemoved
+                ? removedSystem
+                : removedSystem.slice(0, REMOVED_SYSTEM_COLLAPSE_LIMIT)
+              ).map((row) => (
                 <div key={row.packageId} className="py-2.5 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <AppIcon
@@ -259,6 +264,20 @@ export function RecoveryPage({
                   </AppleButton>
                 </div>
               ))}
+              {removedSystem.length > REMOVED_SYSTEM_COLLAPSE_LIMIT && (
+                <div className="pt-2.5 flex justify-center">
+                  <AppleButton
+                    variant="link"
+                    onClick={() => setShowAllRemoved((v) => !v)}
+                  >
+                    {showAllRemoved
+                      ? t(lang, 'Show fewer apps', 'Thu gọn danh sách')
+                      : `${t(lang, 'Show all removed system apps', 'Xem tất cả ứng dụng hệ thống đã gỡ')} (+${
+                          removedSystem.length - REMOVED_SYSTEM_COLLAPSE_LIMIT
+                        })`}
+                  </AppleButton>
+                </div>
+              )}
             </div>
           )}
         </AppleCard>
@@ -373,19 +392,19 @@ export function RecoveryPage({
                     </ul>
 
                     {op.items.length > HISTORY_COLLAPSE_LIMIT && (
-                      <button
-                        type="button"
+                      <AppleButton
+                        variant="link"
+                        className="mt-1.5 -ml-2"
                         onClick={() =>
                           setExpandedOps((prev) => ({ ...prev, [op.opId]: !isExpanded }))
                         }
-                        className="mt-1.5 text-[12.5px] font-semibold text-[var(--accent)] hover:underline cursor-pointer"
                       >
                         {isExpanded
                           ? t(lang, 'Show less', 'Thu gọn')
                           : `${t(lang, 'Show all', 'Xem tất cả')} (+${
                               op.items.length - HISTORY_COLLAPSE_LIMIT
                             } ${t(lang, 'more', 'mục nữa')})`}
-                      </button>
+                      </AppleButton>
                     )}
                   </div>
                 );

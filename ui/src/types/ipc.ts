@@ -4,6 +4,7 @@ export type NavTab = 'apps' | 'recovery' | 'profiles' | 'settings';
 export type SafetyMode = 'safe' | 'expert';
 export type CategoryFilter =
   | 'all'
+  | 'launcher'
   | 'safeToClean'
   | 'user'
   | 'system'
@@ -71,6 +72,7 @@ export interface PackageRowDto {
   friendlyName: string;
   origin: PackageOrigin;
   state: PackageInstallState;
+  hasLauncher?: boolean;
   baseApkPath: string;
   tier: ClassificationTier;
   safetyLocked: boolean;
@@ -172,6 +174,27 @@ export interface BatchFinishedDto {
   total: number;
   succeeded: number;
   failed: number;
+  unresolvedJournalCount?: number;
+}
+
+export interface WirelessServiceDto {
+  instanceName: string;
+  ip: string;
+  port: number;
+  endpoint: string;
+  kind: 'tlsConnect' | 'tlsPairing';
+}
+
+export interface PackageDetailsErrorDto {
+  viewGen: number;
+  packageId: string;
+  error: string;
+}
+
+export interface InstallApksInput {
+  paths: string[];
+  allowDowngrade: boolean;
+  grantRuntimePermissions: boolean;
 }
 
 export interface SnapshotDto {
@@ -251,6 +274,7 @@ export interface IconEventDto {
   status: 'ready' | 'tooLarge' | 'unavailable';
   cacheKey: string | null;
   sizeBytes: number | null;
+  appLabel?: string | null;
 }
 
 export interface DevicesUpdatedDto {

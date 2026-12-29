@@ -57,6 +57,7 @@ enum CliAction {
     Uninstall,
     UninstallKeepData,
     Restore,
+    ResetUpdates,
 }
 
 impl From<CliAction> for PackageAction {
@@ -67,6 +68,7 @@ impl From<CliAction> for PackageAction {
             CliAction::Uninstall => Self::UninstallForUser { keep_data: false },
             CliAction::UninstallKeepData => Self::UninstallForUser { keep_data: true },
             CliAction::Restore => Self::RestoreExisting,
+            CliAction::ResetUpdates => Self::UninstallSystemUpdate,
         }
     }
 }

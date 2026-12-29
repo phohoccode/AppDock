@@ -20,11 +20,13 @@ import type {
   NoticeDto,
   PackageDeltaDto,
   PackageDetailsDto,
+  PackageDetailsErrorDto,
   PackageRowDto,
   PackagesLoadedDto,
   ServerInfoDto,
 } from './types/ipc';
 import { AppleButton } from './components/AppleControls';
+import { InstallApkModal } from './components/InstallApkModal';
 import { ProgressModal } from './components/ProgressModal';
 import { ReviewChangesModal } from './components/ReviewChangesModal';
 import { Sidebar } from './components/Sidebar';
@@ -125,6 +127,7 @@ export function App() {
       const state = useAppStore.getState();
       const modalOpen =
         Boolean(state.dryRunReport) ||
+        Boolean(state.pendingApkInstallPaths && state.pendingApkInstallPaths.length > 0) ||
         state.batchProgress.running ||
         state.apkInstall.running;
       if (modalOpen) return;
@@ -211,6 +214,10 @@ export function App() {
           'appdock://package-details',
           (p) => s.onPackageDetails(p),
         ),
+        register<PackageDetailsErrorDto>(
+          'appdock://package-details-error',
+          (p) => s.onPackageDetailsError(p),
+        ),
         register<IconEventDto>('appdock://icon-event', (p) => s.onIconEvent(p)),
         register('appdock://icon-cache-cleared', () => s.onIconCacheCleared()),
         register<BatchProgressDto>('appdock://batch-progress', (p) => s.onBatchProgress(p)),
@@ -218,7 +225,9 @@ export function App() {
         register<ApkInstallStatusDto>('appdock://apk-install', (p) => s.onApkInstall(p)),
         register<ActiveTaskDto>('appdock://task-busy', (p) => s.onTaskBusy(p)),
         register<HistoryLoadedDto>('appdock://history-loaded', (p) => s.onHistoryLoaded(p)),
-        register('appdock://journal-reconciled', () => s.onJournalReconciled()),
+        register<{ unresolvedCount?: number }>('appdock://journal-reconciled', (p) =>
+          s.onJournalReconciled(p),
+        ),
         register<CatalogStatusDto>('appdock://catalog-status', (p) => s.onCatalogStatus(p)),
         register<NoticeDto>('appdock://notice', (p) => s.pushToast(p)),
       ]);
@@ -241,6 +250,7 @@ export function App() {
       const store = useAppStore.getState();
       if (store.dryRunLoading || store.batchProgress.running) return;
       store.setDryRunLoading(true);
+      store.setPendingDryRunItems(items);
       try {
         const report = await desktopApi.buildDryRun({
           mode: safetyMode,
@@ -337,7 +347,8 @@ export function App() {
           </main>
         </div>
 
-        <ReviewChangesModal />
+        <ReviewChangesModal onRequestDryRun={handleRequestDryRun} />
+        <InstallApkModal />
         <ProgressModal />
         <ToastStack />
       </div>

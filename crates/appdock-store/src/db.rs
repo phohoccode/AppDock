@@ -370,6 +370,68 @@ impl AppDockStore {
         Ok(deleted)
     }
 
+    /// Upserts a resolved Android application label bound to `(physical_serial, package_id, base_apk_path)`.
+    /// Storing `base_apk_path` in `apk_paths_hash` naturally invalidates cached labels whenever an app updates.
+    pub fn upsert_package_label(
+        &mut self,
+        physical_serial: &str,
+        package_id: &str,
+        base_apk_path: &str,
+        locale: &str,
+        label: &str,
+        icon_cache_key: Option<&str>,
+    ) -> StoreResult<()> {
+        let now = Timestamp::now().to_string();
+        self.conn.execute(
+            "INSERT INTO package_cache (
+                 physical_serial, package_id, version_code, version_name, last_update_time,
+                 apk_paths_hash, locale, label, apk_size_bytes, installer_package,
+                 icon_cache_key, cached_at, last_accessed_at
+             ) VALUES (?1, ?2, NULL, NULL, NULL, ?3, ?4, ?5, NULL, NULL, ?6, ?7, ?7)
+             ON CONFLICT(physical_serial, package_id) DO UPDATE SET
+                 apk_paths_hash = excluded.apk_paths_hash,
+                 locale = excluded.locale,
+                 label = excluded.label,
+                 icon_cache_key = COALESCE(excluded.icon_cache_key, package_cache.icon_cache_key),
+                 last_accessed_at = excluded.last_accessed_at",
+            params![
+                physical_serial,
+                package_id,
+                base_apk_path,
+                locale,
+                label,
+                icon_cache_key,
+                &now,
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Loads all cached `(package_id -> (base_apk_path, label))` pairs for a device in one fast SQL query.
+    pub fn load_cached_labels_for_device(
+        &self,
+        physical_serial: &str,
+    ) -> StoreResult<std::collections::HashMap<String, (String, String)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT package_id, apk_paths_hash, label
+             FROM package_cache
+             WHERE physical_serial = ?1 AND label IS NOT NULL AND label != ''",
+        )?;
+        let rows = stmt.query_map(params![physical_serial], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })?;
+        let mut map = std::collections::HashMap::new();
+        for row in rows {
+            let (pkg, apk_path, label) = row?;
+            map.insert(pkg, (apk_path, label));
+        }
+        Ok(map)
+    }
+
     // -------------------------------------------------------------------------
     // Icon Cache Index & Byte/Count Budget LRU Eviction
     // -------------------------------------------------------------------------

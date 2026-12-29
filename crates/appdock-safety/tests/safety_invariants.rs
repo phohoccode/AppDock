@@ -54,6 +54,7 @@ fn pkg(id: &str, origin: PackageOrigin, state: PackageInstallState) -> ScannedPa
         state,
         base_apk_path: base,
         apk_size_bytes: Some(1024),
+        has_launcher: false,
     }
 }
 

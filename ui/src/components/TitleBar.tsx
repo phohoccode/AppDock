@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ChevronDown,
   Copy,
@@ -17,7 +18,7 @@ import { desktopApi } from '../api/tauri';
 import { t } from '../lib/i18n';
 import { INSTANT_TRANSITION, SPRING_SNAPPY } from '../lib/motion';
 import { useAppStore } from '../store/useAppStore';
-import { AppleButton, PillBadge } from './AppleControls';
+import { AppleButton, AppleIconButton, PillBadge } from './AppleControls';
 
 export function TitleBar() {
   const lang = useAppStore((s) => s.lang);
@@ -33,6 +34,7 @@ export function TitleBar() {
   const setLoadingPackages = useAppStore((s) => s.setLoadingPackages);
   const batchRunning = useAppStore((s) => s.batchProgress.running);
   const apkInstallRunning = useAppStore((s) => s.apkInstall.running);
+  const setPendingApkInstallPaths = useAppStore((s) => s.setPendingApkInstallPaths);
   const reduced = useAppStore((s) => s.reducedEffects);
   const windowMaximized = useAppStore((s) => s.windowMaximized);
   const setWindowMaximized = useAppStore((s) => s.setWindowMaximized);
@@ -40,13 +42,50 @@ export function TitleBar() {
 
   const [devMenuOpen, setDevMenuOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
-  const devRef = useRef<HTMLDivElement>(null);
-  const userRef = useRef<HTMLDivElement>(null);
+  const [devMenuPos, setDevMenuPos] = useState<{ left: number; top: number }>({ left: 14, top: 50 });
+  const [userMenuPos, setUserMenuPos] = useState<{ left: number; top: number }>({ left: 220, top: 50 });
+  const devBtnRef = useRef<HTMLButtonElement>(null);
+  const userBtnRef = useRef<HTMLButtonElement>(null);
+  const devMenuRef = useRef<HTMLDivElement>(null);
+  const userMenuRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    if (devMenuOpen && devBtnRef.current) {
+      const r = devBtnRef.current.getBoundingClientRect();
+      setDevMenuPos({
+        left: Math.max(8, Math.min(r.left, window.innerWidth - 284)),
+        top: r.bottom + 6,
+      });
+    }
+  }, [devMenuOpen]);
+
+  useLayoutEffect(() => {
+    if (userMenuOpen && userBtnRef.current) {
+      const r = userBtnRef.current.getBoundingClientRect();
+      setUserMenuPos({
+        left: Math.max(8, Math.min(r.left, window.innerWidth - 224)),
+        top: r.bottom + 6,
+      });
+    }
+  }, [userMenuOpen]);
 
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
-      if (devRef.current && !devRef.current.contains(e.target as Node)) setDevMenuOpen(false);
-      if (userRef.current && !userRef.current.contains(e.target as Node)) setUserMenuOpen(false);
+      const target = e.target as Node;
+      if (
+        devBtnRef.current &&
+        !devBtnRef.current.contains(target) &&
+        (!devMenuRef.current || !devMenuRef.current.contains(target))
+      ) {
+        setDevMenuOpen(false);
+      }
+      if (
+        userBtnRef.current &&
+        !userBtnRef.current.contains(target) &&
+        (!userMenuRef.current || !userMenuRef.current.contains(target))
+      ) {
+        setUserMenuOpen(false);
+      }
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -54,11 +93,17 @@ export function TitleBar() {
         setUserMenuOpen(false);
       }
     };
+    const onResize = () => {
+      setDevMenuOpen(false);
+      setUserMenuOpen(false);
+    };
     window.addEventListener('mousedown', onDown);
     window.addEventListener('keydown', onKey);
+    window.addEventListener('resize', onResize);
     return () => {
       window.removeEventListener('mousedown', onDown);
       window.removeEventListener('keydown', onKey);
+      window.removeEventListener('resize', onResize);
     };
   }, []);
 
@@ -93,7 +138,7 @@ export function TitleBar() {
     try {
       const files = await desktopApi.pickApkFiles();
       if (files && files.length > 0) {
-        await desktopApi.installApks(files);
+        setPendingApkInstallPaths(files);
       }
     } catch (e) {
       pushToast({ level: 'error', en: String(e), vi: String(e) });
@@ -120,9 +165,10 @@ export function TitleBar() {
     >
       {/* Left: Device Selector, User Selector (multi-user), Refresh */}
       <div className="titlebar-chrome flex items-center gap-2 min-w-0 transition-opacity duration-150">
-        {/* Device Dropdown */}
-        <div ref={devRef} className="relative">
+        {/* Device Dropdown (Portal escapes <header> backdrop-root for genuine glass blur) */}
+        <div className="relative">
           <button
+            ref={devBtnRef}
             type="button"
             aria-haspopup="menu"
             aria-expanded={devMenuOpen}
@@ -139,72 +185,80 @@ export function TitleBar() {
               }`}
             />
             <Smartphone size={14} strokeWidth={1.85} className="text-[var(--text-muted)] shrink-0" />
-            <span className="truncate leading-none">{deviceLabel}</span>
+            <span className="truncate leading-[1.35]">{deviceLabel}</span>
             <ChevronDown size={13} className="text-[var(--text-muted)] shrink-0 ml-0.5" />
           </button>
 
-          <AnimatePresence>
-            {devMenuOpen && (
-              <motion.div
-                key="device-dropdown"
-                role="menu"
-                initial={reduced ? false : { opacity: 0, y: -4, scale: 0.98 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={reduced ? undefined : { opacity: 0, y: -4, scale: 0.98 }}
-                transition={reduced ? INSTANT_TRANSITION : SPRING_SNAPPY}
-                className="apple-glass absolute left-0 mt-1.5 w-[276px] rounded-[var(--radius-menu)] border p-1.5 z-50"
-              >
-                {devices.map((dev) => {
-                  const isCur = activeDevice?.physicalSerial === dev.physicalSerial;
-                  return (
-                    <button
-                      key={dev.physicalSerial}
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setDevMenuOpen(false);
-                        if (!isCur) {
-                          setLoadingPackages(true);
-                          void desktopApi.selectDevice(dev.physicalSerial);
-                        }
-                      }}
-                      className={`w-full flex items-center justify-between gap-2 h-[34px] px-2.5 rounded-[var(--radius-control)] text-left text-[13px] cursor-pointer transition-colors ${
-                        isCur
-                          ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-semibold'
-                          : 'text-[var(--text-primary)] hover:bg-[var(--bg-control)]'
-                      }`}
-                    >
-                      <span className="truncate">
-                        {dev.displayName} · Android {dev.androidRelease}
-                      </span>
-                      <span className="text-[11px] font-semibold text-[var(--text-muted)] shrink-0">
-                        {dev.connection === 'usb' ? 'USB' : 'Wi-Fi'}
-                      </span>
-                    </button>
-                  );
-                })}
-                {devices.length > 0 && <div className="my-1 border-t border-[var(--border)]" />}
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setDevMenuOpen(false);
-                    setActiveTab('settings');
-                  }}
-                  className="w-full flex items-center gap-2 h-[34px] px-2.5 rounded-[var(--radius-control)] text-left text-[13px] text-[var(--text-primary)] hover:bg-[var(--bg-control)] cursor-pointer transition-colors"
+          {createPortal(
+            <AnimatePresence>
+              {devMenuOpen && (
+                <motion.div
+                  key="device-dropdown"
+                  ref={devMenuRef}
+                  role="menu"
+                  style={{ left: devMenuPos.left, top: devMenuPos.top }}
+                  initial={reduced ? false : { opacity: 0, y: -4, scale: 0.98 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={reduced ? undefined : { opacity: 0, y: -4, scale: 0.98 }}
+                  transition={reduced ? INSTANT_TRANSITION : SPRING_SNAPPY}
+                  className="apple-glass-popover fixed w-[276px] rounded-[var(--radius-menu)] border p-1.5 z-50 select-none"
                 >
-                  <Wifi size={14} className="text-[var(--text-muted)]" />
-                  <span>{t(lang, 'Connect over Wi-Fi...', 'Kết nối qua Wi-Fi...')}</span>
-                </button>
-              </motion.div>
-            )}
-          </AnimatePresence>
+                  {devices.map((dev) => {
+                    const isCur = activeDevice?.physicalSerial === dev.physicalSerial;
+                    return (
+                      <button
+                        key={dev.physicalSerial}
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setDevMenuOpen(false);
+                          if (!isCur) {
+                            setLoadingPackages(true);
+                            void desktopApi.selectDevice(dev.physicalSerial);
+                          }
+                        }}
+                        className={`w-full flex items-center justify-between gap-2 h-[34px] px-2.5 rounded-[var(--radius-control)] text-left text-[13px] cursor-pointer transition-colors ${
+                          isCur
+                            ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-semibold'
+                            : 'text-[var(--text-primary)] hover:bg-[var(--bg-control)]'
+                        }`}
+                      >
+                        <span className="truncate leading-[1.35]">
+                          {dev.displayName} · Android {dev.androidRelease}
+                        </span>
+                        <span className="text-[11px] font-semibold text-[var(--text-muted)] shrink-0">
+                          {dev.connection === 'usb' ? 'USB' : 'Wi-Fi'}
+                        </span>
+                      </button>
+                    );
+                  })}
+                  {devices.length > 0 && <div className="my-1 border-t border-[var(--border)]" />}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setDevMenuOpen(false);
+                      setActiveTab('settings');
+                    }}
+                    className="w-full flex items-center gap-2 h-[34px] px-2.5 rounded-[var(--radius-control)] text-left text-[13px] text-[var(--text-primary)] hover:bg-[var(--bg-control)] cursor-pointer transition-colors"
+                  >
+                    <Wifi size={14} className="text-[var(--text-muted)] shrink-0" />
+                    <span className="truncate leading-[1.35]">
+                      {t(lang, 'Connect over Wi-Fi...', 'Kết nối qua Wi-Fi...')}
+                    </span>
+                  </button>
+                </motion.div>
+              )}
+            </AnimatePresence>,
+            document.body,
+          )}
         </div>
 
         {/* User / Profile Selector (shown when multi-user exists) */}
         {users.length > 1 && (
-          <div ref={userRef} className="relative">
+          <div className="relative">
             <button
+              ref={userBtnRef}
               type="button"
               aria-haspopup="menu"
               aria-expanded={userMenuOpen}
@@ -215,56 +269,61 @@ export function TitleBar() {
               className="inline-flex items-center gap-1.5 h-[34px] px-3 rounded-[var(--radius-control)] bg-[var(--bg-card)] border border-[var(--border)] shadow-[var(--shadow-card)] hover:bg-[var(--bg-control)] text-[13.5px] font-semibold text-[var(--text-primary)] max-w-[180px] cursor-pointer transition-colors"
             >
               <User size={14} strokeWidth={1.85} className="text-[var(--text-muted)] shrink-0" />
-              <span className="truncate leading-none">{userLabel}</span>
+              <span className="truncate leading-[1.35]">{userLabel}</span>
               <ChevronDown size={13} className="text-[var(--text-muted)] shrink-0" />
             </button>
 
-            <AnimatePresence>
-              {userMenuOpen && (
-                <motion.div
-                  key="user-dropdown"
-                  role="menu"
-                  initial={reduced ? false : { opacity: 0, y: -4, scale: 0.98 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={reduced ? undefined : { opacity: 0, y: -4, scale: 0.98 }}
-                  transition={reduced ? INSTANT_TRANSITION : SPRING_SNAPPY}
-                  className="apple-glass absolute left-0 mt-1.5 w-[216px] rounded-[var(--radius-menu)] border p-1.5 z-50"
-                >
-                  {users.map((u) => {
-                    const isCur = activeUserId === u.id;
-                    return (
-                      <button
-                        key={u.id}
-                        type="button"
-                        role="menuitem"
-                        disabled={!u.accessible}
-                        onClick={() => {
-                          setUserMenuOpen(false);
-                          if (!isCur) {
-                            setLoadingPackages(true);
-                            void desktopApi.selectUser(u.id);
-                          }
-                        }}
-                        className={`w-full flex items-center justify-between h-[34px] px-2.5 rounded-[var(--radius-control)] text-left text-[13px] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed transition-colors ${
-                          isCur
-                            ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-semibold'
-                            : 'text-[var(--text-primary)] hover:bg-[var(--bg-control)]'
-                        }`}
-                      >
-                        <span className="truncate">
-                          {u.name} ({u.id})
-                        </span>
-                        {!u.accessible && (
-                          <span className="text-[11px] text-[var(--text-muted)]">
-                            {t(lang, 'Locked', 'Khóa')}
+            {createPortal(
+              <AnimatePresence>
+                {userMenuOpen && (
+                  <motion.div
+                    key="user-dropdown"
+                    ref={userMenuRef}
+                    role="menu"
+                    style={{ left: userMenuPos.left, top: userMenuPos.top }}
+                    initial={reduced ? false : { opacity: 0, y: -4, scale: 0.98 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={reduced ? undefined : { opacity: 0, y: -4, scale: 0.98 }}
+                    transition={reduced ? INSTANT_TRANSITION : SPRING_SNAPPY}
+                    className="apple-glass-popover fixed w-[216px] rounded-[var(--radius-menu)] border p-1.5 z-50 select-none"
+                  >
+                    {users.map((u) => {
+                      const isCur = activeUserId === u.id;
+                      return (
+                        <button
+                          key={u.id}
+                          type="button"
+                          role="menuitem"
+                          disabled={!u.accessible}
+                          onClick={() => {
+                            setUserMenuOpen(false);
+                            if (!isCur) {
+                              setLoadingPackages(true);
+                              void desktopApi.selectUser(u.id);
+                            }
+                          }}
+                          className={`w-full flex items-center justify-between h-[34px] px-2.5 rounded-[var(--radius-control)] text-left text-[13px] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed transition-colors ${
+                            isCur
+                              ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-semibold'
+                              : 'text-[var(--text-primary)] hover:bg-[var(--bg-control)]'
+                          }`}
+                        >
+                          <span className="truncate leading-[1.35]">
+                            {u.name} ({u.id})
                           </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </motion.div>
-              )}
-            </AnimatePresence>
+                          {!u.accessible && (
+                            <span className="text-[11px] text-[var(--text-muted)] shrink-0">
+                              {t(lang, 'Locked', 'Khóa')}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </motion.div>
+                )}
+              </AnimatePresence>,
+              document.body,
+            )}
           </div>
         )}
 
@@ -324,38 +383,36 @@ export function TitleBar() {
 
         {/* Native Windows right-aligned monochrome window controls */}
         <div className="flex items-center ml-1 pl-2 border-l border-[var(--border)] gap-0.5">
-          <button
-            type="button"
+          <AppleIconButton
             aria-label={t(lang, 'Minimize', 'Thu nhỏ')}
             onClick={() => void desktopApi.window.minimize()}
-            className="h-[30px] w-[32px] rounded-[var(--radius-badge)] inline-flex items-center justify-center text-[var(--text-muted)] hover:bg-[var(--bg-control)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
+            className="w-[32px]"
           >
             <Minus size={14} strokeWidth={1.8} />
-          </button>
-          <button
-            type="button"
+          </AppleIconButton>
+          <AppleIconButton
             aria-label={
               windowMaximized
                 ? t(lang, 'Restore Down', 'Thu gọn cửa sổ')
                 : t(lang, 'Maximize', 'Phóng to')
             }
             onClick={() => void handleToggleMaximize()}
-            className="h-[30px] w-[32px] rounded-[var(--radius-badge)] inline-flex items-center justify-center text-[var(--text-muted)] hover:bg-[var(--bg-control)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
+            className="w-[32px]"
           >
             {windowMaximized ? (
               <Copy size={11.5} strokeWidth={1.8} />
             ) : (
               <Square size={12} strokeWidth={1.8} />
             )}
-          </button>
-          <button
-            type="button"
+          </AppleIconButton>
+          <AppleIconButton
+            danger
             aria-label={t(lang, 'Close', 'Đóng')}
             onClick={() => void desktopApi.window.close()}
-            className="h-[30px] w-[32px] rounded-[var(--radius-badge)] inline-flex items-center justify-center text-[var(--text-muted)] hover:bg-[var(--danger)] hover:text-white cursor-pointer transition-colors"
+            className="w-[32px]"
           >
             <X size={15} strokeWidth={1.8} />
-          </button>
+          </AppleIconButton>
         </div>
       </div>
     </header>

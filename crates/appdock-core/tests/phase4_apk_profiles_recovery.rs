@@ -764,6 +764,7 @@ async fn debloat_profile_portability_warnings_and_mandatory_safety_revalidation(
             state: PackageInstallState::Enabled,
             base_apk_path: "/system/app/Bloat/Bloat.apk".into(),
             apk_size_bytes: None,
+            has_launcher: false,
         },
         ScannedPackage {
             package_id: PackageId::parse("com.android.systemui").unwrap(),
@@ -771,6 +772,7 @@ async fn debloat_profile_portability_warnings_and_mandatory_safety_revalidation(
             state: PackageInstallState::Enabled,
             base_apk_path: "/system/priv-app/SystemUI/SystemUI.apk".into(),
             apk_size_bytes: None,
+            has_launcher: false,
         },
         ScannedPackage {
             package_id: PackageId::parse("com.google.ime").unwrap(),
@@ -778,6 +780,7 @@ async fn debloat_profile_portability_warnings_and_mandatory_safety_revalidation(
             state: PackageInstallState::Enabled,
             base_apk_path: "/system/app/Gboard/Gboard.apk".into(),
             apk_size_bytes: None,
+            has_launcher: false,
         },
     ];
 
@@ -869,6 +872,7 @@ fn emergency_recovery_scripts_scope_user_and_exclude_user_apps() {
             state: PackageInstallState::Disabled,
             base_apk_path: "/system/app/Market/base.apk".into(),
             apk_size_bytes: None,
+            has_launcher: false,
         },
         ScannedPackage {
             package_id: PackageId::parse("com.facebook.system").unwrap(),
@@ -876,6 +880,7 @@ fn emergency_recovery_scripts_scope_user_and_exclude_user_apps() {
             state: PackageInstallState::UninstalledForUser,
             base_apk_path: "/system/app/Fb/base.apk".into(),
             apk_size_bytes: None,
+            has_launcher: false,
         },
         ScannedPackage {
             package_id: PackageId::parse("com.user.game").unwrap(),
@@ -883,6 +888,7 @@ fn emergency_recovery_scripts_scope_user_and_exclude_user_apps() {
             state: PackageInstallState::UninstalledForUser,
             base_apk_path: "/data/app/Game/base.apk".into(),
             apk_size_bytes: None,
+            has_launcher: false,
         },
     ];
 
@@ -892,6 +898,7 @@ fn emergency_recovery_scripts_scope_user_and_exclude_user_apps() {
     let bat = std::fs::read_to_string(&written.bat_path).unwrap();
     let sh = std::fs::read_to_string(&written.sh_path).unwrap();
     assert!(bat.contains("EXPECTED_PHYSICAL=MZ4D8TSG"));
+    assert!(bat.contains("Android\\Sdk\\platform-tools"));
     assert!(bat.contains("getprop ro.serialno"));
     assert!(bat.contains("UserInfo{%TARGET_USER%:"));
     assert!(bat.contains("pm enable --user 10 com.heytap.market"));
@@ -899,10 +906,28 @@ fn emergency_recovery_scripts_scope_user_and_exclude_user_apps() {
     assert!(!bat.contains("com.user.game"));
     assert!(bat.contains("/data/data"));
     assert!(sh.contains("EXPECTED_PHYSICAL='MZ4D8TSG'"));
+    assert!(sh.contains("Android/Sdk/platform-tools"));
     assert!(sh.contains("getprop ro.serialno"));
     assert!(sh.contains("UserInfo{$TARGET_USER:"));
     assert!(
         sh.contains("adb -s \"$TARGET_TRANSPORT\" shell pm enable --user 10 com.heytap.market")
+    );
+
+    // SDK 24 (Android 7.0) uses `pm install-existing`; SDK 22 uses `pm unhide`
+    let dev_sdk24 = mock_device("AOSP", RomFamily::GenericAosp, 24, "SER24", "USB24");
+    let scripts_24 = RecoveryEngine::generate_recovery_scripts(&dev_sdk24, 0, &pkgs);
+    assert!(
+        scripts_24
+            .windows_bat
+            .contains("pm install-existing --user 0 com.facebook.system")
+    );
+
+    let dev_sdk22 = mock_device("AOSP", RomFamily::GenericAosp, 22, "SER22", "USB22");
+    let scripts_22 = RecoveryEngine::generate_recovery_scripts(&dev_sdk22, 0, &pkgs);
+    assert!(
+        scripts_22
+            .windows_bat
+            .contains("pm unhide --user 0 com.facebook.system")
     );
 
     // Silence unused BTreeMap import if not needed directly

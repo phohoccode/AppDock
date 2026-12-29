@@ -32,10 +32,11 @@
   --bg-row-hover: rgba(0, 0, 0, 0.035);
 
   /* Subtle Liquid Glass Surfaces (Bounded to <= 4 floating layers) */
-  --glass-bg: rgba(255, 255, 255, 0.78);
-  --glass-bg-strong: rgba(255, 255, 255, 0.88);
-  --glass-bg-bar: rgba(252, 252, 254, 0.82);
-  --glass-border: rgba(0, 0, 0, 0.1);
+  --glass-bg: rgba(255, 255, 255, 0.9);
+  --glass-bg-popover: rgba(255, 255, 255, 0.95);
+  --glass-bg-strong: rgba(255, 255, 255, 0.96);
+  --glass-bg-bar: rgba(252, 252, 254, 0.88);
+  --glass-border: rgba(0, 0, 0, 0.11);
   --glass-specular-top: rgba(255, 255, 255, 0.85);
   --glass-specular-bottom: rgba(0, 0, 0, 0.04);
 
@@ -78,6 +79,22 @@
     0 1px 3px rgba(0, 0, 0, 0.1),
     0 0.5px 1px rgba(0, 0, 0, 0.06),
     inset 0 1px 0 rgba(255, 255, 255, 0.85);
+
+  /* Apple Form Controls (Inputs, Checkboxes, Switches, Focus Halo) */
+  --focus-halo: color-mix(in srgb, var(--accent) 28%, transparent);
+  --focus-halo-danger: color-mix(in srgb, var(--danger) 28%, transparent);
+  --input-bg: #ffffff;
+  --input-border: rgba(0, 0, 0, 0.14);
+  --input-border-hover: rgba(0, 0, 0, 0.24);
+  --input-shadow: inset 0 1px 1.5px rgba(0, 0, 0, 0.055), 0 0.5px 0 rgba(255, 255, 255, 0.7);
+  --checkbox-bg: #ffffff;
+  --checkbox-border: rgba(0, 0, 0, 0.24);
+  --checkbox-border-hover: rgba(0, 0, 0, 0.38);
+  --checkbox-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.06);
+  --switch-track: #d1d1d6;
+  --switch-track-hover: #c5c5cc;
+  --switch-thumb: #ffffff;
+  --switch-thumb-shadow: 0 1px 3px rgba(0, 0, 0, 0.22), 0 0.5px 1px rgba(0, 0, 0, 0.12);
 }
 
 .dark {
@@ -92,10 +109,11 @@
   --bg-row-hover: rgba(255, 255, 255, 0.045);
 
   /* Dark Liquid Glass with Crisp Specular Rim */
-  --glass-bg: rgba(36, 36, 40, 0.78);
-  --glass-bg-strong: rgba(38, 38, 43, 0.9);
-  --glass-bg-bar: rgba(28, 28, 32, 0.82);
-  --glass-border: rgba(255, 255, 255, 0.14);
+  --glass-bg: rgba(36, 36, 40, 0.88);
+  --glass-bg-popover: rgba(36, 36, 41, 0.95);
+  --glass-bg-strong: rgba(38, 38, 43, 0.96);
+  --glass-bg-bar: rgba(28, 28, 32, 0.88);
+  --glass-border: rgba(255, 255, 255, 0.15);
   --glass-specular-top: rgba(255, 255, 255, 0.14);
   --glass-specular-bottom: rgba(0, 0, 0, 0.35);
 
@@ -133,6 +151,22 @@
   --shadow-thumb:
     0 1px 3px rgba(0, 0, 0, 0.38),
     inset 0 1px 0 rgba(255, 255, 255, 0.12);
+
+  /* Dark Mode Apple Form Controls (Zero harsh white checkboxes!) */
+  --focus-halo: color-mix(in srgb, var(--accent) 36%, transparent);
+  --focus-halo-danger: color-mix(in srgb, var(--danger) 36%, transparent);
+  --input-bg: #1c1c20;
+  --input-border: rgba(255, 255, 255, 0.14);
+  --input-border-hover: rgba(255, 255, 255, 0.24);
+  --input-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.42), 0 0.5px 0 rgba(255, 255, 255, 0.05);
+  --checkbox-bg: #2a2a30;
+  --checkbox-border: rgba(255, 255, 255, 0.24);
+  --checkbox-border-hover: rgba(255, 255, 255, 0.42);
+  --checkbox-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
+  --switch-track: #3a3a42;
+  --switch-track-hover: #474750;
+  --switch-thumb: #ffffff;
+  --switch-thumb-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
 }
 
 html,
@@ -230,6 +264,14 @@ body,
   -webkit-backdrop-filter: saturate(185%) blur(20px);
 }
 
+.apple-glass-popover {
+  background-color: var(--glass-bg-popover);
+  border-color: var(--glass-border);
+  box-shadow: var(--shadow-glass);
+  backdrop-filter: saturate(185%) blur(24px);
+  -webkit-backdrop-filter: saturate(185%) blur(24px);
+}
+
 .apple-glass-bar {
   background-color: var(--glass-bg-bar);
   box-shadow: inset 0 -0.5px 0 var(--border), inset 0 1px 0 var(--glass-specular-top);
@@ -261,6 +303,7 @@ body,
    or OS requests reduced transparency */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .apple-glass,
+  .apple-glass-popover,
   .apple-glass-bar,
   .apple-glass-sheet {
     background-color: var(--bg-card-elevated);
@@ -268,6 +311,7 @@ body,
 }
 
 .reduced-effects .apple-glass,
+.reduced-effects .apple-glass-popover,
 .reduced-effects .apple-glass-bar,
 .reduced-effects .apple-glass-sheet {
   background-color: var(--bg-card-elevated);
@@ -283,6 +327,7 @@ body,
 
 @media (prefers-reduced-transparency: reduce) {
   .apple-glass,
+  .apple-glass-popover,
   .apple-glass-bar,
   .apple-glass-sheet {
     background-color: var(--bg-card-elevated);
@@ -310,6 +355,7 @@ body,
     --text-muted: #c7c7cc;
   }
   .apple-glass,
+  .apple-glass-popover,
   .apple-glass-bar,
   .apple-glass-sheet {
     background-color: var(--bg-card-elevated);
@@ -360,6 +406,27 @@ body,
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+/* Unified Apple Text Field / Search Field recessed styling + soft 3px halo */
+.apple-input-shell {
+  background-color: var(--input-bg);
+  border: 1px solid var(--input-border);
+  box-shadow: var(--input-shadow);
+  transition: border-color 140ms ease, box-shadow 140ms ease, background-color 140ms ease;
+}
+
+.apple-input-shell:hover:not(:focus-within) {
+  border-color: var(--input-border-hover);
+}
+
+.apple-input-shell:focus-within {
+  border-color: var(--accent);
+  box-shadow: var(--input-shadow), 0 0 0 3px var(--focus-halo);
+}
+
+.apple-input-shell input:focus-visible {
+  outline: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

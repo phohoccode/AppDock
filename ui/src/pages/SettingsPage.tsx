@@ -1,24 +1,30 @@
 import { useState } from 'react';
 import {
   Ban,
-  ChevronDown,
-  ChevronRight,
   Download,
   FolderOpen,
   Loader2,
   Play,
+  Radar,
   RotateCcw,
   ShieldCheck,
   Smartphone,
   Trash2,
+  Usb,
   Wifi,
 } from 'lucide-react';
 import { desktopApi } from '../api/tauri';
 import { t, UAD_NG_NOTICE_EN, UAD_NG_NOTICE_VI } from '../lib/i18n';
 import { useAppStore } from '../store/useAppStore';
+import type { WirelessServiceDto } from '../types/ipc';
 import {
   AppleButton,
   AppleCard,
+  AppleCheckbox,
+  AppleDisclosure,
+  AppleInput,
+  AppleProgressBar,
+  AppleSwitch,
   FormRow,
   PillBadge,
   SegmentedControl,
@@ -38,6 +44,7 @@ export function SettingsPage() {
   const coverage = useAppStore((s) => s.coverage);
   const catalogs = useAppStore((s) => s.installedCatalogs);
   const catalogUpdating = useAppStore((s) => s.catalogUpdating);
+  const activeDevice = useAppStore((s) => s.activeDevice);
   const serverInfo = useAppStore((s) => s.serverInfo);
   const counts = useAppStore((s) => s.counts);
   const lastScanMs = useAppStore((s) => s.lastScanMs);
@@ -49,11 +56,58 @@ export function SettingsPage() {
   const [wifiEndpoint, setWifiEndpoint] = useState('');
   const [pairEndpoint, setPairEndpoint] = useState('');
   const [pairCode, setPairCode] = useState('');
+  const [mdnsScanning, setMdnsScanning] = useState(false);
+  const [discoveredServices, setDiscoveredServices] = useState<WirelessServiceDto[] | null>(null);
+  const [tcpipPort, setTcpipPort] = useState('5555');
+  const [tcpipConfirmed, setTcpipConfirmed] = useState(false);
+  const [enablingTcpip, setEnablingTcpip] = useState(false);
   const [gplAck, setGplAck] = useState(false);
   const [licenseOpen, setLicenseOpen] = useState(false);
   const [diagOpen, setDiagOpen] = useState(false);
 
   const hasExternal = catalogs.some((c) => c.kind === 'externalUadNg');
+  const isActiveUsb = activeDevice?.connection === 'usb';
+
+  const handleDiscoverMdns = async () => {
+    setMdnsScanning(true);
+    try {
+      const list = await desktopApi.discoverWirelessDevices();
+      setDiscoveredServices(list);
+      if (list.length === 0) {
+        pushToast({
+          level: 'info',
+          en: 'No Android Wireless Debugging devices advertised on this LAN.',
+          vi: 'Không tìm thấy thiết bị bật Gỡ lỗi không dây nào trong mạng LAN.',
+        });
+      }
+    } catch (e) {
+      pushToast({ level: 'error', en: String(e), vi: String(e) });
+    } finally {
+      setMdnsScanning(false);
+    }
+  };
+
+  const handleEnableTcpip = async () => {
+    if (!tcpipConfirmed) return;
+    const portNum = Number.parseInt(tcpipPort.trim(), 10);
+    if (!Number.isFinite(portNum) || portNum < 1 || portNum > 65535) {
+      pushToast({
+        level: 'error',
+        en: 'Enter a valid connection port (1–65535, usually 5555).',
+        vi: 'Vui lòng nhập cổng kết nối hợp lệ (1–65535, thường là 5555).',
+      });
+      return;
+    }
+    setEnablingTcpip(true);
+    try {
+      await desktopApi.enableUsbTcpip({ port: portNum, confirmed: true });
+      setTcpipConfirmed(false);
+    } catch (e) {
+      pushToast({ level: 'error', en: String(e), vi: String(e) });
+    } finally {
+      setEnablingTcpip(false);
+    }
+  };
 
   const handleConnectWifi = async () => {
     const ep = wifiEndpoint.trim();
@@ -142,21 +196,16 @@ export function SettingsPage() {
               />
             </FormRow>
             <div className="border-t border-[var(--border)] my-0.5" />
-            <label className="flex items-center gap-2 type-body text-[var(--text-primary)] cursor-pointer pt-0.5">
-              <input
-                type="checkbox"
-                checked={reducedEffects}
-                onChange={(e) => setReducedEffects(e.target.checked)}
-                className="w-4 h-4 rounded accent-[var(--accent)] cursor-pointer"
-              />
-              <span>
-                {t(
-                  lang,
-                  'Reduce motion & transparency (recommended for low-power GPUs)',
-                  'Giảm hiệu ứng chuyển động & kính mờ (phù hợp máy cấu hình thấp)',
-                )}
-              </span>
-            </label>
+            <AppleSwitch
+              checked={reducedEffects}
+              onChange={setReducedEffects}
+              label={t(lang, 'Reduce motion & transparency', 'Giảm hiệu ứng chuyển động & kính mờ')}
+              description={t(
+                lang,
+                'Disables spring animations and frosted glass blur (recommended for low-power GPUs).',
+                'Tắt hiệu ứng lò xo và kính mờ để tối ưu cho máy cấu hình thấp.',
+              )}
+            />
           </div>
         </AppleCard>
 
@@ -186,26 +235,22 @@ export function SettingsPage() {
             )}
           </p>
 
-          <label className="mt-2.5 flex items-center gap-2 text-[13.5px] text-[var(--text-primary)] cursor-pointer">
-            <input
-              type="checkbox"
+          <div className="mt-3 pt-3 border-t border-[var(--border)]">
+            <AppleSwitch
               checked={downgradeInSafe}
-              onChange={(e) => setDowngradeInSafe(e.target.checked)}
-              className="w-4 h-4 rounded accent-[var(--accent)] cursor-pointer"
-            />
-            <span>
-              {t(
+              onChange={setDowngradeInSafe}
+              label={t(
                 lang,
-                'In Safe Mode, convert system app removal to Disable automatically',
-                'Trong Chế độ An toàn, tự chuyển lệnh gỡ ứng dụng hệ thống sang Tắt (Disable)',
+                'In Safe Mode, disable system apps instead of removing them so they are easy to restore',
+                'Trong Chế độ An toàn, tự động chọn Tắt thay vì Gỡ với ứng dụng hệ thống để dễ bật lại',
               )}
-            </span>
-          </label>
+            />
+          </div>
         </AppleCard>
 
         {/* 3. Wireless Connection */}
         <AppleCard>
-          <h2 className="text-[15.5px] font-semibold text-[var(--text-primary)]">
+          <h2 className="type-headline text-[var(--text-primary)]">
             {t(lang, 'Wireless Connection', 'Kết nối không dây (Wi-Fi)')}
           </h2>
           <p className="mt-1 text-[13px] text-[var(--text-muted)]">
@@ -217,12 +262,15 @@ export function SettingsPage() {
           </p>
 
           <div className="mt-3 flex flex-wrap items-center gap-2">
-            <input
+            <AppleInput
               type="text"
+              mono
               value={wifiEndpoint}
               onChange={(e) => setWifiEndpoint(e.target.value)}
+              onClear={() => setWifiEndpoint('')}
+              clearAriaLabel={t(lang, 'Clear endpoint', 'Xóa địa chỉ')}
               placeholder="192.168.1.42:5555"
-              className="h-[34px] w-[230px] px-3 rounded-[8px] bg-[var(--bg-card)] border border-[var(--border)] focus:border-[var(--accent)] text-[13.5px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+              containerClassName="w-[236px]"
             />
             <AppleButton
               variant="primary"
@@ -231,25 +279,97 @@ export function SettingsPage() {
             >
               {t(lang, 'Connect', 'Kết nối')}
             </AppleButton>
+            <AppleButton
+              variant="secondary"
+              disabled={mdnsScanning}
+              icon={
+                mdnsScanning ? (
+                  <Loader2 size={14} className="animate-spin text-[var(--accent)]" />
+                ) : (
+                  <Radar size={14} className="text-[var(--text-muted)]" />
+                )
+              }
+              onClick={() => void handleDiscoverMdns()}
+            >
+              {mdnsScanning
+                ? t(lang, 'Scanning LAN...', 'Đang quét LAN...')
+                : t(lang, 'Scan Wi-Fi Devices', 'Quét thiết bị Wi-Fi')}
+            </AppleButton>
           </div>
+
+          {discoveredServices && discoveredServices.length > 0 && (
+            <div className="mt-3 rounded-[10px] bg-[var(--bg-surface)] border border-[var(--border)] p-3 flex flex-col gap-2">
+              <div className="text-[12.5px] font-semibold text-[var(--text-muted)]">
+                {t(
+                  lang,
+                  'Discovered Android Wireless Services (mDNS)',
+                  'Thiết bị Gỡ lỗi không dây tìm thấy qua mDNS',
+                )}{' '}
+                ({discoveredServices.length})
+              </div>
+              {discoveredServices.map((svc) => (
+                <div
+                  key={`${svc.kind}-${svc.endpoint}`}
+                  className="flex flex-wrap items-center justify-between gap-2 text-[13px]"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="font-mono-code text-[12.5px] text-[var(--text-primary)]">
+                      {svc.endpoint}
+                    </span>
+                    <PillBadge
+                      label={
+                        svc.kind === 'tlsConnect'
+                          ? t(lang, 'TLS Connect', 'Sẵn sàng kết nối')
+                          : t(lang, 'Awaiting Pairing', 'Chờ ghép đôi')
+                      }
+                      tone={svc.kind === 'tlsConnect' ? 'success' : 'warning'}
+                    />
+                  </div>
+                  {svc.kind === 'tlsConnect' ? (
+                    <AppleButton
+                      variant="secondary"
+                      size="compact"
+                      icon={<Wifi size={13} className="text-[var(--text-muted)]" />}
+                      onClick={() => {
+                        setWifiEndpoint(svc.endpoint);
+                        void desktopApi.connectWifi(svc.endpoint);
+                      }}
+                    >
+                      {t(lang, 'Connect TLS', 'Kết nối TLS')}
+                    </AppleButton>
+                  ) : (
+                    <AppleButton
+                      variant="secondary"
+                      size="compact"
+                      onClick={() => setPairEndpoint(svc.endpoint)}
+                    >
+                      {t(lang, 'Use for Pairing', 'Điền ghép đôi')}
+                    </AppleButton>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
 
           <div className="mt-3.5 text-[13px] font-semibold text-[var(--text-muted)]">
             {t(lang, 'Pair New Device (Android 11+)', 'Ghép đôi thiết bị mới (Android 11+)')}
           </div>
           <div className="mt-1.5 flex flex-wrap items-center gap-2">
-            <input
+            <AppleInput
               type="text"
+              mono
               value={pairEndpoint}
               onChange={(e) => setPairEndpoint(e.target.value)}
               placeholder="192.168.1.42:37123"
-              className="h-[34px] w-[210px] px-3 rounded-[8px] bg-[var(--bg-card)] border border-[var(--border)] focus:border-[var(--accent)] text-[13.5px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+              containerClassName="w-[214px]"
             />
-            <input
+            <AppleInput
               type="text"
+              mono
               value={pairCode}
               onChange={(e) => setPairCode(e.target.value)}
               placeholder={t(lang, '6-digit code', 'Mã 6 số')}
-              className="h-[34px] w-[130px] px-3 rounded-[8px] bg-[var(--bg-card)] border border-[var(--border)] focus:border-[var(--accent)] text-[13.5px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+              containerClassName="w-[136px]"
             />
             <AppleButton
               variant="secondary"
@@ -259,13 +379,72 @@ export function SettingsPage() {
               {t(lang, 'Pair', 'Ghép đôi')}
             </AppleButton>
           </div>
+
+          {isActiveUsb && (
+            <div className="mt-4 pt-3 border-t border-[var(--border)]">
+              <div className="flex items-center gap-1.5 text-[13px] font-semibold text-[var(--text-primary)]">
+                <Usb size={14} className="text-[var(--text-muted)]" />
+                <span>
+                  {t(
+                    lang,
+                    'Enable Wi-Fi Connection on Connected USB Phone',
+                    'Bật kết nối Wi-Fi cho máy đang cắm cáp USB',
+                  )}
+                </span>
+              </div>
+              <p className="mt-1 text-[12px] text-[var(--text-muted)] leading-relaxed">
+                {t(
+                  lang,
+                  'AppDock never turns on Wi-Fi debugging automatically. Confirm below to enable it until the phone restarts.',
+                  'AppDock không bao giờ tự bật kết nối Wi-Fi ngầm. Xác nhận bên dưới để mở cổng kết nối cho đến khi điện thoại khởi động lại.',
+                )}
+              </p>
+              <div className="mt-2">
+                <AppleCheckbox
+                  align="start"
+                  checked={tcpipConfirmed}
+                  onChange={setTcpipConfirmed}
+                  className="text-[12.5px] text-[var(--text-primary)]"
+                  label={t(
+                    lang,
+                    'I confirm enabling Wi-Fi connection for this USB phone on my trusted network',
+                    'Tôi xác nhận bật kết nối Wi-Fi cho điện thoại này trên mạng nội bộ tin cậy',
+                  )}
+                />
+              </div>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <AppleInput
+                  type="text"
+                  mono
+                  value={tcpipPort}
+                  onChange={(e) => setTcpipPort(e.target.value)}
+                  aria-label={t(lang, 'Connection port', 'Cổng kết nối')}
+                  containerClassName="w-[104px]"
+                />
+                <AppleButton
+                  variant="secondary"
+                  disabled={!tcpipConfirmed || enablingTcpip}
+                  icon={
+                    enablingTcpip ? (
+                      <Loader2 size={14} className="animate-spin text-[var(--accent)]" />
+                    ) : (
+                      <Wifi size={14} className="text-[var(--text-muted)]" />
+                    )
+                  }
+                  onClick={() => void handleEnableTcpip()}
+                >
+                  {t(lang, 'Enable Wi-Fi Mode', 'Bật chế độ Wi-Fi')}
+                </AppleButton>
+              </div>
+            </div>
+          )}
         </AppleCard>
 
         {/* 4. App Recognition Database */}
         <AppleCard>
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-[15.5px] font-semibold text-[var(--text-primary)]">
-              {t(lang, 'App Recognition Database', 'Cơ sở dữ liệu nhận diện ứng dụng')}
+            <h2 className="type-headline text-[var(--text-primary)]">
+              {t(lang, 'Cleanup Suggestions', 'Danh sách gợi ý dọn dẹp')}
             </h2>
             {catalogUpdating && (
               <span className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[var(--accent)]">
@@ -277,8 +456,8 @@ export function SettingsPage() {
           <p className="mt-1 text-[13px] text-[var(--text-muted)]">
             {t(
               lang,
-              'Helps identify which apps are safe to disable. Built-in safety locks always take priority.',
-              'Giúp nhận diện ứng dụng nào có thể tắt an toàn. Lớp bảo vệ lõi luôn được ưu tiên cao nhất.',
+              'Helps identify which apps are safe to turn off. Built-in safety locks always take priority.',
+              'Giúp gợi ý ứng dụng nào có thể tắt an toàn. Bảo vệ an toàn của AppDock luôn được ưu tiên cao nhất.',
             )}
           </p>
 
@@ -289,12 +468,7 @@ export function SettingsPage() {
                 {t(lang, 'recognized on this device', 'đã nhận diện trên máy này')} (
                 {coverage.classifiedPackages} / {coverage.totalPackages})
               </div>
-              <div className="mt-1.5 h-[7px] w-full rounded-full bg-[var(--bg-control)] overflow-hidden">
-                <div
-                  style={{ width: `${Math.min(100, Math.max(0, coverage.classifiedPercent))}%` }}
-                  className="h-full rounded-full bg-[var(--accent)] transition-[width] duration-300"
-                />
-              </div>
+              <AppleProgressBar percent={coverage.classifiedPercent} className="mt-1.5" />
             </div>
           )}
 
@@ -307,8 +481,8 @@ export function SettingsPage() {
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-[14px] font-semibold text-[var(--text-primary)]">
                     {cat.kind === 'cleanRoom'
-                      ? t(lang, 'AppDock Built-in Database', 'Cơ sở dữ liệu mặc định AppDock')
-                      : t(lang, 'Community Database (UAD-NG)', 'Cơ sở dữ liệu cộng đồng (UAD-NG)')}
+                      ? t(lang, 'AppDock Built-in List', 'Danh sách mặc định AppDock')
+                      : t(lang, 'Community List (UAD-NG)', 'Danh sách cộng đồng (UAD-NG)')}
                   </span>
                   <PillBadge
                     label={`${cat.entryCount} ${t(lang, 'apps', 'ứng dụng')}`}
@@ -381,28 +555,26 @@ export function SettingsPage() {
               <div className="text-[14px] font-semibold text-[var(--text-primary)]">
                 {t(
                   lang,
-                  'Optional Community Database (UAD-NG)',
-                  'Cơ sở dữ liệu cộng đồng tùy chọn (UAD-NG)',
+                  'Optional Community List (UAD-NG)',
+                  'Danh sách cộng đồng tùy chọn (UAD-NG)',
                 )}
               </div>
               <p className="mt-1 text-[12.5px] text-[var(--text-muted)] leading-relaxed">
                 {lang === 'vi' ? UAD_NG_NOTICE_VI : UAD_NG_NOTICE_EN}
               </p>
-              <label className="mt-2 flex items-start gap-2 text-[13px] text-[var(--text-primary)] cursor-pointer">
-                <input
-                  type="checkbox"
+              <div className="mt-2">
+                <AppleCheckbox
+                  align="start"
                   checked={gplAck}
-                  onChange={(e) => setGplAck(e.target.checked)}
-                  className="mt-0.5 w-4 h-4 rounded accent-[var(--accent)] cursor-pointer shrink-0"
-                />
-                <span>
-                  {t(
+                  onChange={setGplAck}
+                  className="text-[13px] text-[var(--text-primary)]"
+                  label={t(
                     lang,
                     'I accept the GPL-3.0 license and consent to load UAD-NG data locally',
                     'Tôi đồng ý giấy phép GPL-3.0 để tải/nạp dữ liệu UAD-NG cục bộ',
                   )}
-                </span>
-              </label>
+                />
+              </div>
               <div className="mt-2.5 flex flex-wrap items-center gap-2">
                 <AppleButton
                   variant="primary"
@@ -425,59 +597,48 @@ export function SettingsPage() {
           )}
 
           {/* License & Coverage Details */}
-          <div className="mt-3">
-            <button
-              type="button"
-              onClick={() => setLicenseOpen((v) => !v)}
-              className="inline-flex items-center gap-1 text-[13px] font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
-            >
-              {licenseOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-              <span>{t(lang, 'License & Coverage Details', 'Chi tiết giấy phép & độ phủ')}</span>
-            </button>
-            {licenseOpen && (
-              <div className="mt-2 pl-4 flex flex-col gap-1 text-[12px] text-[var(--text-muted)] tabular-nums">
-                {coverage.totalPackages > 0 && (
-                  <div>
-                    {t(lang, 'Safe to Clean', 'Nên dọn')}: {coverage.recommended} ·{' '}
-                    {t(lang, 'Optional', 'Tùy chọn')}: {coverage.optional} ·{' '}
-                    {t(lang, 'Advanced', 'Nâng cao')}: {coverage.advanced} ·{' '}
-                    {t(lang, 'Expert', 'Chuyên sâu')}: {coverage.expert} ·{' '}
-                    {t(lang, 'Protected', 'Hệ thống lõi')}: {coverage.unsafeTier} ·{' '}
-                    {t(lang, 'Unknown', 'Chưa rõ')}: {coverage.unknownPackages}
-                  </div>
-                )}
-                {catalogs.map((cat) => (
-                  <div key={cat.kind}>
-                    {cat.displayName} ({cat.version}) · {cat.license} ·{' '}
-                    {lang === 'vi' ? cat.signatureVi : cat.signatureEn} · SHA-256:{' '}
-                    {cat.sha256Short}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+          <AppleDisclosure
+            className="mt-3"
+            title={t(lang, 'License & Coverage Details', 'Chi tiết giấy phép & độ phủ')}
+            open={licenseOpen}
+            onToggle={() => setLicenseOpen((v) => !v)}
+          >
+            <div className="pl-4 flex flex-col gap-1 text-[12px] text-[var(--text-muted)] tabular-nums">
+              {coverage.totalPackages > 0 && (
+                <div>
+                  {t(lang, 'Safe to Clean', 'Nên dọn')}: {coverage.recommended} ·{' '}
+                  {t(lang, 'Optional', 'Tùy chọn')}: {coverage.optional} ·{' '}
+                  {t(lang, 'Caution', 'Cẩn thận')}: {coverage.advanced} ·{' '}
+                  {t(lang, 'High Risk', 'Cân nhắc kỹ')}: {coverage.expert} ·{' '}
+                  {t(lang, 'Protected', 'Được bảo vệ')}: {coverage.unsafeTier} ·{' '}
+                  {t(lang, 'Unknown', 'Chưa rõ')}: {coverage.unknownPackages}
+                </div>
+              )}
+              {catalogs.map((cat) => (
+                <div key={cat.kind}>
+                  {cat.displayName} ({cat.version}) · {cat.license} ·{' '}
+                  {lang === 'vi' ? cat.signatureVi : cat.signatureEn} · SHA-256:{' '}
+                  <span className="font-mono-code text-[11.5px]">{cat.sha256Short}</span>
+                </div>
+              ))}
+            </div>
+          </AppleDisclosure>
         </AppleCard>
 
         {/* 5. Collapsible Technical Diagnostics */}
         <AppleCard>
-          <button
-            type="button"
-            onClick={() => setDiagOpen((v) => !v)}
-            className="inline-flex items-center gap-1.5 text-[14.5px] font-semibold text-[var(--text-primary)] cursor-pointer"
+          <AppleDisclosure
+            title={t(lang, 'Diagnostics & Connection Details', 'Chẩn đoán & Chi tiết kết nối')}
+            titleClassName="type-headline text-[var(--text-primary)]"
+            open={diagOpen}
+            onToggle={() => setDiagOpen((v) => !v)}
           >
-            {diagOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
-            <span>
-              {t(lang, 'Diagnostics & Connection Details', 'Chẩn đoán & Chi tiết kết nối')}
-            </span>
-          </button>
-
-          {diagOpen && (
-            <div className="mt-3 flex flex-col gap-2 text-[13px] text-[var(--text-muted)]">
+            <div className="mt-1 flex flex-col gap-2 text-[13px] text-[var(--text-muted)]">
               <div className="flex items-center gap-2 text-[var(--text-primary)] font-semibold">
                 {serverInfo ? (
                   <>
                     <ShieldCheck size={15} className="text-[var(--success)]" />
-                    <span>
+                    <span className="font-mono-code text-[12.5px]">
                       ADB {serverInfo.addr} (v{serverInfo.protocolVersion})
                     </span>
                   </>
@@ -499,22 +660,28 @@ export function SettingsPage() {
 
               {dynamic && (
                 <div className="text-[12.5px]">
-                  {t(lang, 'Home screen', 'Màn hình chính')}: {dynamic.activeLauncher ?? '—'} ·{' '}
-                  {t(lang, 'Keyboard', 'Bàn phím')}: {dynamic.activeIme ?? '—'}
+                  {t(lang, 'Home screen', 'Màn hình chính')}:{' '}
+                  <span className="font-mono-code text-[11.5px]">
+                    {dynamic.activeLauncher ?? '—'}
+                  </span>{' '}
+                  · {t(lang, 'Keyboard', 'Bàn phím')}:{' '}
+                  <span className="font-mono-code text-[11.5px]">
+                    {dynamic.activeIme ?? '—'}
+                  </span>
                 </div>
               )}
 
               <div className="flex flex-wrap items-center gap-3 pt-1">
                 <span className="text-[12.5px] tabular-nums">
-                  {t(lang, 'Cached app icons', 'Icon ứng dụng đã lưu đệm')}: {iconCount}{' '}
-                  {t(lang, 'loaded', 'đang nạp')}
+                  {t(lang, 'Saved app icons', 'Biểu tượng đã lưu tạm')}: {iconCount}{' '}
+                  {t(lang, 'loaded', 'đang dùng')}
                 </span>
                 <AppleButton
                   variant="secondary"
                   icon={<Trash2 size={14} className="text-[var(--text-muted)]" />}
                   onClick={() => void desktopApi.clearIconCache()}
                 >
-                  {t(lang, 'Clear Icon Cache', 'Xóa cache icon')}
+                  {t(lang, 'Clear Saved Icons', 'Dọn biểu tượng tạm')}
                 </AppleButton>
               </div>
 
@@ -526,7 +693,7 @@ export function SettingsPage() {
                 )}
               </p>
             </div>
-          )}
+          </AppleDisclosure>
         </AppleCard>
       </div>
     </div>
