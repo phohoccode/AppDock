@@ -4,19 +4,20 @@
 
 # AppDock
 
-**Local-first, safety-enforced Android app manager & debloater for desktop and CLI.**
+**Local-first, safety-enforced Android app manager & performance cleaner for desktop and CLI.**
 
-Clean preinstalled bloatware, catch pop-up ad culprits, monitor RAM hogs, and install or export APKs on non-rooted Android devices over USB & Wi-Fi ADB — powered by pure Rust with zero telemetry.
+Diagnose what slows down your phone, safely disable preinstalled bloatware, catch pop-up ad culprits, monitor RAM hogs, and install or export APKs on non-rooted Android devices over USB & Wi-Fi ADB — powered by pure Rust with zero telemetry.
 
 [![CI](https://github.com/phohoccode/AppDock/actions/workflows/ci.yml/badge.svg)](https://github.com/phohoccode/AppDock/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/Version-v2.1.0-0071e3.svg)](CHANGELOG.md)
+[![Release](https://github.com/phohoccode/AppDock/actions/workflows/release.yml/badge.svg)](https://github.com/phohoccode/AppDock/releases)
+[![Version](https://img.shields.io/badge/Release-v1.0.0-2563eb.svg)](https://github.com/phohoccode/AppDock/releases/tag/v1.0.0)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE-MIT)
 [![Rust 1.89+](https://img.shields.io/badge/Rust-1.89%2B-orange.svg)](rust-toolchain.toml)
 [![Stack: Tauri v2 + React 19](https://img.shields.io/badge/Desktop-Tauri%20v2%20%2B%20React%2019-24c8db.svg)](ui/package.json)
 
 **English** · [Tiếng Việt](README.vi.md)
 
-[Screenshots](#screenshots) · [Features](#key-features) · [Quick Start](#quick-start) · [Safety Architecture](#safety--architecture) · [CLI](docs/CLI_REFERENCE.md) · [Security](SECURITY.md)
+[Screenshots](#screenshots) · [Features](#key-features) · [Quick Start](#quick-start) · [Safety & Architecture](#safety--architecture) · [CLI](docs/CLI_REFERENCE.md) · [Security](SECURITY.md)
 
 </div>
 
@@ -28,29 +29,39 @@ Clean preinstalled bloatware, catch pop-up ad culprits, monitor RAM hogs, and in
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshot-apps-dark.png" />
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/screenshot-apps-light.png" />
-    <img src="docs/assets/screenshot-apps-light.png" alt="AppDock Apps Workspace — Apple HIG Flat UI" width="100%" />
+    <img src="docs/assets/screenshot-apps-light.png" alt="AppDock v1.0.0 — Modern Native Desktop Workspace" width="100%" />
   </picture>
 </p>
 
 <table>
   <tr>
     <td width="50%" align="center">
-      <img src="docs/assets/screenshot-apps-dark.png" alt="AppDock Dark Mode & Safe Batch Selection" width="100%" /><br />
-      <sub><strong>Dark Mode & Safe Batch Selection</strong> — Filter <em>Safe to Clean</em> apps, restrict background execution, or disable in batch with locked core protection.</sub>
+      <img src="docs/assets/screenshot-apps-light.png" alt="AppDock Light Mode — Facet Tree & Collapsible App Inspector" width="100%" /><br />
+      <sub><strong>Apps Workspace (Light) & Inspector</strong> — 52px Icon Rail, Facet Tree sidebar, unified <code>Ctrl+K</code> Omni-Command bar, virtualized table, and plain-language App Inspector (<code>Ctrl+I</code>).</sub>
     </td>
     <td width="50%" align="center">
-      <img src="docs/assets/screenshot-system.png" alt="AppDock System Health, Popup Ad Finder & RAM Monitor" width="100%" /><br />
-      <sub><strong>System Tools</strong> — Real-time Battery/RAM/Storage health, Popup Ad Culprit Finder, live RAM monitor, Private DNS ad blocking, and animation speed.</sub>
+      <img src="docs/assets/screenshot-apps-dark.png" alt="AppDock Dark Mode — Tri-State Select All & Safe Batch Bar" width="100%" /><br />
+      <sub><strong>Dark Mode & Safe Batch Selection</strong> — Tri-state Select All automatically skips Protected & Unsafe apps, paired with a floating batch action bar and locked core guards.</sub>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
-      <img src="docs/assets/screenshot-apps-light.png" alt="AppDock Light Mode & 2-Tab App Inspector" width="100%" /><br />
-      <sub><strong>Light Mode & App Inspector</strong> — Crisp 4-column virtualized table paired with plain-language safety notes, install source, storage, and runtime permissions.</sub>
+      <img src="docs/assets/screenshot-review-modal.png" alt="AppDock Review Changes — Mandatory Rust Safety Gate" width="100%" /><br />
+      <sub><strong>Mandatory Dry-Run Safety Gate</strong> — Every mutation previews reversibility, skips Hard Blocklist / Dynamic Protection items, and exposes the exact ADB commands before execution.</sub>
     </td>
     <td width="50%" align="center">
-      <img src="docs/assets/screenshot-settings.png" alt="AppDock Settings, Wireless Debugging & App Knowledge Database" width="100%" /><br />
-      <sub><strong>Settings & App Knowledge Database</strong> — System/Light/Dark themes, bilingual EN/VI, mDNS Wi-Fi discovery, Android 11+ pairing, and opt-in UAD-NG dictionary.</sub>
+      <img src="docs/assets/screenshot-system-doctor.png" alt="AppDock System Tools — Smart Lag Doctor & Before/After Impact" width="100%" /><br />
+      <sub><strong>Phone Speed & Cleanup Check</strong> — Detects preinstalled RAM hogs, hidden adware suspects, and heavy background drainers with real measured Before → After RAM & task deltas.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/assets/screenshot-system-tweaks.png" alt="AppDock System Tweaks — Private DNS Ad Blocking & Animation Speed" width="100%" /><br />
+      <sub><strong>Private DNS & Animation Speed (Dark)</strong> — Configure system-wide DNS ad blocking (AdGuard DNS, Cloudflare, Quad9, custom DoT) and snappy <code>0.5×</code> UI animations with plain-language guides.</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/assets/screenshot-settings.png" alt="AppDock Settings — Wireless ADB & QR Code Pairing" width="100%" /><br />
+      <sub><strong>Wireless ADB & QR Code Pairing</strong> — Connect over Wi-Fi via passive mDNS discovery, Android 11+ 6-digit pairing code, or instant QR Code scan with step-by-step guidance.</sub>
     </td>
   </tr>
 </table>
@@ -60,9 +71,9 @@ Clean preinstalled bloatware, catch pop-up ad culprits, monitor RAM hogs, and in
 ## Why AppDock?
 
 - **Safety enforced in Rust, not just UI warnings:** Every package mutation (`Disable`, `Enable`, `Uninstall`, `Restore`) and system tweak must pass through Rust's `SafetyEngine` to mint a sealed, single-use `ValidatedExecutionPlan`. Neither the UI nor CLI can bypass the immutable Hard Blocklist or live fail-closed Dynamic Protections (active Launcher, active/last IME keyboard, WebView provider, and Device/Profile Owner MDM).
-- **Focused, clutter-free Apple HIG Flat UI:** Organized into **3 core spaces** (`Apps`, `System`, `Settings`) plus a contextual **Recovery & Undo** sheet (`Ctrl+H`). No nested cards, no confusing developer knobs, and zero visual bloat.
+- **Modern Native Desktop Workspace:** Built with an Icon Rail, contextual Facet Tree / Diagnostics / Settings sidebar, unified `Ctrl+K` Omni-Command search & quick-action bar, collapsible right-side Inspector (`Ctrl+I`), Material 3 pill controls, Light/Dark/System themes, and full **English & Tiếng Việt** support.
 - **Zero-interference Pure-Rust ADB client:** Talks directly to the local ADB smart socket (`127.0.0.1:5037` or `ANDROID_ADB_SERVER_PORT`). Never runs `adb kill-server` or disrupts Android Studio, `scrcpy`, or active sessions.
-- **Crash-safe journaling & 1-click recovery:** Logs mutation intent to SQLite WAL (`synchronous = FULL`) before sending ADB commands, never blindly retries uncertain outcomes after a disconnect, and supports restoring removed system apps or undoing recent batches.
+- **Crash-safe journaling & 1-click recovery:** Logs mutation intent to SQLite WAL (`synchronous = FULL`) before sending ADB commands, never blindly retries uncertain outcomes after a disconnect, and supports restoring removed system apps or undoing recent batches (`Ctrl+H`).
 - **Local-first privacy & clean-room defaults:** Zero telemetry, zero cloud accounts, clean-room `Apache-2.0` baseline dictionary (`412` rules), and an optional isolated user-consented **UAD-NG** (`GPL-3.0`) community dictionary.
 
 ---
@@ -70,25 +81,27 @@ Clean preinstalled bloatware, catch pop-up ad culprits, monitor RAM hogs, and in
 ## Key Features
 
 ### Apps Workspace
-- **Virtualized 4-column package table** (`@tanstack/react-virtual`) with real `.png`/`.webp` APK icons served through a strict `appdock-icon://` protocol and cached in SQLite LRU (`50 MiB / 1,000 icons`).
-- **Diacritics-aware search** (`Ctrl+K`), 3 primary views (`All`, `Home Screen`, `Safe to Clean`), and a 3-group Filter Popover (`Application Type`, `Status`, `Safety Classification`).
-- **2-tab App Inspector (`Overview` & `Permissions & Data`):** plain-language safety explanations, install source, APK/storage size, **Clear Cache** (Android 13+ `--cache-only`), safety-gated **Clear Data**, **Restrict Background**, toggleable **Runtime Permissions**, **Open**, **Force Stop**, **Export APK**, and **App Info**.
-- **Direct APK & Split APK Installation:** Supports `.apk`, multi-`.apk`, `.apks`, `.xapk`, and `.apkm` bundles with Zip-Slip, ZIP-bomb, header consistency, duplicate-split, and `AndroidManifest.xml` checks plus cooperative cancel.
+- **Virtualized package table** (`@tanstack/react-virtual`) with real `.png`/`.webp` APK icons served through a strict `appdock-icon://` protocol and cached in SQLite LRU (`50 MiB / 1,000 icons`).
+- **Unified `Ctrl+K` Omni-Command bar & Facet Tree:** Instant diacritics-aware search, Quick Views (`All`, `Home Screen`, `Safe to Clean`), Application Type, Status, and Safety Classification facets, plus a Filter popover.
+- **Safe Tri-State Select All & Floating Batch Bar:** One-click Select All across visible filtered apps automatically skips Protected and Unsafe packages; clear all with a single click from mixed or full states.
+- **2-Tab App Inspector (`Overview` & `Permissions & Data`):** Plain-language safety notes, install source, APK/storage breakdown, **Clear Cache** (Android 13+ `--cache-only`), safety-gated **Clear Data**, **Restrict Background**, toggleable **Runtime Permissions**, plus standalone **Open**, **Force Stop**, **Export APK**, and **App Info** actions.
+- **Direct & Drag-and-Drop APK Installation:** Drop or pick `.apk`, multi-`.apk`, `.apks`, `.xapk`, or `.apkm` bundles with Zip-Slip, ZIP-bomb, header consistency, duplicate-split, and `AndroidManifest.xml` checks plus cooperative cancellation.
+- **OTA Re-enable Guard:** Detects when a system update silently re-enables previously disabled bloatware and lets you review and re-apply your preferences safely.
 
 ### Recovery & Undo (`Ctrl+H`)
-- **Removed System Apps:** Restore any system app uninstalled for the current user profile individually or all at once.
-- **Recent Undo:** Review and undo recent batch operations backed by the crash-safe SQLite WAL journal.
+- **Removed System Apps:** Restore any system app uninstalled for the current user profile individually or in batch.
+- **Recent Undo:** Review and reverse recent batch operations backed by the crash-safe SQLite WAL journal, plus clear completion feedback dialogs after every action.
 
 ### System Tools
-- **Device Health:** Live Battery level/temperature/voltage, RAM usage, `/data` storage, CPU ABI, hardware, and display resolution.
-- **Popup Ad Culprit Finder:** Detect the exact foreground activity and active `APPLICATION_OVERLAY` windows the moment a full-screen pop-up ad appears, then jump directly to its Inspector.
-- **Running Processes & RAM Monitor:** Inspect top memory consumers from `dumpsys meminfo`, **Force Stop**, or **Restrict Background** safely.
-- **Safety-Gated Quick Tweaks:** System-wide **Private DNS** ad blocking (`AdGuard DNS`, `Cloudflare`, `Quad9`, custom DoT), **UI Animation Speed** (`0.5× Snappy`, `1× Default`, `0× Off`), and **Safe Reboot**.
+- **Phone Speed & Cleanup Check (Smart Lag Doctor):** Scans live device memory and background services to highlight preinstalled RAM hogs (with tri-state Select All), hidden adware suspects, and heavy background drainers — reporting measured **Before → After** free RAM and active background task changes.
+- **Live Pop-up Ad Watcher & Culprit Finder:** Watch foreground activities in real time or snap the active `APPLICATION_OVERLAY` culprit the moment a full-screen pop-up ad appears, then jump directly to its Inspector.
+- **Device Health & Top RAM Apps:** Live Battery level/temperature/voltage, RAM usage, `/data` storage, CPU ABI, display resolution, and live `dumpsys meminfo` process list with safe **Force Stop** and **Restrict Background**.
+- **Safety-Gated Quick Tweaks:** System-wide **Private DNS** ad blocking (`AdGuard DNS`, `Cloudflare`, `Quad9`, custom DoT), **Screen Animation Speed** (`0.5× Faster`, `1× Default`, `0× Off`), and **Safe Reboot**.
 
 ### Settings & Connectivity
-- **Appearance & Safety:** `System` / `Light` / `Dark` themes, **English & Tiếng Việt**, and `Safe Mode` (prefers reversible `Disable` for system apps) vs. `Expert Mode` (never bypasses core locks).
-- **USB & Wireless ADB:** Multi-device deduplication by `ro.serialno`, live `track-devices-l` hotplug, multi-user profile switching, passive mDNS LAN discovery, and Android 11+ Wireless Debugging pairing/TLS connect.
-- **App Knowledge Database:** Transparent coverage indicator combining the built-in clean-room `Apache-2.0` dictionary (`412` reference entries) with optional opt-in **UAD-NG** (`GPL-3.0`, `5,400+` reference entries) — reference only, never disables apps automatically.
+- **Appearance & Safety Mode:** `System` / `Light` / `Dark` themes, **English & Tiếng Việt**, and `Safe Mode` (prefers reversible `Disable` for system apps) vs. `Expert Mode` (never bypasses core locks).
+- **USB, Wi-Fi & QR Code Pairing:** Multi-device deduplication by `ro.serialno`, live `track-devices-l` hotplug, multi-user profile switching, passive mDNS LAN discovery, Android 11+ 6-digit Wireless Debugging pairing, and **QR Code Pairing**.
+- **App Descriptions Database:** Built-in clean-room `Apache-2.0` dictionary (`412` reference entries) with optional opt-in **UAD-NG** (`GPL-3.0`, `5,400+` reference entries) — reference only, never disables apps automatically.
 - **User-Initiated Update Checker:** Checks GitHub Releases only when clicked (never downloads or runs installers automatically).
 
 > **Important Scope & Safety Boundaries**
@@ -100,8 +113,8 @@ Clean preinstalled bloatware, catch pop-up ad culprits, monitor RAM hogs, and in
 
 ## Quick Start
 
-### Option 1 — Portable Windows Release
-1. Download `AppDock-v2.1.0-windows-x86_64.zip` from [GitHub Releases](https://github.com/phohoccode/AppDock/releases) and verify `SHA256SUMS.txt`.
+### Option 1 — Portable Windows Release (`v1.0.0`)
+1. Download `AppDock-v1.0.0-windows-x86_64.zip` from [GitHub Releases](https://github.com/phohoccode/AppDock/releases/tag/v1.0.0) and verify `SHA256SUMS.txt`.
 2. Ensure [Android SDK Platform Tools (`adb`)](https://developer.android.com/tools/releases/platform-tools) are installed (`PATH` or Android Studio default SDK path).
 3. Extract and launch `appdock-desktop.exe` (requires Microsoft Edge WebView2 Runtime, preinstalled on Windows 11 and modern Windows 10).
 
@@ -156,18 +169,18 @@ See [docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md) and [docs/USER_GUIDE.md](docs
 
 ## Safety & Architecture
 
-AppDock is an **8-crate Rust workspace** paired with a React 19 + TypeScript + Tailwind CSS v4 frontend (`ui/`). The frontend is strictly untrusted: sealed plans stay inside Rust, and `appdock-desktop` exposes only **32 typed IPC commands** with zero generic filesystem, shell, or HTTP permissions granted to JavaScript.
+AppDock is an **8-crate Rust workspace** paired with a React 19 + TypeScript + Tailwind CSS v4 frontend (`ui/`). The frontend is strictly untrusted: sealed plans stay inside Rust, and `appdock-desktop` exposes only **38 typed IPC commands** with zero generic filesystem, shell, or HTTP permissions granted to JavaScript.
 
 ```mermaid
 flowchart TB
     UI["ui/<br/>(React 19 + TS + Tailwind v4 + Zustand)"]
-    DESK["appdock-desktop<br/>(Tauri v2 Host · 32 Typed IPC Cmds · appdock-icon://)"]
+    DESK["appdock-desktop<br/>(Tauri v2 Host · 38 Typed IPC Cmds · appdock-icon://)"]
     CLI["appdock-cli<br/>(Standalone Companion CLI)"]
-    CORE["appdock-core<br/>(DryRunPlanner, BatchExecutor, Recovery, APK Install/Export)"]
+    CORE["appdock-core<br/>(DryRunPlanner, BatchExecutor, Recovery, Diagnostics, APK Install/Export)"]
     SAFETY["appdock-safety<br/>(Hard Blocklist, Dynamic Probes, Sealed ValidatedExecutionPlan)"]
     CLASSIFY["appdock-classify<br/>(6-Tier Classifier, Clean-Room Catalog, Isolated UAD-NG)"]
     STORE["appdock-store<br/>(SQLite WAL synchronous=FULL, Journal, LRU Icon Cache)"]
-    ANDROID["appdock-android<br/>(Fingerprinting, Multi-User, 5-State Scanner, Health & RAM)"]
+    ANDROID["appdock-android<br/>(Fingerprinting, Multi-User, 5-State Scanner, Health, Overlays & RAM)"]
     ADB["appdock-adb<br/>(Pure-Rust Smart Socket Client, track-devices-l, shell_v2, sync, mDNS)"]
 
     UI <--> DESK
@@ -187,6 +200,7 @@ flowchart TB
 
 ```text
 AppDock/
+├── .github/workflows/    # CI (fmt, cargo-deny, UI & Rust tests) + Windows Release workflow
 ├── catalog/              # Clean-room Apache-2.0 baseline dictionary (412 rules, zero GPL data)
 ├── ui/                   # Official React 19 + TypeScript + Tailwind CSS v4 frontend (Vitest)
 ├── crates/
@@ -195,8 +209,8 @@ AppDock/
 │   ├── appdock-store/    # SQLite WAL store, migrations, journal, snapshots, LRU icon cache
 │   ├── appdock-safety/   # Immutable Hard Blocklist, Dynamic Probes, ValidatedExecutionPlan
 │   ├── appdock-classify/ # 6-tier offline classifier & isolated external UAD-NG adapter
-│   ├── appdock-core/     # DryRunPlanner, BatchExecutor, Undo/Recovery, APK Install/Export
-│   ├── appdock-desktop/  # Official Tauri v2 thin Rust host (32 IPC commands)
+│   ├── appdock-core/     # DryRunPlanner, BatchExecutor, Audit, Ad Trap, QR Pairing, APK Install/Export
+│   ├── appdock-desktop/  # Official Tauri v2 thin Rust host (38 IPC commands)
 │   └── appdock-cli/      # Standalone CLI sharing 100% of appdock-core & SafetyEngine
 ├── docs/                 # Screenshots, User Guide, CLI Reference, Architecture & Safety specs
 ├── scripts/release/      # Portable Windows packaging & SHA-256 checksum scripts
@@ -209,7 +223,7 @@ AppDock/
 
 | OS | Desktop (`appdock-desktop`) | CLI (`appdock-cli`) | Status |
 | :--- | :--- | :--- | :--- |
-| **Windows 10 / 11 (`x86_64`)** | Supported (Edge WebView2) | Supported | **Verified** — release build, portable ZIP, Rust + UI test suites, live OPPO Reno6 5G & OPPO A3x checks |
+| **Windows 10 / 11 (`x86_64`)** | Supported (Edge WebView2) | Supported | **Verified** — GitHub Actions portable ZIP release, Rust + UI test suites, live OPPO Reno6 5G & OPPO A3x checks |
 | **Linux (`x86_64`)** | Source target (WebKitGTK) | Build from source | **CI build & tests** on `ubuntu-latest` (manual native desktop QA pending) |
 | **macOS (`aarch64` / `x86_64`)** | Source target (WKWebView) | Build from source | **CI build & tests** on `macos-latest` (manual native desktop QA pending) |
 

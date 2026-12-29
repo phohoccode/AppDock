@@ -4,12 +4,13 @@
 
 # AppDock
 
-**Trình quản lý & dọn dẹp ứng dụng Android an toàn, ưu tiên ngoại tuyến cho máy tính và CLI.**
+**Trình quản lý, kiểm tra tốc độ & dọn dẹp ứng dụng Android an toàn, ưu tiên ngoại tuyến cho máy tính và CLI.**
 
-Tắt/gỡ bloatware cài sẵn, bắt ứng dụng gây quảng cáo nổi, theo dõi tiến trình ngốn RAM và cài/xuất tệp APK trên điện thoại Android không cần root qua USB & Wi-Fi ADB — viết bằng Rust thuần, không thu thập dữ liệu.
+Tìm nguyên nhân làm máy chậm, tắt/gỡ bloatware cài sẵn, bắt ứng dụng gây quảng cáo nổi, theo dõi tiến trình ngốn RAM và cài/xuất tệp APK trên điện thoại Android không cần root qua USB & Wi-Fi ADB — viết bằng Rust thuần, không thu thập dữ liệu.
 
 [![CI](https://github.com/phohoccode/AppDock/actions/workflows/ci.yml/badge.svg)](https://github.com/phohoccode/AppDock/actions/workflows/ci.yml)
-[![Phiên bản](https://img.shields.io/badge/Version-v2.1.0-0071e3.svg)](CHANGELOG.md)
+[![Release](https://github.com/phohoccode/AppDock/actions/workflows/release.yml/badge.svg)](https://github.com/phohoccode/AppDock/releases)
+[![Phiên bản](https://img.shields.io/badge/Release-v1.0.0-2563eb.svg)](https://github.com/phohoccode/AppDock/releases/tag/v1.0.0)
 [![Giấy phép: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE-MIT)
 [![Rust 1.89+](https://img.shields.io/badge/Rust-1.89%2B-orange.svg)](rust-toolchain.toml)
 [![Stack: Tauri v2 + React 19](https://img.shields.io/badge/Desktop-Tauri%20v2%20%2B%20React%2019-24c8db.svg)](ui/package.json)
@@ -28,29 +29,39 @@ Tắt/gỡ bloatware cài sẵn, bắt ứng dụng gây quảng cáo nổi, the
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshot-apps-dark.png" />
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/screenshot-apps-light.png" />
-    <img src="docs/assets/screenshot-apps-light.png" alt="Giao diện Ứng dụng AppDock — Apple HIG Flat UI" width="100%" />
+    <img src="docs/assets/screenshot-apps-light.png" alt="AppDock v1.0.0 — Giao diện Desktop hiện đại" width="100%" />
   </picture>
 </p>
 
 <table>
   <tr>
     <td width="50%" align="center">
-      <img src="docs/assets/screenshot-apps-dark.png" alt="Chế độ Tối & Chọn nhanh mục an toàn" width="100%" /><br />
-      <sub><strong>Chế độ Tối & Dọn hàng loạt an toàn</strong> — Lọc mục <em>Nên dọn</em>, chặn chạy ngầm hoặc tắt hàng loạt trong khi app lõi luôn được khóa cứng.</sub>
+      <img src="docs/assets/screenshot-apps-light.png" alt="Chế độ Sáng — Cây bộ lọc & Chi tiết ứng dụng" width="100%" /><br />
+      <sub><strong>Không gian Ứng dụng (Sáng) & Chi tiết</strong> — Thanh biểu tượng 52px, cây lọc nhanh, thanh tìm kiếm & lệnh nhanh <code>Ctrl+K</code>, bảng ảo hóa và bảng chi tiết bên phải (<code>Ctrl+I</code>).</sub>
     </td>
     <td width="50%" align="center">
-      <img src="docs/assets/screenshot-system.png" alt="Sức khỏe máy, Bắt quảng cáo nổi & Theo dõi RAM" width="100%" /><br />
-      <sub><strong>Công cụ Hệ thống</strong> — Theo dõi Pin/RAM/Bộ nhớ, Bắt ứng dụng gây quảng cáo nổi, Quét RAM đang chạy, Private DNS chặn quảng cáo và tốc độ hiệu ứng.</sub>
+      <img src="docs/assets/screenshot-apps-dark.png" alt="Chế độ Tối — Chọn tất cả 3 trạng thái & Thao tác hàng loạt" width="100%" /><br />
+      <sub><strong>Chế độ Tối & Chọn hàng loạt an toàn</strong> — Checkbox chọn tất cả 3 trạng thái tự động bỏ qua ứng dụng Được bảo vệ / Không an toàn, đi kèm thanh thao tác nổi.</sub>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
-      <img src="docs/assets/screenshot-apps-light.png" alt="Chế độ Sáng & Bảng chi tiết 2 tab" width="100%" /><br />
-      <sub><strong>Chế độ Sáng & Chi tiết ứng dụng</strong> — Bảng ảo hóa 4 cột gọn phẳng đi kèm mô tả tiếng Việt/Anh, nguồn cài đặt, dung lượng và bật/tắt quyền Runtime.</sub>
+      <img src="docs/assets/screenshot-review-modal.png" alt="Hộp thoại Xem lại thay đổi — Cổng kiểm duyệt an toàn Rust" width="100%" /><br />
+      <sub><strong>Cổng kiểm duyệt trước khi áp dụng</strong> — Luôn hiển thị khả năng bật lại, tự động loại bỏ app lõi bị khóa cứng và cho phép xem trước đúng lệnh ADB sẽ chạy.</sub>
     </td>
     <td width="50%" align="center">
-      <img src="docs/assets/screenshot-settings.png" alt="Cài đặt, Kết nối Wi-Fi & Từ điển nhận diện" width="100%" /><br />
-      <sub><strong>Cài đặt & Từ điển nhận diện</strong> — Chủ đề Hệ thống/Sáng/Tối, song ngữ Anh/Việt, quét thiết bị Wi-Fi mDNS, ghép đôi Android 11+ và Từ điển cộng đồng UAD-NG.</sub>
+      <img src="docs/assets/screenshot-system-doctor.png" alt="Công cụ Hệ thống — Kiểm tra máy chậm & Đo hiệu quả Trước/Sau" width="100%" /><br />
+      <sub><strong>Kiểm tra máy chậm & Dọn nhanh</strong> — Quét app cài sẵn đang ngốn RAM, app nghi quảng cáo ẩn và app chạy nền nặng, kèm chỉ số đo thực tế RAM trống & tác vụ Trước → Sau.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/assets/screenshot-system-tweaks.png" alt="Tinh chỉnh nhanh — Private DNS chặn quảng cáo & Tốc độ hiệu ứng" width="100%" /><br />
+      <sub><strong>Private DNS & Tốc độ hiệu ứng (Tối)</strong> — Bật chặn quảng cáo toàn máy không cần VPN (AdGuard DNS, Cloudflare, Quad9, tên miền riêng) và tăng tốc hiệu ứng <code>0.5×</code> kèm hướng dẫn dễ hiểu.</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/assets/screenshot-settings.png" alt="Cài đặt — Kết nối Wi-Fi ADB & Ghép đôi mã QR" width="100%" /><br />
+      <sub><strong>Kết nối Wi-Fi & Ghép đôi mã QR</strong> — Tự động tìm điện thoại cùng mạng Wi-Fi (mDNS), ghép đôi bằng mã 6 số hoặc quét mã QR trên Android 11+ với hướng dẫn từng bước.</sub>
     </td>
   </tr>
 </table>
@@ -60,9 +71,9 @@ Tắt/gỡ bloatware cài sẵn, bắt ứng dụng gây quảng cáo nổi, the
 ## Tại sao chọn AppDock?
 
 - **An toàn cưỡng chế ngay trong lõi Rust:** Mọi thao tác thay đổi ứng dụng (`Tắt`, `Bật lại`, `Gỡ bỏ`, `Khôi phục`) và tinh chỉnh hệ thống đều phải đi qua `SafetyEngine` để cấp kế hoạch niêm phong dùng một lần (`ValidatedExecutionPlan`). Không giao diện hay lệnh nào có thể vượt qua Danh sách chặn cứng (Hard Blocklist) và Bảo vệ động (Màn hình chính, Bàn phím đang dùng, WebView, MDM).
-- **Giao diện Apple HIG Flat UI tối giản:** Chỉ gồm **3 không gian cốt lõi** (`Ứng dụng`, `Hệ thống`, `Cài đặt`) cộng thêm hộp thoại **Khôi phục & Hoàn tác** (`Ctrl+H`). Không card lồng card, không nút kỹ thuật thừa thãi.
+- **Giao diện Desktop hiện đại, rõ ràng:** Thiết kế thanh biểu tượng gọn 52px, cột lọc ngữ cảnh 224px, thanh tìm kiếm & lệnh nhanh `Ctrl+K`, bảng chi tiết đóng/mở bên phải (`Ctrl+I`), hệ nút bo viên thuốc Material 3 đồng nhất, hỗ trợ Sáng/Tối/Theo hệ thống và song ngữ **Tiếng Việt / English** dễ hiểu.
 - **Pure-Rust ADB không can thiệp:** Kết nối trực tiếp tới ADB smart socket cục bộ (`127.0.0.1:5037`). Không bao giờ gọi `adb kill-server` hay làm gián đoạn Android Studio, `scrcpy`.
-- **Chống lỗi mất kết nối & Khôi phục 1 chạm:** Ghi nhật ký SQLite WAL (`synchronous = FULL`) trước khi chạy lệnh ADB, không tự thử lại mù khi tuột cáp, cho phép khôi phục app hệ thống đã gỡ hoặc hoàn tác nhanh.
+- **Chống lỗi mất kết nối & Khôi phục 1 chạm:** Ghi nhật ký SQLite WAL (`synchronous = FULL`) trước khi chạy lệnh ADB, không tự thử lại mù khi tuột cáp, cho phép khôi phục app hệ thống đã gỡ hoặc hoàn tác nhanh (`Ctrl+H`).
 - **Riêng tư ngoại tuyến & Sạch bản quyền:** Không telemetry, không tài khoản đám mây, tích hợp sẵn từ điển clean-room `Apache-2.0` (`412` mẫu) và hỗ trợ tùy chọn tải thêm từ điển cộng đồng **UAD-NG** (`GPL-3.0`) cách ly hoàn toàn.
 
 ---
@@ -70,25 +81,27 @@ Tắt/gỡ bloatware cài sẵn, bắt ứng dụng gây quảng cáo nổi, the
 ## Tính năng chính
 
 ### Quản lý Ứng dụng (`Ứng dụng`)
-- **Bảng ảo hóa 4 cột** (`@tanstack/react-virtual`) hiển thị biểu tượng APK thật (`.png`/`.webp`) qua giao thức nội bộ `appdock-icon://` kèm bộ nhớ đệm SQLite LRU (`50 MiB / 1.000 icon`).
-- **Tìm kiếm tiếng Việt không dấu** (`Ctrl+K`), 3 chế độ xem chính (`Tất cả`, `Màn hình chính`, `Nên dọn`) và Bộ lọc 3 nhóm (`Loại ứng dụng`, `Trạng thái`, `Phân loại an toàn`).
-- **Bảng chi tiết 2 tab (`Tổng quan` & `Quyền & Dữ liệu`):** giải thích chức năng dễ hiểu, nguồn cài đặt, dung lượng APK/dữ liệu, **Xóa bộ nhớ tạm** (Android 13+), **Xóa dữ liệu** (có xác nhận bắt buộc), **Chặn chạy ngầm**, bật/tắt **Quyền Runtime**, **Mở**, **Buộc dừng**, **Xuất APK** và mở **Cài đặt máy**.
-- **Cài đặt APK & Split APK trực tiếp:** Hỗ trợ `.apk`, nhiều tệp `.apk`, `.apks`, `.xapk`, `.apkm` với kiểm tra chống Zip-Slip, ZIP-bomb, kiểm tra `AndroidManifest.xml` và nút Dừng khi đang cài.
+- **Bảng ảo hóa** (`@tanstack/react-virtual`) hiển thị biểu tượng APK thật (`.png`/`.webp`) qua giao thức nội bộ `appdock-icon://` kèm bộ nhớ đệm SQLite LRU (`50 MiB / 1.000 icon`).
+- **Tìm kiếm tiếng Việt không dấu (`Ctrl+K`) & Cây lọc nhanh:** Gồm 3 mục xem nhanh (`Tất cả`, `Màn hình chính`, `Nên dọn`), lọc theo Loại ứng dụng, Trạng thái, Phân loại an toàn và hộp lọc mở rộng.
+- **Checkbox Chọn tất cả 3 trạng thái & Thanh thao tác nổi:** Chọn nhanh toàn bộ ứng dụng đang hiển thị trong khi **tự động bỏ qua** ứng dụng Được bảo vệ và Không an toàn; bấm lại một lần để bỏ chọn toàn bộ.
+- **Bảng chi tiết 2 tab (`Tổng quan` & `Quyền & Dữ liệu`):** Giải thích chức năng dễ hiểu, nguồn cài đặt, dung lượng APK/dữ liệu, **Xóa bộ nhớ tạm** (Android 13+), **Xóa dữ liệu** (có xác nhận bắt buộc), **Chặn chạy ngầm**, bật/tắt **Quyền Runtime**, cùng 4 nút thao tác độc lập **Mở**, **Buộc dừng**, **Xuất APK** và **Cài đặt máy**.
+- **Cài đặt APK & Kéo-thả trực tiếp:** Chọn hoặc kéo thả tệp `.apk`, nhiều tệp `.apk`, `.apks`, `.xapk`, `.apkm` vào cửa sổ ứng dụng — kiểm tra chống Zip-Slip, ZIP-bomb, `AndroidManifest.xml` và hỗ trợ nút Dừng khi đang cài.
+- **Phát hiện app bị bật lại sau cập nhật (OTA Guard):** Cảnh báo khi bản cập nhật hệ thống âm thầm bật lại ứng dụng bạn từng tắt và cho phép tắt lại nhanh qua hộp thoại kiểm duyệt.
 
 ### Khôi phục & Hoàn tác (`Ctrl+H`)
 - **App hệ thống đã gỡ:** Khôi phục từng ứng dụng hoặc toàn bộ ứng dụng hệ thống đã gỡ cho hồ sơ hiện tại.
-- **Hoàn tác gần đây:** Xem lại và hoàn tác các thao tác hàng loạt trước đó dựa trên nhật ký SQLite WAL.
+- **Hoàn tác gần đây:** Xem lại và hoàn tác các thao tác hàng loạt trước đó dựa trên nhật ký SQLite WAL, kèm hộp thoại xác nhận hoàn thành trực quan sau mỗi tác vụ.
 
 ### Công cụ Hệ thống (`Hệ thống`)
-- **Sức khỏe thiết bị:** Xem trực tiếp Pin (%, nhiệt độ, điện áp), RAM, Bộ nhớ trong `/data`, CPU ABI, phần cứng và độ phân giải màn hình.
-- **Bắt ứng dụng gây quảng cáo nổi:** Bấm ngay lúc quảng cáo tự bật lên màn hình để tóm đúng ứng dụng đang chiếm tiêu điểm hoặc cửa sổ lớp phủ (`APPLICATION_OVERLAY`), sau đó mở thẳng sang bảng chi tiết để xử lý.
-- **Tiến trình đang chạy & RAM:** Quét danh sách ứng dụng chiếm nhiều RAM nhất từ `dumpsys meminfo`, hỗ trợ **Buộc dừng** hoặc **Chặn chạy ngầm** an toàn.
-- **Tinh chỉnh nhanh có kiểm duyệt:** **Private DNS** chặn quảng cáo toàn máy (`AdGuard DNS`, `Cloudflare`, `Quad9`, tên miền tùy chỉnh), **Tốc độ hiệu ứng** (`0.5× Nhanh mượt`, `1× Mặc định`, `0× Tắt`), và nút **Khởi động lại** an toàn.
+- **Kiểm tra máy chậm & Dọn nhanh (Smart Lag Doctor):** Tự động quét app cài sẵn đang ngốn RAM (kèm checkbox chọn tất cả 3 trạng thái), app nghi quảng cáo ẩn và app chạy nền nặng — hiển thị mức chênh lệch thực tế **Trước → Sau** về RAM trống và số tác vụ nền.
+- **Theo dõi & Bắt ứng dụng gây quảng cáo nổi:** Chạy bộ canh quảng cáo trực tiếp hoặc chụp nhanh ứng dụng đang chiếm màn hình / lớp phủ `APPLICATION_OVERLAY`, sau đó nhảy thẳng sang chi tiết để xử lý.
+- **Sức khỏe máy & Ứng dụng ngốn RAM nhất:** Xem Pin (%, nhiệt độ, điện áp), RAM, Bộ nhớ `/data`, CPU ABI, độ phân giải màn hình và danh sách tiến trình từ `dumpsys meminfo` kèm nút **Buộc dừng** / **Chặn ngầm** an toàn.
+- **Tinh chỉnh nhanh có kiểm duyệt:** **Private DNS** chặn quảng cáo toàn máy (`AdGuard DNS`, `Cloudflare`, `Quad9`, máy chủ riêng), **Tốc độ hiệu ứng** (`0.5× Nhanh hơn`, `1× Mặc định`, `0× Tắt`), và nút **Khởi động lại** an toàn.
 
 ### Cài đặt & Kết nối (`Cài đặt`)
-- **Chung & An toàn:** Chủ đề `Hệ thống` / `Sáng` / `Tối`, ngôn ngữ **English / Tiếng Việt**, chuyển đổi **Chế độ An toàn** (ưu tiên Tắt app hệ thống để dễ bật lại) và **Chế độ Chuyên gia** (vẫn giữ khóa cứng các thành phần lõi).
-- **USB & Wi-Fi ADB:** Tự động gộp trùng thiết bị USB + Wi-Fi theo `ro.serialno`, tự nhận cắm/rút nóng (`track-devices-l`), hỗ trợ đa hồ sơ Android, quét thiết bị Gỡ lỗi không dây trong mạng LAN (mDNS) và ghép đôi Android 11+.
-- **Từ điển nhận diện ứng dụng:** Giải thích chức năng và gắn nhãn an toàn cho từng app (`412` mẫu mặc định `Apache-2.0` + tùy chọn tải thêm **UAD-NG** `GPL-3.0` hơn `5.400` mẫu). Chỉ dùng để tra cứu — không bao giờ tự tắt hay gỡ app.
+- **Chung & An toàn:** Chủ đề `Hệ thống` / `Sáng` / `Tối`, ngôn ngữ **Tiếng Việt / English**, chuyển đổi **Chế độ An toàn** (ưu tiên Tắt app hệ thống để dễ bật lại) và **Chế độ Chuyên gia** (vẫn giữ khóa cứng các thành phần lõi).
+- **USB, Wi-Fi & Ghép đôi mã QR:** Tự động gộp trùng thiết bị USB + Wi-Fi theo `ro.serialno`, tự nhận cắm/rút nóng (`track-devices-l`), hỗ trợ đa hồ sơ Android, quét thiết bị Wi-Fi (mDNS), ghép đôi mã 6 số và **Ghép đôi bằng mã QR** cho Android 11+.
+- **Mô tả ứng dụng:** Giải thích chức năng và gắn nhãn an toàn cho từng app (`412` mẫu mặc định `Apache-2.0` + tùy chọn tải thêm **UAD-NG** `GPL-3.0` hơn `5.400` mẫu). Chỉ dùng để tra cứu — không bao giờ tự tắt hay gỡ app.
 - **Kiểm tra cập nhật theo yêu cầu:** Chỉ kiểm tra GitHub Releases khi người dùng nhấn nút, không tự tải hay tự chạy tệp cài đặt.
 
 > **Lưu ý phạm vi & an toàn**
@@ -100,8 +113,8 @@ Tắt/gỡ bloatware cài sẵn, bắt ứng dụng gây quảng cáo nổi, the
 
 ## Cài đặt & Chạy nhanh
 
-### Cách 1 — Bản Portable cho Windows
-1. Tải `AppDock-v2.1.0-windows-x86_64.zip` tại [GitHub Releases](https://github.com/phohoccode/AppDock/releases) và đối chiếu mã băm `SHA256SUMS.txt`.
+### Cách 1 — Bản Portable cho Windows (`v1.0.0`)
+1. Tải `AppDock-v1.0.0-windows-x86_64.zip` tại [GitHub Releases](https://github.com/phohoccode/AppDock/releases/tag/v1.0.0) và đối chiếu mã băm `SHA256SUMS.txt`.
 2. Đảm bảo máy đã có [Android SDK Platform Tools (`adb`)](https://developer.android.com/tools/releases/platform-tools).
 3. Giải nén và chạy `appdock-desktop.exe` (yêu cầu Microsoft Edge WebView2 Runtime, có sẵn trên Windows 11 và Windows 10 mới).
 
@@ -151,18 +164,18 @@ Xem chi tiết lệnh tại [docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md) và h
 
 ## Kiến trúc & An toàn
 
-AppDock gồm **8 crate Rust độc lập** kết hợp giao diện React 19 + TypeScript + Tailwind CSS v4 (`ui/`). Giao diện frontend được xem là không tin cậy: mọi kế hoạch thực thi được niêm phong trong Rust và `appdock-desktop` chỉ mở đúng **32 lệnh IPC có kiểm tra kiểu dữ liệu** (không cấp quyền đọc/ghi file, shell hay HTTP tùy ý cho JS).
+AppDock gồm **8 crate Rust độc lập** kết hợp giao diện React 19 + TypeScript + Tailwind CSS v4 (`ui/`). Giao diện frontend được xem là không tin cậy: mọi kế hoạch thực thi được niêm phong trong Rust và `appdock-desktop` chỉ mở đúng **38 lệnh IPC có kiểm tra kiểu dữ liệu** (không cấp quyền đọc/ghi file, shell hay HTTP tùy ý cho JS).
 
 ```mermaid
 flowchart TB
     UI["ui/<br/>(React 19 + TS + Tailwind v4 + Zustand)"]
-    DESK["appdock-desktop<br/>(Tauri v2 Host · 32 Lệnh IPC · appdock-icon://)"]
+    DESK["appdock-desktop<br/>(Tauri v2 Host · 38 Lệnh IPC · appdock-icon://)"]
     CLI["appdock-cli<br/>(CLI đi kèm)"]
-    CORE["appdock-core<br/>(DryRunPlanner, BatchExecutor, Khôi phục, Cài/Xuất APK)"]
+    CORE["appdock-core<br/>(DryRunPlanner, BatchExecutor, Khôi phục, Chẩn đoán, Cài/Xuất APK)"]
     SAFETY["appdock-safety<br/>(Hard Blocklist, Bảo vệ động, ValidatedExecutionPlan)"]
     CLASSIFY["appdock-classify<br/>(Phân loại 6 mức, Từ điển sạch, UAD-NG cách ly)"]
     STORE["appdock-store<br/>(SQLite WAL synchronous=FULL, Nhật ký, Cache Icon LRU)"]
-    ANDROID["appdock-android<br/>(Nhận diện máy, Đa hồ sơ, Quét 5 trạng thái, Pin/RAM)"]
+    ANDROID["appdock-android<br/>(Nhận diện máy, Đa hồ sơ, Quét 5 trạng thái, Pin/RAM/Lớp phủ)"]
     ADB["appdock-adb<br/>(Pure-Rust Smart Socket Client, track-devices-l, shell_v2, sync, mDNS)"]
 
     UI <--> DESK
@@ -184,7 +197,7 @@ flowchart TB
 
 | Hệ điều hành | Desktop (`appdock-desktop`) | CLI (`appdock-cli`) | Trạng thái |
 | :--- | :--- | :--- | :--- |
-| **Windows 10 / 11 (`x86_64`)** | Hỗ trợ (Edge WebView2) | Hỗ trợ | **Đã xác minh** — bản release, ZIP portable, kiểm thử Rust + UI, kiểm thử thực tế trên OPPO Reno6 5G & OPPO A3x |
+| **Windows 10 / 11 (`x86_64`)** | Hỗ trợ (Edge WebView2) | Hỗ trợ | **Đã xác minh** — đóng gói ZIP portable qua GitHub Actions, bộ test Rust + UI, kiểm thử thực tế trên OPPO Reno6 5G & OPPO A3x |
 | **Linux (`x86_64`)** | Mã nguồn (WebKitGTK) | Biên dịch từ nguồn | **CI build & test** trên `ubuntu-latest` (chưa QA giao diện trực tiếp) |
 | **macOS (`aarch64` / `x86_64`)** | Mã nguồn (WKWebView) | Biên dịch từ nguồn | **CI build & test** trên `macos-latest` (chưa QA giao diện trực tiếp) |
 

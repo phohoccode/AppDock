@@ -1601,7 +1601,7 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     render(<App />);
 
     const ghBtn = screen.getByRole('button', { name: /© phohoccode/i });
-    const verBtn = screen.getByRole('button', { name: /v2\.1\.0/i });
+    const verBtn = screen.getByRole('button', { name: /v1\.0\.0/i });
     expect(ghBtn).toBeInTheDocument();
     expect(verBtn).toBeInTheDocument();
 
@@ -1610,20 +1610,20 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
 
     act(() => {
       useAppStore.getState().setUpdateCheckResult({
-        currentVersion: '2.1.0',
-        latestVersion: 'v2.2.0',
+        currentVersion: '1.0.0',
+        latestVersion: 'v1.1.0',
         updateAvailable: true,
-        releaseUrl: 'https://github.com/phohoccode/AppDock/releases/tag/v2.2.0',
+        releaseUrl: 'https://github.com/phohoccode/AppDock/releases/tag/v1.1.0',
         changelogExcerpt: 'New release',
-        publishedAt: '2026-12-29T00:00:00Z',
+        publishedAt: '2026-12-30T00:00:00Z',
         sourceNote: 'GitHub Releases API',
       });
     });
 
-    const updatedVerBtn = screen.getByRole('button', { name: /v2\.1\.0 → v2\.2\.0/i });
+    const updatedVerBtn = screen.getByRole('button', { name: /v1\.0\.0 → v1\.1\.0/i });
     await user.click(updatedVerBtn);
     expect(openSpy).toHaveBeenCalledWith(
-      'https://github.com/phohoccode/AppDock/releases/tag/v2.2.0',
+      'https://github.com/phohoccode/AppDock/releases/tag/v1.1.0',
     );
   });
 
