@@ -303,6 +303,7 @@ export function RecoverySheet({
                         <div className="py-2 flex justify-center">
                           <AppleButton
                             variant="link"
+                            size="compact"
                             onClick={() => setShowAllRemoved((v) => !v)}
                           >
                             {showAllRemoved
@@ -396,6 +397,7 @@ export function RecoverySheet({
                             <div>
                               <AppleButton
                                 variant="link"
+                                size="compact"
                                 className="-ml-2"
                                 onClick={() =>
                                   setExpandedOps((prev) => ({ ...prev, [op.opId]: !isExpanded }))

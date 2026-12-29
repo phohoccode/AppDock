@@ -132,7 +132,7 @@ export function ContextMenu({
                     onClose();
                     item.onSelect();
                   }}
-                  className={`w-full flex items-center gap-2 h-[30px] px-2.5 rounded-[5px] border text-left text-[13px] font-medium transition-colors duration-100 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                  className={`w-full flex items-center gap-2 h-[30px] px-2.5 rounded-[8px] border text-left text-[13px] font-medium transition-colors duration-100 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
                     item.danger
                       ? focused
                         ? 'bg-[var(--danger-soft)] border-[color-mix(in_srgb,var(--danger)_26%,transparent)] text-[var(--danger)]'

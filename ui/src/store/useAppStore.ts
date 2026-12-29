@@ -162,6 +162,9 @@ export function clampInspectorWidth(w: number): number {
   return Math.max(MIN_INSPECTOR_WIDTH, Math.min(MAX_INSPECTOR_WIDTH, Math.round(w)));
 }
 
+export type SystemToolId = 'lag' | 'adtrap' | 'vitals' | 'dns' | 'processes';
+export type SettingsSectionId = 'general' | 'wireless' | 'catalog' | 'diagnostics';
+
 interface PersistedPrefs {
   lang: Language;
   theme: ThemeMode;
@@ -304,6 +307,8 @@ export interface AppStoreState {
   sidebarCollapsed: boolean;
   inspectorOpen: boolean;
   inspectorWidth: number;
+  systemTool: SystemToolId;
+  settingsSection: SettingsSectionId;
   detailsCache: Record<string, PackageDetailsDto>;
   detailsErrors: Record<string, string>;
   inspectingPackages: Record<string, true>;
@@ -366,15 +371,19 @@ export interface AppStoreState {
   setOriginFilter: (f: OriginFilter) => void;
   setStatusFilter: (f: StatusFilter) => void;
   toggleTierFilter: (tier: ClassificationTier) => void;
+  selectOnlyTier: (tier: ClassificationTier | null) => void;
   resetFilters: () => void;
   toggleSort: (col: SortColumn) => void;
   toggleSelectPackage: (pid: string) => void;
+  selectVisibleEligible: (visibleIds: string[]) => void;
   selectAllSafeRecommended: (visibleIds: string[]) => void;
   clearSelection: () => void;
   setFocusedPackage: (pid: string | null, openInspector?: boolean) => void;
   setSidebarCollapsed: (v: boolean) => void;
   setInspectorOpen: (v: boolean) => void;
   setInspectorWidth: (w: number) => void;
+  setSystemTool: (tool: SystemToolId) => void;
+  setSettingsSection: (sec: SettingsSectionId) => void;
   markInspecting: (pid: string) => void;
   clearDetailsError: (pid: string) => void;
   clearIconStateFor: (pid: string) => void;
@@ -481,6 +490,8 @@ export function createInitialStoreState(overrides?: Partial<PersistedPrefs>) {
     sidebarCollapsed: overrides?.sidebarCollapsed ?? INITIAL_PREFS.sidebarCollapsed,
     inspectorOpen: overrides?.inspectorOpen ?? INITIAL_PREFS.inspectorOpen,
     inspectorWidth: overrides?.inspectorWidth ?? INITIAL_PREFS.inspectorWidth,
+    systemTool: 'lag' as SystemToolId,
+    settingsSection: 'general' as SettingsSectionId,
     detailsCache: {} as Record<string, PackageDetailsDto>,
     detailsErrors: {} as Record<string, string>,
     inspectingPackages: {} as Record<string, true>,
@@ -565,6 +576,18 @@ export const useAppStore = create<AppStoreState>((set) => ({
       tierFilters: { ...s.tierFilters, [tier]: !s.tierFilters[tier] },
       categoryFilter: s.categoryFilter === 'safeToClean' ? 'all' : s.categoryFilter,
     })),
+  selectOnlyTier: (tier) =>
+    set({
+      categoryFilter: 'all',
+      originFilter: 'all',
+      statusFilter: 'all',
+      tierFilters: tier
+        ? (Object.fromEntries(ALL_TIERS.map((t) => [t, t === tier])) as Record<
+            ClassificationTier,
+            boolean
+          >)
+        : { ...DEFAULT_TIER_FILTERS },
+    }),
   resetFilters: () =>
     set({
       originFilter: 'all',
@@ -582,6 +605,19 @@ export const useAppStore = create<AppStoreState>((set) => ({
       const next = { ...s.selectedPackages };
       if (next[pid]) delete next[pid];
       else next[pid] = true;
+      return { selectedPackages: next };
+    }),
+  selectVisibleEligible: (visibleIds) =>
+    set((s) => {
+      const rowById = new Map(s.rows.map((r) => [r.packageId, r]));
+      const next = { ...s.selectedPackages };
+      for (const id of visibleIds) {
+        const row = rowById.get(id);
+        if (!row || row.safetyLocked || row.tier === 'unsafe') {
+          continue;
+        }
+        next[id] = true;
+      }
       return { selectedPackages: next };
     }),
   selectAllSafeRecommended: (visibleIds) =>
@@ -622,6 +658,8 @@ export const useAppStore = create<AppStoreState>((set) => ({
       savePersistedPrefs(extractPrefs(s, { inspectorWidth }));
       return { inspectorWidth };
     }),
+  setSystemTool: (systemTool) => set({ systemTool }),
+  setSettingsSection: (settingsSection) => set({ settingsSection }),
   markInspecting: (pid) =>
     set((s) => {
       const nextErr = { ...s.detailsErrors };

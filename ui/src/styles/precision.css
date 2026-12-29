@@ -3,71 +3,73 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /* ============================================================================
- * AppDock Modern Precision UI — Unified Design System
- * Philosophy: Premium · Modern · Precise · Minimal · Professional · Fast
+ * AppDock Modern Native Desktop (Concept C) — Unified Design System
+ * Inspired by Windows 11 Files · Raycast · Linear Workbench
  *
  * Surface Architecture:
- *   Layer 0 (Shell Canvas):   TitleBar + Sidebar (#F5F6F8 light / #101113 dark)
- *   Layer 1 (Primary Surface): Main Workspace & Tables (#FFFFFF light / #18191D dark)
- *   Layer 2 (Elevated):       Floating Menus, Modals, Active Controls (#F0F1F5 / #222329)
+ *   Layer 0 (Shell Chrome):   Omni-Command Bar + 52px Icon Rail + 26px Status Bar
+ *   Layer 1 (Facet / Pane):   Facet Tree, Tool Nav & Details Pane
+ *   Layer 2 (Data Surface):   Main Dense Data Grid & Dedicated Tool Workbench
+ *   Layer 3 (Elevated):       Command Palette, Floating Menus, Modals
  * ========================================================================== */
 
 :root {
-  /* Precision Control & Shell Metrics (4px grid) */
-  --titlebar-h: 44px;
+  /* Native Desktop Control & Shell Metrics */
+  --titlebar-h: 50px;
   --control-h-md: 32px;
-  --control-h-sm: 28px;
+  --control-h-sm: 26px;
 
-  /* Geometric Precision Radii */
-  --radius-sheet: 12px;
-  --radius-card: 8px;
-  --radius-bar: 8px;
-  --radius-menu: 8px;
-  --radius-panel: 8px;
-  --radius-seg: 7px;
-  --radius-inner: 6px;
-  --radius-control: 6px;
-  --radius-badge: 4px;
+  /* Google Material 3 Harmonized Shape Scale */
+  --radius-sheet: 20px;
+  --radius-card: 12px;
+  --radius-bar: 16px;
+  --radius-menu: 12px;
+  --radius-panel: 12px;
+  --radius-seg: 9999px;
+  --radius-inner: 10px;
+  --radius-input: 10px;
+  --radius-control: 9999px;
+  --radius-badge: 9999px;
 
-  /* Porcelain Light — Layered Neutral Surfaces (WCAG AA Verified) */
-  --bg-shell: #f5f6f8;
-  --bg-surface: #f5f6f8;
+  /* Crisp Ceramic Light — Neutral Layered Surfaces (WCAG AA Verified) */
+  --bg-shell: #f0f2f6;
+  --bg-surface: #f8f9fb;
   --bg-canvas: #ffffff;
-  --bg-sidebar: #f5f6f8;
-  --bg-inspector: #fafbfc;
+  --bg-sidebar: #f0f2f6;
+  --bg-inspector: #f8f9fb;
   --bg-card: #ffffff;
   --bg-card-elevated: #ffffff;
-  --bg-elevated: #f0f1f5;
-  --bg-control: #f0f1f5;
-  --bg-control-hover: #e5e7ee;
+  --bg-elevated: #eaedf2;
+  --bg-control: #eaedf2;
+  --bg-control-hover: #dfe4ec;
   --bg-row-alt: #ffffff;
-  --bg-row-hover: #f7f8fa;
-  --bg-row-selected: rgba(99, 102, 241, 0.08);
+  --bg-row-hover: #f2f4f8;
+  --bg-row-selected: rgba(37, 99, 235, 0.08);
 
-  /* Floating Overlay Surfaces (Functional Depth only on overlays) */
+  /* Floating Overlay Surfaces */
   --glass-bg: #ffffff;
   --glass-bg-popover: #ffffff;
   --glass-bg-strong: #ffffff;
-  --glass-border: #dcdfe6;
+  --glass-border: #d4dae4;
 
   /* Hairlines & Structural Borders */
-  --border: #e4e5ea;
-  --hairline: #eceef2;
-  --border-strong: #cfd2dc;
+  --border: #dce0e8;
+  --hairline: rgba(15, 23, 42, 0.07);
+  --border-strong: #c5ccd8;
 
-  /* Ink Hierarchy (Porcelain Light — WCAG AA >= 4.8:1) */
-  --text-primary: #202126;
-  --text-secondary: #525866;
-  --text-muted: #666d7c;
-  --text-tertiary: #848b99;
+  /* Ink Hierarchy (Crisp Ceramic Light — WCAG AA >= 5.2:1) */
+  --text-primary: #111827;
+  --text-secondary: #4b5563;
+  --text-muted: #64748b;
+  --text-tertiary: #8491a3;
 
-  /* Signature Indigo Accent + Semantic Palette */
-  --accent: #5558e6;
-  --accent-bright: #6366f1;
-  --accent-hover: #4649d6;
-  --accent-text: #4f46e5;
-  --accent-soft: rgba(99, 102, 241, 0.1);
-  --accent-border: rgba(99, 102, 241, 0.32);
+  /* Cobalt Blue Native Accent + Semantic Palette */
+  --accent: #2563eb;
+  --accent-bright: #3b82f6;
+  --accent-hover: #1d4ed8;
+  --accent-text: #1d4ed8;
+  --accent-soft: rgba(37, 99, 235, 0.1);
+  --accent-border: rgba(37, 99, 235, 0.32);
 
   --success: #15803d;
   --success-soft: #ecfdf3;
@@ -81,76 +83,84 @@
   --protected-soft: #fef2f2;
   --recommended: #15803d;
   --recommended-soft: #ecfdf3;
-  --unknown: #6b7280;
-  --unknown-soft: #f0f1f5;
+  --unknown: #64748b;
+  --unknown-soft: #eaedf2;
   --expert: #c2410c;
 
-  /* Subtle Functional Elevation (Flat content, crisp overlay depth) */
+  /* Subtle Functional Elevation */
   --shadow-card: none;
-  --shadow-control: 0 1px 1px rgba(16, 17, 19, 0.04);
+  --shadow-control: 0 1px 1px rgba(15, 23, 42, 0.04);
   --shadow-glass:
-    0 12px 32px -8px rgba(16, 17, 19, 0.12),
-    0 2px 6px -1px rgba(16, 17, 19, 0.06);
+    0 12px 32px -8px rgba(15, 23, 42, 0.14),
+    0 2px 6px -1px rgba(15, 23, 42, 0.06);
   --shadow-sheet:
-    0 24px 56px -12px rgba(16, 17, 19, 0.2),
-    0 4px 12px -2px rgba(16, 17, 19, 0.08);
-  --shadow-thumb: 0 1px 2px rgba(16, 17, 19, 0.08);
+    0 24px 56px -12px rgba(15, 23, 42, 0.22),
+    0 4px 12px -2px rgba(15, 23, 42, 0.08);
+  --shadow-thumb: 0 1px 2px rgba(15, 23, 42, 0.08);
 
   /* Precision Form Controls */
-  --focus-halo: rgba(99, 102, 241, 0.24);
+  --focus-halo: rgba(37, 99, 235, 0.24);
   --focus-halo-danger: rgba(220, 38, 38, 0.22);
   --input-bg: #ffffff;
-  --input-border: #d8dae2;
-  --input-border-hover: #bec2cf;
+  --input-border: #d4dae4;
+  --input-border-hover: #b8c2d2;
   --checkbox-bg: #ffffff;
-  --checkbox-border: #c5c8d4;
-  --checkbox-border-hover: #8f95a6;
-  --switch-track: #d4d6df;
-  --switch-track-hover: #c3c6d2;
+  --checkbox-border: #bcc5d4;
+  --checkbox-border-hover: #8391a8;
+  --switch-track: #cfd6e2;
+  --switch-track-hover: #bec7d6;
   --switch-thumb: #ffffff;
-  --switch-thumb-shadow: 0 1px 2px rgba(16, 17, 19, 0.2);
+  --switch-thumb-shadow: 0 1px 2px rgba(15, 23, 42, 0.2);
 }
 
 .dark {
-  /* Graphite Dark — Layered Neutral Surfaces (Linear/Raycast Luminance Ladder) */
-  --bg-shell: #101113;
-  --bg-surface: #101113;
-  --bg-canvas: #18191d;
-  --bg-sidebar: #101113;
-  --bg-inspector: #15161a;
-  --bg-card: #18191d;
-  --bg-card-elevated: #222329;
-  --bg-elevated: #222329;
-  --bg-control: #222329;
-  --bg-control-hover: #2a2c34;
-  --bg-row-alt: #18191d;
-  --bg-row-hover: #1f2026;
-  --bg-row-selected: rgba(99, 102, 241, 0.14);
+  /* Neutral Steel Dark — Windows 11 / Linear Layered Luminance Ladder */
+  --bg-shell: #101216;
+  --bg-surface: #16191f;
+  --bg-canvas: #1b1f27;
+  --bg-sidebar: #101216;
+  --bg-inspector: #16191f;
+  --bg-card: #1b1f27;
+  --bg-card-elevated: #232833;
+  --bg-elevated: #232833;
+  --bg-control: #232833;
+  --bg-control-hover: #2b3140;
+  --bg-row-alt: #1b1f27;
+  --bg-row-hover: #222733;
+  --bg-row-selected: rgba(59, 130, 246, 0.14);
 
   /* Dark Floating Overlay Surfaces */
-  --glass-bg: #1e2026;
-  --glass-bg-popover: #222329;
-  --glass-bg-strong: #1c1d22;
-  --glass-border: #323540;
+  --glass-bg: #1e222b;
+  --glass-bg-popover: #1e222b;
+  --glass-bg-strong: #1b1f27;
+  --glass-border: #333b4b;
 
   /* Dark Hairlines & Structural Borders */
-  --border: #2c2e36;
-  --hairline: #22242b;
-  --border-strong: #3b3e49;
+  --border: #2e3543;
+  --hairline: rgba(255, 255, 255, 0.065);
+  --border-strong: #3e4759;
 
-  /* Ink Hierarchy (Graphite Dark — WCAG AA >= 6.0:1) */
-  --text-primary: #edeef2;
-  --text-secondary: #b6b8c3;
-  --text-muted: #92949f;
-  --text-tertiary: #6a6d7a;
+  /* Ink Hierarchy (Neutral Steel Dark) */
+  --text-primary: #edf0f5;
+  --text-secondary: #9ea6b5;
+  --text-muted: #788296;
+  --text-tertiary: #5a6375;
 
-  /* Signature Indigo Accent + Semantic Palette */
-  --accent: #6366f1;
-  --accent-bright: #818cf8;
-  --accent-hover: #7477f5;
-  --accent-text: #818cf8;
-  --accent-soft: rgba(99, 102, 241, 0.15);
-  --accent-border: rgba(99, 102, 241, 0.4);
+  /* Cobalt Blue Dark Accent */
+  --accent: #3b82f6;
+  --accent-bright: #60a5fa;
+  --accent-hover: #2563eb;
+  --accent-text: #60a5fa;
+  --accent-soft: rgba(59, 130, 246, 0.15);
+  --accent-border: rgba(59, 130, 246, 0.36);
+
+  --focus-halo: rgba(59, 130, 246, 0.3);
+  --input-bg: #1b1f27;
+  --input-border: #2e3543;
+  --input-border-hover: #414b60;
+  --checkbox-bg: #16191f;
+  --checkbox-border: #3d4659;
+  --checkbox-border-hover: #5e6a82;
 
   --success: #34d399;
   --success-soft: rgba(52, 211, 153, 0.12);

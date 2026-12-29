@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import {
   Ban,
   ChevronRight,
+  Database,
   Download,
   History,
   Loader2,
@@ -9,12 +10,14 @@ import {
   Play,
   QrCode,
   Radar,
+  RefreshCw,
+  Sliders,
   Trash2,
   Wifi,
 } from 'lucide-react';
 import { desktopApi } from '../api/tauri';
 import { t, UAD_NG_NOTICE_EN, UAD_NG_NOTICE_VI } from '../lib/i18n';
-import { useAppStore } from '../store/useAppStore';
+import { useAppStore, type SettingsSectionId } from '../store/useAppStore';
 import type { WirelessServiceDto } from '../types/ipc';
 import {
   AppleButton,
@@ -41,6 +44,8 @@ export function SettingsPage() {
   const setIncludeCommunitySafeToClean = useAppStore((s) => s.setIncludeCommunitySafeToClean);
   const setActiveUtilitySheet = useAppStore((s) => s.setActiveUtilitySheet);
   const setQrPairingOpen = useAppStore((s) => s.setQrPairingOpen);
+  const settingsSection = useAppStore((s) => s.settingsSection);
+  const setSettingsSection = useAppStore((s) => s.setSettingsSection);
   const coverage = useAppStore((s) => s.coverage);
   const catalogs = useAppStore((s) => s.installedCatalogs);
   const catalogUpdating = useAppStore((s) => s.catalogUpdating);
@@ -163,14 +168,62 @@ export function SettingsPage() {
     setCatalogMenuPos({ x: r.right - 238, y: r.bottom + 6 });
   };
 
+  const sections: Array<{
+    id: SettingsSectionId;
+    label: string;
+    icon: typeof Sliders;
+  }> = [
+    { id: 'general', label: t(lang, 'General & Safety', 'Chung & An toàn'), icon: Sliders },
+    { id: 'wireless', label: t(lang, 'Wireless & QR', 'Kết nối Wi-Fi & QR'), icon: Wifi },
+    { id: 'catalog', label: t(lang, 'App Descriptions', 'Kho mô tả ứng dụng'), icon: Database },
+    { id: 'diagnostics', label: t(lang, 'Software Updates', 'Cập nhật phần mềm'), icon: RefreshCw },
+  ];
+
   return (
-    <div className="flex-1 min-w-0 h-full overflow-y-auto px-6 py-5 bg-[var(--bg-canvas)]">
-      <div className="max-w-[740px] mx-auto flex flex-col gap-5 pb-8">
-        <h1 className="type-large-title text-[var(--text-primary)]">
+    <div className="flex-1 min-w-0 h-full flex overflow-hidden bg-[var(--bg-canvas)]">
+      {/* Left 206px Native Windows 11 Settings Categories */}
+      <aside
+        aria-label={t(lang, 'Settings categories', 'Danh mục cài đặt')}
+        className="w-[206px] shrink-0 h-full bg-[var(--bg-surface)] border-r border-[var(--border)] p-2.5 flex flex-col gap-0.5 select-none overflow-y-auto"
+      >
+        <div className="px-2 pb-1.5 text-[10.5px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]">
           {t(lang, 'Settings', 'Cài đặt')}
-        </h1>
+        </div>
+        {sections.map((sec) => {
+          const Icon = sec.icon;
+          const active = settingsSection === sec.id;
+          return (
+            <button
+              key={sec.id}
+              type="button"
+              aria-current={active ? 'page' : undefined}
+              onClick={() => setSettingsSection(sec.id)}
+              className={`h-[34px] px-3 rounded-full flex items-center gap-2 text-[12.5px] cursor-pointer transition-colors duration-100 ${
+                active
+                  ? 'bg-[var(--accent-soft)] text-[var(--accent-text)] font-medium'
+                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-control)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <Icon size={14} className="shrink-0" />
+              <span className="truncate">{sec.label}</span>
+            </button>
+          );
+        })}
+      </aside>
+
+      {/* Right Focused Settings Pane (viewport-locked, header pinned) */}
+      <div className="flex-1 min-w-0 h-full overflow-hidden px-6 py-5 bg-[var(--bg-canvas)] flex flex-col">
+        <div className="w-full max-w-[820px] mx-auto flex-1 min-h-0 flex flex-col gap-4 overflow-hidden">
+          <div className="shrink-0 pb-3 border-b border-[var(--border)]">
+            <h1 className="type-title-1 text-[var(--text-primary)]">
+              {t(lang, 'Settings', 'Cài đặt')}
+            </h1>
+          </div>
+
+          <div className="flex-1 min-h-0 overflow-y-auto pb-4">
 
         {/* 1. General & Safety */}
+        {settingsSection === 'general' && (
         <div>
           <h2 className="type-section-label px-1 mb-1.5">
             {t(lang, 'General & Safety', 'Chung & An toàn')}
@@ -252,14 +305,28 @@ export function SettingsPage() {
             </button>
           </AppleCard>
         </div>
+        )}
 
         {/* 2. Wireless Connection */}
+        {settingsSection === 'wireless' && (
         <div>
           <h2 className="type-section-label px-1 mb-1.5">
             {t(lang, 'Wireless Connection (Wi-Fi)', 'Kết nối không dây (Wi-Fi)')}
           </h2>
           <AppleCard padded={false} className="divide-y divide-[var(--border)]">
-            <div className="px-4 py-3 flex flex-col gap-2.5">
+            <div className="px-4 py-3.5 flex flex-col gap-2.5">
+              <div>
+                <div className="type-subheadline font-semibold text-[var(--text-primary)]">
+                  {t(lang, 'Connect to a Paired Phone', 'Kết nối thiết bị đã ghép đôi')}
+                </div>
+                <p className="type-footnote text-[var(--text-muted)] mt-0.5 leading-relaxed">
+                  {t(
+                    lang,
+                    'Connect your PC and phone on the same Wi-Fi network without a USB cable. Click "Scan Wi-Fi Devices" to find phones automatically, or enter the IP:Port shown under Wireless Debugging.',
+                    'Kết nối máy tính với điện thoại chung mạng Wi-Fi mà không cần cáp USB. Nhấn "Quét thiết bị Wi-Fi" để tự tìm máy, hoặc nhập địa chỉ IP:Cổng hiển thị trong mục Gỡ lỗi không dây.',
+                  )}
+                </p>
+              </div>
               <div className="flex flex-wrap items-center gap-2">
                 <AppleInput
                   type="text"
@@ -358,8 +425,7 @@ export function SettingsPage() {
                 </div>
                 <AppleButton
                   variant="secondary"
-                  size="compact"
-                  icon={<QrCode size={14} className="text-[var(--accent)]" />}
+                  icon={<QrCode size={15} className="text-[var(--accent)]" />}
                   onClick={() => setQrPairingOpen(true)}
                 >
                   {t(lang, 'Pair with QR Code', 'Ghép đôi bằng mã QR')}
@@ -390,11 +456,37 @@ export function SettingsPage() {
                   {t(lang, 'Pair', 'Ghép đôi')}
                 </AppleButton>
               </div>
+
+              <ol className="mt-1 rounded-[var(--radius-inner)] bg-[var(--bg-surface)] border border-[var(--hairline)] px-3.5 py-2.5 text-[12px] text-[var(--text-secondary)] space-y-1 list-decimal list-inside leading-relaxed">
+                <li>
+                  {t(
+                    lang,
+                    'On your phone, open Settings → Developer options → turn on Wireless debugging.',
+                    'Trên điện thoại, mở Cài đặt → Tùy chọn nhà phát triển → bật Gỡ lỗi không dây.',
+                  )}
+                </li>
+                <li>
+                  {t(
+                    lang,
+                    'Fastest way: click "Pair with QR Code", then tap "Pair device with QR code" on your phone.',
+                    'Cách nhanh nhất: bấm "Ghép đôi bằng mã QR", rồi chọn "Ghép nối thiết bị bằng mã QR" trên điện thoại để quét.',
+                  )}
+                </li>
+                <li>
+                  {t(
+                    lang,
+                    'Or tap "Pair device with pairing code" on your phone, enter the IP:Port and 6-digit code above, then click Pair.',
+                    'Hoặc chọn "Ghép nối bằng mã ghép nối" trên điện thoại, nhập IP:Cổng và Mã 6 số vào ô trên rồi bấm Ghép đôi.',
+                  )}
+                </li>
+              </ol>
             </div>
           </AppleCard>
         </div>
+        )}
 
         {/* 3. App Descriptions & Safety Guide */}
+        {settingsSection === 'catalog' && (
         <div>
           <div className="flex items-center justify-between px-1 mb-1.5">
             <h2 className="type-section-label">
@@ -553,8 +645,10 @@ export function SettingsPage() {
             )}
           </AppleCard>
         </div>
+        )}
 
         {/* 4. Software Updates */}
+        {settingsSection === 'diagnostics' && (
         <AppleCard padded={false}>
           <div className="px-4 py-3 flex flex-col gap-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -615,6 +709,9 @@ export function SettingsPage() {
             )}
           </div>
         </AppleCard>
+        )}
+          </div>
+        </div>
       </div>
 
       {/* Overflow Menu for Community Dictionary (UAD-NG) */}

@@ -371,26 +371,24 @@ export function ProgressModal({
                 )}
 
                 {/* Completion Footer Actions */}
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5">
+                <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
+                  <div className="flex items-center gap-2">
                     {actionCompletion.canRecheckAudit && onRecheckAudit && (
                       <AppleButton
                         variant="secondary"
-                        size="compact"
-                        icon={<RefreshCw size={13} className="text-[var(--accent)]" />}
+                        icon={<RefreshCw size={14} className="text-[var(--accent)]" />}
                         onClick={() => {
                           dismissActionCompletion();
                           onRecheckAudit();
                         }}
                       >
-                        {t(lang, 'Re-check Impact', 'Đo lại hiệu quả')}
+                        {t(lang, 'Scan Again', 'Quét lại')}
                       </AppleButton>
                     )}
                     {actionCompletion.canUndo && actionCompletion.opId && onUndoOperation && (
                       <AppleButton
                         variant="secondary"
-                        size="compact"
-                        icon={<RotateCcw size={13} className="text-[var(--text-muted)]" />}
+                        icon={<RotateCcw size={14} className="text-[var(--text-muted)]" />}
                         onClick={() => {
                           const opId = actionCompletion.opId!;
                           dismissActionCompletion();

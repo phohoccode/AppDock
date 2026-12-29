@@ -76,6 +76,7 @@ export function PackageTable({
   const toggleSort = useAppStore((s) => s.toggleSort);
   const selectedPackages = useAppStore((s) => s.selectedPackages);
   const toggleSelectPackage = useAppStore((s) => s.toggleSelectPackage);
+  const selectVisibleEligible = useAppStore((s) => s.selectVisibleEligible);
   const clearSelection = useAppStore((s) => s.clearSelection);
   const focusedPackage = useAppStore((s) => s.focusedPackage);
   const setFocusedPackage = useAppStore((s) => s.setFocusedPackage);
@@ -112,8 +113,8 @@ export function PackageTable({
   }, []);
 
   const gridTemplate = showApkSize
-    ? '38px minmax(200px,1fr) 88px 98px 136px'
-    : '38px minmax(200px,1fr) 98px 136px';
+    ? '36px minmax(180px,1fr) 84px 92px 128px'
+    : '36px minmax(180px,1fr) 92px 128px';
 
   // Reset icon queue & close context menu whenever device/user view generation changes
   useEffect(() => {
@@ -124,7 +125,7 @@ export function PackageTable({
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => parentRef.current,
-    estimateSize: () => 44,
+    estimateSize: () => 40,
     overscan: 10,
   });
 
@@ -181,6 +182,12 @@ export function PackageTable({
         if (cur && !cur.safetyLocked) {
           e.preventDefault();
           toggleSelectPackage(cur.packageId);
+        }
+      } else if (e.key === 'Enter' && curIdx >= 0) {
+        const cur = rows[curIdx];
+        if (cur) {
+          e.preventDefault();
+          setFocusedPackage(cur.packageId, true);
         }
       } else if (e.key === 'Escape' && Object.keys(selectedPackages).length > 0) {
         e.preventDefault();
@@ -343,6 +350,27 @@ export function PackageTable({
     return list;
   }, [ctxRow, anyHasLauncher, busy, lang, onRequestDryRun, pushToast]);
 
+  const selectableIds = useMemo(
+    () => rows.filter((r) => !r.safetyLocked && r.tier !== 'unsafe').map((r) => r.packageId),
+    [rows],
+  );
+  const totalSelectedCount = Object.keys(selectedPackages).length;
+  const selectedVisibleCount = useMemo(
+    () => selectableIds.reduce((n, id) => (selectedPackages[id] ? n + 1 : n), 0),
+    [selectableIds, selectedPackages],
+  );
+  const allVisibleSelected =
+    selectableIds.length > 0 && selectedVisibleCount === selectableIds.length;
+  const someSelected = !allVisibleSelected && totalSelectedCount > 0;
+
+  const handleToggleSelectAll = () => {
+    if (allVisibleSelected || someSelected) {
+      clearSelection();
+    } else if (selectableIds.length > 0) {
+      selectVisibleEligible(selectableIds);
+    }
+  };
+
   return (
     <div
       ref={tableRootRef}
@@ -354,7 +382,41 @@ export function PackageTable({
         style={{ gridTemplateColumns: gridTemplate }}
         className="h-[30px] shrink-0 grid items-center px-3 border-b border-[var(--border)] bg-[var(--bg-canvas)] select-none"
       >
-        <div />
+        <div className="flex items-center justify-center">
+          <AppleCheckbox
+            size="sm"
+            checked={allVisibleSelected}
+            indeterminate={someSelected}
+            disabled={selectableIds.length === 0 && totalSelectedCount === 0}
+            ariaLabel={
+              allVisibleSelected || someSelected
+                ? t(
+                    lang,
+                    `Clear all selected apps (${totalSelectedCount})`,
+                    `Bỏ chọn tất cả (${totalSelectedCount} đã chọn)`,
+                  )
+                : t(
+                    lang,
+                    `Select all ${selectableIds.length} eligible apps (skips Protected & Unsafe)`,
+                    `Chọn tất cả ${selectableIds.length} ứng dụng đang hiển thị (bỏ qua app Được bảo vệ & Không an toàn)`,
+                  )
+            }
+            title={
+              allVisibleSelected || someSelected
+                ? t(
+                    lang,
+                    `Clear selection (${totalSelectedCount} selected)`,
+                    `Bỏ chọn tất cả (${totalSelectedCount} đã chọn)`,
+                  )
+                : t(
+                    lang,
+                    `Select all ${selectableIds.length} visible apps (automatically skips Protected & Unsafe)`,
+                    `Chọn tất cả ${selectableIds.length} ứng dụng đang hiển thị (tự bỏ qua app Được bảo vệ & Không an toàn)`,
+                  )
+            }
+            onChange={handleToggleSelectAll}
+          />
+        </div>
         <div className="px-2 flex items-center min-w-0">
           <button
             type="button"

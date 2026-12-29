@@ -6,7 +6,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
-import { Check, ChevronRight, Copy, Search, X } from 'lucide-react';
+import { Check, ChevronRight, Copy, Minus, Search, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { INSTANT_TRANSITION, SPRING_GENTLE, SPRING_SNAPPY } from '../lib/motion';
 import { useAppStore } from '../store/useAppStore';
@@ -37,14 +37,14 @@ export const AppleButton = forwardRef<HTMLButtonElement, ButtonProps>(function A
   if (variant === 'link') {
     const linkHeightCls =
       size === 'compact'
-        ? 'h-[var(--control-h-sm)] px-2 text-[12.5px]'
-        : 'h-[var(--control-h-md)] px-2 text-[13px]';
+        ? 'h-[var(--control-h-sm)] px-2.5 text-[12.5px]'
+        : 'h-[var(--control-h-md)] px-3 text-[13px]';
     return (
       <button
         ref={ref}
         type="button"
         disabled={disabled}
-        className={`inline-flex items-center justify-center gap-1.5 ${linkHeightCls} rounded-[var(--radius-control)] font-medium leading-none whitespace-nowrap text-[var(--accent-text)] hover:bg-[var(--accent-soft)] transition-colors duration-100 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.98] ${className}`}
+        className={`inline-flex items-center justify-center gap-1.5 ${linkHeightCls} rounded-full font-medium leading-none whitespace-nowrap text-[var(--accent-text)] hover:bg-[var(--accent-soft)] transition-colors duration-100 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.98] ${className}`}
         {...rest}
       >
         {icon && <span className="inline-flex items-center justify-center shrink-0">{icon}</span>}
@@ -55,9 +55,9 @@ export const AppleButton = forwardRef<HTMLButtonElement, ButtonProps>(function A
 
   const heightCls =
     size === 'compact'
-      ? 'h-[var(--control-h-sm)] px-2.5 text-[12.5px]'
-      : 'h-[var(--control-h-md)] px-3 text-[13px]';
-  const base = `inline-flex items-center justify-center gap-1.5 ${heightCls} rounded-[var(--radius-control)] font-medium leading-none whitespace-nowrap transition-[background-color,border-color,color,transform] duration-100 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.98]`;
+      ? 'h-[var(--control-h-sm)] px-3 text-[12.5px]'
+      : 'h-[var(--control-h-md)] px-3.5 text-[13px]';
+  const base = `inline-flex items-center justify-center gap-1.5 ${heightCls} rounded-full font-medium leading-none whitespace-nowrap transition-[background-color,border-color,color,transform] duration-100 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.98]`;
 
   let style = '';
   if (variant === 'primary') {
@@ -119,7 +119,7 @@ export const AppleIconButton = forwardRef<
     <button
       ref={ref}
       type="button"
-      className={`${dim} rounded-[var(--radius-control)] inline-flex items-center justify-center ${stateCls} transition-colors duration-100 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.95] shrink-0 ${className}`}
+      className={`${dim} rounded-full inline-flex items-center justify-center ${stateCls} transition-colors duration-100 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.95] shrink-0 ${className}`}
       {...rest}
     >
       {children}
@@ -132,9 +132,11 @@ export const AppleIconButton = forwardRef<
  */
 export function AppleCheckbox({
   checked,
+  indeterminate = false,
   onChange,
   label,
   ariaLabel,
+  title,
   disabled = false,
   size = 'md',
   tone = 'accent',
@@ -142,9 +144,11 @@ export function AppleCheckbox({
   className = '',
 }: {
   checked: boolean;
+  indeterminate?: boolean;
   onChange: (checked: boolean) => void;
   label?: ReactNode;
   ariaLabel?: string;
+  title?: string;
   disabled?: boolean;
   size?: 'sm' | 'md';
   tone?: 'accent' | 'danger' | 'warning';
@@ -153,6 +157,7 @@ export function AppleCheckbox({
 }) {
   const boxDim = size === 'sm' ? 'w-[15px] h-[15px]' : 'w-[16px] h-[16px]';
   const iconSize = size === 'sm' ? 10.5 : 11.5;
+  const active = checked || indeterminate;
 
   const checkedBg =
     tone === 'danger'
@@ -172,6 +177,7 @@ export function AppleCheckbox({
         type="checkbox"
         checked={checked}
         disabled={disabled}
+        aria-checked={indeterminate && !checked ? 'mixed' : checked}
         aria-label={!label ? ariaLabel : undefined}
         onChange={(e) => onChange(e.target.checked)}
         className="peer sr-only"
@@ -179,18 +185,22 @@ export function AppleCheckbox({
       <span
         aria-hidden="true"
         className={`${boxDim} rounded-[4px] border inline-flex items-center justify-center transition-[background-color,border-color,box-shadow,transform] duration-100 ${focusRing} peer-active:scale-[0.93] ${
-          checked
+          active
             ? checkedBg
             : 'bg-[var(--checkbox-bg)] border-[var(--checkbox-border)] hover:border-[var(--checkbox-border-hover)]'
         } ${disabled ? 'opacity-45' : ''}`}
       >
-        <Check
-          size={iconSize}
-          strokeWidth={2.9}
-          className={`text-white transition-[opacity,transform] duration-100 ${
-            checked ? 'opacity-100 scale-100' : 'opacity-0 scale-75'
-          }`}
-        />
+        {indeterminate && !checked ? (
+          <Minus size={iconSize} strokeWidth={3} className="text-white" />
+        ) : (
+          <Check
+            size={iconSize}
+            strokeWidth={2.9}
+            className={`text-white transition-[opacity,transform] duration-100 ${
+              checked ? 'opacity-100 scale-100' : 'opacity-0 scale-75'
+            }`}
+          />
+        )}
       </span>
     </span>
   );
@@ -198,6 +208,7 @@ export function AppleCheckbox({
   if (!label) {
     return (
       <label
+        title={title}
         className={`inline-flex items-center justify-center select-none ${
           disabled ? 'cursor-not-allowed' : 'cursor-pointer'
         } ${className}`}
@@ -209,6 +220,7 @@ export function AppleCheckbox({
 
   return (
     <label
+      title={title}
       className={`inline-flex ${
         align === 'start' ? 'items-start' : 'items-center'
       } gap-2.5 select-none ${disabled ? 'cursor-not-allowed opacity-55' : 'cursor-pointer'} ${className}`}
@@ -313,7 +325,7 @@ export const AppleInput = forwardRef<
   const hasValue = typeof value === 'string' && value.length > 0;
   return (
     <div
-      className={`apple-input-shell h-[var(--control-h-md)] flex items-center gap-2 px-2.5 rounded-[var(--radius-control)] ${containerClassName}`}
+      className={`apple-input-shell h-[var(--control-h-md)] flex items-center gap-2 px-3 rounded-[var(--radius-input)] ${containerClassName}`}
     >
       {leadingIcon && <span className="text-[var(--text-muted)] shrink-0 inline-flex">{leadingIcon}</span>}
       <input
@@ -428,7 +440,7 @@ export function SegmentedControl<T extends string>({
             aria-selected={active}
             tabIndex={active ? 0 : -1}
             onClick={() => !active && onChange(opt.value)}
-            className={`relative h-full px-2.5 rounded-[5px] text-[12.5px] font-medium leading-none whitespace-nowrap cursor-pointer transition-colors inline-flex items-center justify-center ${
+            className={`relative h-full px-3 rounded-full text-[12.5px] font-medium leading-none whitespace-nowrap cursor-pointer transition-colors inline-flex items-center justify-center ${
               fullWidth ? 'flex-1' : ''
             } ${
               active
@@ -440,7 +452,7 @@ export function SegmentedControl<T extends string>({
               <motion.span
                 layoutId={reduced ? undefined : layoutId}
                 transition={reduced ? INSTANT_TRANSITION : SPRING_SNAPPY}
-                className="absolute inset-0 rounded-[5px] bg-[var(--bg-card-elevated)] border border-[var(--border)] shadow-[var(--shadow-thumb)]"
+                className="absolute inset-0 rounded-full bg-[var(--bg-card-elevated)] border border-[var(--border)] shadow-[var(--shadow-thumb)]"
               />
             )}
             <span className="relative z-10 inline-flex items-center tabular-nums">{opt.label}</span>
@@ -502,7 +514,6 @@ export function AppleCard({
 
 export function FormRow({
   label,
-  labelWidth = 156,
   children,
 }: {
   label: string;
@@ -510,14 +521,11 @@ export function FormRow({
   children: ReactNode;
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-3 min-h-[var(--control-h-md)]">
-      <div
-        style={{ width: labelWidth }}
-        className="type-subheadline font-medium text-[var(--text-secondary)] shrink-0"
-      >
+    <div className="flex flex-wrap items-center justify-between gap-3 min-h-[var(--control-h-md)]">
+      <div className="type-body font-medium text-[var(--text-primary)] shrink-0">
         {label}
       </div>
-      <div className="flex items-center gap-2 flex-1 min-w-[200px]">{children}</div>
+      <div className="flex items-center justify-end gap-2 shrink-0">{children}</div>
     </div>
   );
 }

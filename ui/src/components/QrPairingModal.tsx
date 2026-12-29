@@ -239,7 +239,7 @@ export function QrPairingModal() {
               </ol>
             </div>
 
-            <div className="mt-4 flex items-center justify-between gap-2">
+            <div className="mt-4 flex items-center justify-end gap-2">
               <AppleButton
                 variant="secondary"
                 disabled={starting}

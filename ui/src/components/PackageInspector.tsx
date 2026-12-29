@@ -359,12 +359,21 @@ export function PackageInspector({
               variant="secondary"
               size="compact"
               icon={<Download size={12.5} className="text-[var(--text-muted)]" />}
+              title={t(
+                lang,
+                `AppDock skips auto-loading icons from large APKs to stay fast. Click to read the ${formatBytes(iconInfo.sizeBytes ?? 0)} APK and extract its original icon.`,
+                `AppDock bỏ qua tự tải icon với tệp APK lớn để giữ tốc độ nhanh. Nhấn để đọc tệp APK (${formatBytes(iconInfo.sizeBytes ?? 0)}) và lấy icon gốc.`,
+              )}
               onClick={() => {
                 clearIconStateFor(row.packageId);
                 void desktopApi.requestPackageIcon(row.packageId, row.baseApkPath, true);
               }}
             >
-              {t(lang, 'Load Real Icon', 'Tải icon thật')} ({formatBytes(iconInfo.sizeBytes ?? 0)})
+              {t(
+                lang,
+                `Load Icon (reads ${formatBytes(iconInfo.sizeBytes ?? 0)} APK)`,
+                `Tải icon (đọc APK ${formatBytes(iconInfo.sizeBytes ?? 0)})`,
+              )}
             </AppleButton>
           </div>
         )}
@@ -703,59 +712,55 @@ export function PackageInspector({
               </div>
 
               {row.state !== 'uninstalledForUser' && (
-                <div className="grid grid-cols-2 gap-1 p-1 rounded-[var(--radius-panel)] bg-[var(--bg-elevated)] border border-[var(--hairline)]">
+                <div className="grid grid-cols-2 gap-1.5">
                   {row.state === 'enabled' && (
                     <>
                       <AppleButton
-                        variant="ghost"
-                        size="compact"
+                        variant="secondary"
                         disabled={loadingPackages || batchRunning}
-                        icon={<Play size={12.5} className="text-[var(--text-muted)]" />}
+                        icon={<Play size={13} className="text-[var(--text-muted)]" />}
                         onClick={() => void desktopApi.launchPackage(row.packageId)}
-                        className="justify-start px-2 text-[var(--text-secondary)]"
+                        className="w-full"
                       >
                         {t(lang, 'Open', 'Mở')}
                       </AppleButton>
                       <AppleButton
-                        variant="ghost"
-                        size="compact"
+                        variant="secondary"
                         disabled={loadingPackages || batchRunning}
-                        icon={<Square size={11.5} className="text-[var(--text-muted)]" />}
+                        icon={<Square size={12} className="text-[var(--text-muted)]" />}
                         title={t(lang, 'Force stop app', 'Buộc dừng ứng dụng')}
                         onClick={() => void desktopApi.forceStopPackage(row.packageId)}
-                        className="justify-start px-2 text-[var(--text-secondary)]"
+                        className="w-full"
                       >
                         {t(lang, 'Force Stop', 'Buộc dừng')}
                       </AppleButton>
                     </>
                   )}
                   <AppleButton
-                    variant="ghost"
-                    size="compact"
+                    variant="secondary"
                     disabled={loadingPackages || batchRunning}
-                    icon={<Download size={12.5} className="text-[var(--text-muted)]" />}
+                    icon={<Download size={13} className="text-[var(--text-muted)]" />}
                     title={t(
                       lang,
                       'Saves install files only (.apk/.apks). Does not include app data.',
                       'Chỉ lưu tệp cài đặt (.apk/.apks), không bao gồm dữ liệu ứng dụng.',
                     )}
                     onClick={() => void handleExportApk()}
-                    className="justify-start px-2 text-[var(--text-secondary)]"
+                    className="w-full"
                   >
                     {t(lang, 'Export APK', 'Xuất APK')}
                   </AppleButton>
                   <AppleButton
-                    variant="ghost"
-                    size="compact"
+                    variant="secondary"
                     disabled={loadingPackages || batchRunning}
-                    icon={<ExternalLink size={12.5} className="text-[var(--text-muted)]" />}
+                    icon={<ExternalLink size={13} className="text-[var(--text-muted)]" />}
                     title={t(
                       lang,
                       'Open Android App Info screen on the phone',
                       'Mở trang Thông tin ứng dụng ngay trên điện thoại',
                     )}
                     onClick={() => void desktopApi.openAppInfo(row.packageId)}
-                    className="justify-start px-2 text-[var(--text-secondary)]"
+                    className="w-full"
                   >
                     {t(lang, 'App Info', 'Cài đặt máy')}
                   </AppleButton>

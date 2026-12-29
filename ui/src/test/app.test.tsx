@@ -267,8 +267,8 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     useAppStore.getState().toggleSelectPackage('com.facebook.system');
     render(<App />);
 
-    expect(screen.getByText('1 selected')).toBeInTheDocument();
     const region = screen.getByRole('region', { name: /selected apps actions/i });
+    expect(within(region).getByText('1 selected')).toBeInTheDocument();
     await user.click(within(region).getByRole('button', { name: 'Disable' }));
 
     await waitFor(() => {
@@ -314,7 +314,7 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     await user.type(searchInput, 'Target Special');
     const elapsed = performance.now() - t0;
 
-    expect(screen.getByText(/2000 total/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/2000 total/i).length).toBeGreaterThanOrEqual(1);
     expect(elapsed).toBeLessThan(2000);
   });
 
@@ -597,6 +597,7 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     useAppStore.setState({ activeTab: 'settings' });
     render(<App />);
 
+    await user.click(screen.getByRole('button', { name: /Wireless & QR/i }));
     await user.click(screen.getByRole('button', { name: /Scan Wi-Fi Devices/i }));
     expect(mdnsSpy).toHaveBeenCalledTimes(1);
     expect(await screen.findByText('192.168.1.50:41234')).toBeInTheDocument();
@@ -873,6 +874,7 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
 
     render(<App />);
 
+    await user.click(screen.getByRole('button', { name: /App Descriptions/i }));
     expect(screen.getByText('App Descriptions & Safety Guide')).toBeInTheDocument();
     expect(
       screen.getByText(/Reference only — never disables or removes apps automatically/i),
@@ -905,6 +907,7 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
 
     useAppStore.setState({ activeTab: 'settings' });
     render(<App />);
+    await user.click(screen.getByRole('button', { name: /Software Updates/i }));
     await user.click(screen.getByRole('button', { name: /Check for Updates/i }));
     expect(await screen.findByText(/Update available: v2\.1\.0/i)).toBeInTheDocument();
   });
@@ -1126,13 +1129,15 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     render(<App />);
 
     await user.click(screen.getByRole('button', { name: 'System' }));
-    expect(await screen.findByText('84%')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Device Health/i }));
+    expect((await screen.findAllByText('84%')).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('arm64-v8a')).toBeInTheDocument();
     // Removed bloat controls are absent
     expect(screen.queryByText(/Display Scaling/i)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Bootloader/i })).not.toBeInTheDocument();
 
     // Trigger AdGuard DNS preset -> confirm executes sealed plan
+    await user.click(screen.getByRole('button', { name: /Private DNS & Speed/i }));
     await user.click(screen.getByRole('button', { name: 'AdGuard DNS' }));
     expect(buildTweakSpy).toHaveBeenCalledWith({
       kind: 'setPrivateDns',
@@ -1146,6 +1151,7 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     });
 
     // Catch popup ad culprit and jump directly to Apps Inspector
+    await user.click(screen.getByRole('button', { name: /Pop-up Ad Finder/i }));
     await user.click(screen.getByRole('button', { name: /Scan Now/i }));
     expect(await screen.findByText('com.example.demo/.AdActivity')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Inspect App' }));
@@ -1254,11 +1260,11 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     });
     render(<App />);
 
-    // 1. Primary segmented control has EXACTLY 3 tabs: All, Home Screen, Safe to Clean
+    // 1. Primary Facet Tree Quick Views has EXACTLY 3 tabs: All, Home Screen, Safe to Clean
     const primaryTabs = screen.getByRole('tablist', { name: /Primary app views/i });
     const tabs = within(primaryTabs).getAllByRole('tab');
     expect(tabs).toHaveLength(3);
-    expect(tabs[0]).toHaveTextContent(/^All$/);
+    expect(tabs[0]).toHaveTextContent(/^All\s*3$/);
     expect(tabs[1]).toHaveTextContent(/^Home Screen/);
     expect(tabs[2]).toHaveTextContent(/^Safe to Clean/);
 
@@ -1373,13 +1379,15 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
       expect(el.className).toContain('h-[var(--control-h-md)]');
     }
 
-    // 2. Apps toolbar: SegmentedControl, SearchField shell, Filter button all share --control-h-md
-    const primaryTabs = screen.getByRole('tablist', { name: /Primary app views/i });
+    // 2. TitleBar Omni-Command search shell & Apps Command Strip all share --control-h-md
     const searchInput = screen.getByRole('textbox', { name: 'Search apps' });
+    const collapseBtn = screen.getByRole('button', { name: /Collapse sidebar/i });
     const filterBtn = screen.getByRole('button', { name: /Filters/i });
-    expect(primaryTabs.className).toContain('h-[var(--control-h-md)]');
+    const inspectorToggleBtn = screen.getByRole('button', { name: /Hide Inspector/i });
     expect(searchInput.parentElement?.className).toContain('h-[var(--control-h-md)]');
-    expect(filterBtn.className).toContain('h-[var(--control-h-md)]');
+    for (const btn of [collapseBtn, filterBtn, inspectorToggleBtn]) {
+      expect(btn.className).toContain('h-[var(--control-h-md)]');
+    }
 
     // 3. SelectionBar: Clear + batch action buttons all share --control-h-md
     const selBar = screen.getByRole('region', { name: /Selected apps actions/i });
@@ -1389,25 +1397,96 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
 
     // 4. SettingsPage: Wi-Fi inputs & buttons, Pair inputs & button, and UAD Update + More all share --control-h-md
     await user.click(screen.getByRole('button', { name: 'Settings' }));
+    await user.click(screen.getByRole('button', { name: /Wireless & QR/i }));
     const wifiInput = screen.getByPlaceholderText('192.168.1.42:5555');
     const connectBtn = screen.getByRole('button', { name: /^Connect$/i });
     const scanBtn = screen.getByRole('button', { name: /Scan Wi-Fi Devices/i });
     const pairBtn = screen.getByRole('button', { name: /^Pair$/i });
+    const qrBtn = screen.getByRole('button', { name: /Pair with QR Code/i });
+    expect(wifiInput.parentElement?.className).toContain('h-[var(--control-h-md)]');
+    for (const btn of [connectBtn, scanBtn, pairBtn, qrBtn]) {
+      expect(btn.className).toContain('h-[var(--control-h-md)]');
+    }
+    await user.click(screen.getByRole('button', { name: /App Descriptions/i }));
     const updateBtn = screen.getByRole('button', { name: /^Update$/i });
     const catalogMoreBtn = screen.getByRole('button', { name: /Community dictionary options/i });
-    expect(wifiInput.parentElement?.className).toContain('h-[var(--control-h-md)]');
-    for (const btn of [connectBtn, scanBtn, pairBtn, updateBtn, catalogMoreBtn]) {
+    for (const btn of [updateBtn, catalogMoreBtn]) {
       expect(btn.className).toContain('h-[var(--control-h-md)]');
     }
 
     // 5. SystemPage: Header actions and Custom Private DNS input + Set Host all share --control-h-md
     await user.click(screen.getByRole('button', { name: 'System' }));
+    await user.click(screen.getByRole('button', { name: /Private DNS & Speed/i }));
     const rebootBtn = screen.getByRole('button', { name: /^Reboot$/i });
     const refreshHealthBtn = screen.getByRole('button', { name: /Refresh Health/i });
     const customDnsInput = screen.getByRole('textbox', { name: /Custom DNS server/i });
     const setHostBtn = screen.getByRole('button', { name: /Set Host/i });
     expect(customDnsInput.parentElement?.className).toContain('h-[var(--control-h-md)]');
     for (const btn of [rebootBtn, refreshHealthBtn, setHostBtn]) {
+      expect(btn.className).toContain('h-[var(--control-h-md)]');
+    }
+
+    // 6. ProgressModal Completion Dialog footer: Scan Again, Undo, Done all share --control-h-md
+    act(() => {
+      useAppStore.getState().setActionCompletion({
+        id: 99,
+        kind: 'batch',
+        outcome: 'success',
+        primaryAction: 'disable',
+        titleEn: 'Disabled 1 app successfully',
+        titleVi: 'Đã tắt thành công 1 ứng dụng',
+        items: [
+          {
+            packageId: 'com.facebook.system',
+            friendlyName: 'Meta App Installer',
+            action: 'disable',
+            status: 'succeeded',
+          },
+        ],
+        opId: 'op-height-check',
+        canUndo: true,
+        canRecheckAudit: true,
+      });
+    });
+    const compDialog = await screen.findByRole('dialog', {
+      name: /Disabled 1 app successfully/i,
+    });
+    for (const btn of [
+      within(compDialog).getByRole('button', { name: /Scan Again/i }),
+      within(compDialog).getByRole('button', { name: /Undo/i }),
+      within(compDialog).getByRole('button', { name: /^Done$/i }),
+    ]) {
+      expect(btn.className).toContain('h-[var(--control-h-md)]');
+    }
+    await user.click(within(compDialog).getByRole('button', { name: /^Done$/i }));
+
+    // 7. ReviewChangesModal footer: Cancel & Apply Changes share --control-h-md
+    act(() => {
+      useAppStore.getState().setDryRunReport({
+        planId: 'plan-height-check',
+        deviceModel: 'OPPO Reno6 5G',
+        userId: 0,
+        executableSteps: [
+          {
+            packageId: 'com.facebook.system',
+            friendlyName: 'Meta App Installer',
+            effectiveAction: 'disable',
+            reversibility: 'reversibleViaEnable',
+            adbCommands: ['pm disable-user --user 0 com.facebook.system'],
+          },
+        ],
+        blockedItems: [],
+        warnings: [],
+        requiresExpertAck: false,
+        requiresSystemUninstallAck: false,
+        requiresUserDataLossAck: false,
+      });
+    });
+    const revDialog = await screen.findByRole('dialog');
+    for (const btn of [
+      within(revDialog).getByRole('button', { name: /Cancel/i }),
+      within(revDialog).getByRole('button', { name: /Apply Changes/i }),
+    ]) {
       expect(btn.className).toContain('h-[var(--control-h-md)]');
     }
   });
@@ -1655,10 +1734,10 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
       });
     });
 
-    // Re-check Impact shows Before -> After RAM & Service delta
-    await user.click(screen.getByRole('button', { name: /Re-check Impact/i }));
+    // Scan Again shows Before -> After RAM & Service delta
+    await user.click(screen.getByRole('button', { name: /Scan Again/i }));
     await waitFor(() => expect(auditSpy).toHaveBeenCalledTimes(2));
-    expect(await screen.findByText(/\+244 MB/i)).toBeInTheDocument();
+    expect((await screen.findAllByText(/\+244 MB/i)).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText(/18 → 14 \(-4\)/i)).toBeInTheDocument();
   });
 
@@ -1693,6 +1772,7 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     useAppStore.setState({ activeTab: 'system' });
     render(<App />);
 
+    await user.click(screen.getByRole('button', { name: /Pop-up Ad Finder/i }));
     await user.click(screen.getByRole('button', { name: /Watch for Ads \(30s\)/i }));
     expect(startSpy).toHaveBeenCalledWith(30);
 
@@ -1791,6 +1871,7 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     useAppStore.setState({ activeTab: 'settings' });
     render(<App />);
 
+    await user.click(screen.getByRole('button', { name: /Wireless & QR/i }));
     await user.click(screen.getByRole('button', { name: /Pair with QR Code/i }));
     await waitFor(() => expect(startQrSpy).toHaveBeenCalledTimes(1));
 
@@ -1868,7 +1949,8 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     });
     render(<App />);
 
-    // Active DNS & Animation Speed presets reflect live deviceHealth state
+    // Active DNS & Animation Speed presets reflect live deviceHealth state in DNS tool
+    await user.click(screen.getByRole('button', { name: /Private DNS & Speed/i }));
     expect(await screen.findByText('dns.adguard-dns.com')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'AdGuard DNS' })).toHaveAttribute(
       'aria-pressed',
@@ -1879,6 +1961,7 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
       'true',
     );
 
+    await user.click(screen.getByRole('button', { name: /Speed & Cleanup/i }));
     await user.click(screen.getByRole('button', { name: /Diagnose Phone/i }));
     expect(await screen.findByText('Meta App Installer')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Review & Disable \(1\)/i })).toBeInTheDocument();
@@ -1915,7 +1998,7 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     });
     expect(within(doneDialog).getByText('Meta App Installer')).toBeInTheDocument();
     expect(within(doneDialog).getByText(/Est\. ~96 MB RAM freed/i)).toBeInTheDocument();
-    expect(within(doneDialog).getByRole('button', { name: /Re-check Impact/i })).toBeInTheDocument();
+    expect(within(doneDialog).getByRole('button', { name: /Scan Again/i })).toBeInTheDocument();
     expect(within(doneDialog).getByRole('button', { name: /Undo/i })).toBeInTheDocument();
 
     // Stale Undo proposal was automatically cleared and bloatRamHogs is now empty
@@ -1999,7 +2082,8 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
 
     render(<App />);
 
-    // 1. Force Stop event removes process immediately from Running Processes
+    // 1. Force Stop event removes process immediately from Top RAM Apps
+    await user.click(screen.getByRole('button', { name: /Top RAM Apps/i }));
     expect(screen.getByText('Demo User App')).toBeInTheDocument();
     act(() => {
       useAppStore.getState().onPackageStopped({ viewGen: 1, packageId: 'com.example.demo' });
@@ -2007,6 +2091,7 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     await waitFor(() => expect(screen.queryByText(/PID 1234/i)).not.toBeInTheDocument());
 
     // 2. Live Ad Trap updates culprit row to Disabled pill when package-delta arrives
+    await user.click(screen.getByRole('button', { name: /Pop-up Ad Finder/i }));
     expect(screen.getByRole('button', { name: 'Disable' })).toBeInTheDocument();
     act(() => {
       useAppStore.getState().onPackageDelta({
@@ -2052,5 +2137,90 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     });
     expect(within(apkDialog).getByText('awesome-app.apk')).toBeInTheDocument();
     await user.click(within(apkDialog).getByRole('button', { name: 'Done' }));
+  });
+
+  it('supports Concept C Modern Native Desktop workflows: Omni-Command Palette, Facet Tree, and right-docked Inspector toggle', async () => {
+    const user = userEvent.setup();
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1440 });
+    render(<App />);
+
+    // 1. Facet Tree filters by origin cleanly
+    const facetTree = screen.getByRole('complementary', { name: /App Filters Tree/i });
+    await user.click(within(facetTree).getByRole('button', { name: /Installed/i }));
+    expect(useAppStore.getState().originFilter).toBe('user');
+    await user.click(within(facetTree).getByRole('button', { name: /Installed/i }));
+    expect(useAppStore.getState().originFilter).toBe('all');
+
+    // 2. Right-docked Inspector toggles cleanly via Ctrl+I (no bottom/side switcher clutter)
+    expect(useAppStore.getState().inspectorOpen).toBe(true);
+    expect(screen.queryByRole('button', { name: /Dock details at bottom/i })).not.toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'i', ctrlKey: true });
+    expect(useAppStore.getState().inspectorOpen).toBe(false);
+    fireEvent.keyDown(window, { key: 'i', ctrlKey: true });
+    expect(useAppStore.getState().inspectorOpen).toBe(true);
+
+    // 3. Ctrl+K opens Raycast-style Omni-Command dropdown and executes quick jump to Ad Trap
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    const palette = await screen.findByRole('listbox', { name: /Quick Commands/i });
+    await user.click(within(palette).getByRole('option', { name: /Open Popup Ad Watcher/i }));
+    expect(useAppStore.getState().activeTab).toBe('system');
+    expect(useAppStore.getState().systemTool).toBe('adtrap');
+  });
+
+  it('supports tri-state Select All checkbox in Apps table (skipping Protected & Unsafe) and clears when indeterminate', async () => {
+    const user = userEvent.setup();
+    const unsafeUnlocked: PackageRowDto = {
+      ...MOCK_ROWS[1],
+      packageId: 'com.android.sdksandbox',
+      friendlyName: 'Android Sdksandbox',
+      tier: 'unsafe',
+      safetyLocked: false,
+    };
+
+    act(() => {
+      useAppStore.getState().onPackagesLoaded({
+        viewGen: 2,
+        userId: 0,
+        rows: [MOCK_ROWS[0], MOCK_ROWS[1], MOCK_ROWS[2], unsafeUnlocked],
+        counts: {
+          total: 4,
+          user: 1,
+          system: 3,
+          updatedSystem: 0,
+          enabled: 4,
+          disabled: 0,
+          uninstalledForUser: 0,
+        },
+        dynamic: useAppStore.getState().dynamicProtections!,
+        coverage: useAppStore.getState().coverage,
+        elapsedMs: 50,
+        roundTrips: 1,
+      });
+    });
+
+    render(<App />);
+
+    // 1. Clicking Select All selects only the 2 eligible apps (skips locked 'android' and tier='unsafe' 'com.android.sdksandbox')
+    const selectAllBox = screen.getByRole('checkbox', { name: /Select all 2 eligible apps/i });
+    expect(selectAllBox).toHaveAttribute('aria-checked', 'false');
+
+    await user.click(selectAllBox);
+    expect(useAppStore.getState().selectedPackages).toEqual({
+      'com.facebook.system': true,
+      'com.example.demo': true,
+    });
+    expect(
+      screen.getByRole('checkbox', { name: /Clear all selected apps \(2\)/i }),
+    ).toHaveAttribute('aria-checked', 'true');
+
+    // 2. Unchecking 1 row puts header checkbox into mixed (indeterminate) state; clicking it clears all selection
+    act(() => {
+      useAppStore.getState().toggleSelectPackage('com.example.demo');
+    });
+    const mixedBox = screen.getByRole('checkbox', { name: /Clear all selected apps \(1\)/i });
+    expect(mixedBox).toHaveAttribute('aria-checked', 'mixed');
+
+    await user.click(mixedBox);
+    expect(useAppStore.getState().selectedPackages).toEqual({});
   });
 });

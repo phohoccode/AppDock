@@ -1,8 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Loader2, PackagePlus, RefreshCw } from 'lucide-react';
+import { Loader2, PackagePlus, RefreshCw, Tag } from 'lucide-react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { desktopApi, isTauriRuntime } from './api/tauri';
-import { t } from './lib/i18n';
+import {
+  APP_VERSION,
+  APPDOCK_RELEASES_URL,
+  APPDOCK_REPO_URL,
+  t,
+} from './lib/i18n';
 import { INSTANT_TRANSITION, SPRING_GENTLE, SPRING_SNAPPY } from './lib/motion';
 import { useAppStore } from './store/useAppStore';
 import type {
@@ -67,6 +72,10 @@ export function App() {
   const activeTask = useAppStore((s) => s.activeTask);
   const batchRunning = useAppStore((s) => s.batchProgress.running);
   const apkInstallRunning = useAppStore((s) => s.apkInstall.running);
+  const rowsCount = useAppStore((s) => s.rows.length);
+  const selectedCount = useAppStore((s) => Object.keys(s.selectedPackages).length);
+  const updateResult = useAppStore((s) => s.updateCheckResult);
+  const pushToast = useAppStore((s) => s.pushToast);
   const [dragOverApk, setDragOverApk] = useState(false);
 
   // Resolve System / Light / Dark theme + reduced-effects + inactive window state
@@ -200,15 +209,10 @@ export function App() {
 
       const key = e.key.toLowerCase();
 
-      // Ctrl+K / Ctrl+F always focus search (even if inside search input)
+      // Ctrl+K / Ctrl+F always focus the unified Omni-Command Bar in TitleBar
       if (key === 'k' || key === 'f') {
         e.preventDefault();
-        if (state.activeTab !== 'apps') {
-          state.setActiveTab('apps');
-          window.setTimeout(() => window.dispatchEvent(new CustomEvent('appdock:focus-search')), 30);
-        } else {
-          window.dispatchEvent(new CustomEvent('appdock:focus-search'));
-        }
+        window.dispatchEvent(new CustomEvent('appdock:focus-search'));
         return;
       }
 
@@ -346,6 +350,7 @@ export function App() {
     try {
       const report = await desktopApi.runDeviceAudit();
       store.setDeviceAudit(report);
+      store.setSystemTool('lag');
       store.setActiveTab('system');
     } catch (e) {
       store.pushToast({ level: 'error', en: String(e), vi: String(e) });
@@ -390,6 +395,23 @@ export function App() {
               ? t(lang, 'Checking device state...', 'Đang đối chiếu trạng thái thiết bị...')
               : '';
 
+  const localVersionTag = `v${updateResult?.currentVersion?.replace(/^v/i, '') || APP_VERSION}`;
+  const latestTag = updateResult?.latestVersion
+    ? updateResult.latestVersion.startsWith('v') || updateResult.latestVersion.startsWith('V')
+      ? updateResult.latestVersion
+      : `v${updateResult.latestVersion}`
+    : null;
+  const hasUpdate = Boolean(updateResult?.updateAvailable && latestTag);
+  const releasesTargetUrl = updateResult?.releaseUrl || APPDOCK_RELEASES_URL;
+
+  const openExternal = async (url: string) => {
+    try {
+      await desktopApi.openExternalUrl(url);
+    } catch (e) {
+      pushToast({ level: 'error', en: String(e), vi: String(e) });
+    }
+  };
+
   return (
     <MotionConfig reducedMotion={reducedEffects ? 'always' : 'user'}>
       <div className="h-screen w-screen flex flex-col overflow-hidden bg-[var(--bg-shell)] text-[var(--text-primary)]">
@@ -398,9 +420,9 @@ export function App() {
         <div className="flex-1 min-h-0 flex overflow-hidden">
           <Sidebar />
 
-          <main className="precision-workspace-frame relative flex-1 min-w-0 h-full flex flex-col overflow-hidden">
+          <main className="relative flex-1 min-w-0 h-full bg-[var(--bg-canvas)] flex flex-col overflow-hidden">
             {unresolvedCount > 0 && (
-              <div className="mx-5 mt-3 px-3.5 py-2 rounded-[var(--radius-panel)] bg-[var(--warning-soft)] border border-[color-mix(in_srgb,var(--warning)_40%,transparent)] flex flex-wrap items-center justify-between gap-2 shrink-0">
+              <div className="mx-4 mt-2.5 px-3.5 py-2 rounded-[var(--radius-panel)] bg-[var(--warning-soft)] border border-[color-mix(in_srgb,var(--warning)_40%,transparent)] flex flex-wrap items-center justify-between gap-2 shrink-0">
                 <span className="type-subheadline font-semibold text-[var(--warning)]">
                   {t(
                     lang,
@@ -423,7 +445,7 @@ export function App() {
             {/* Subtle GPU-only space transition */}
             <motion.div
               key={activeTab}
-              initial={reducedEffects ? false : { opacity: 0, y: 4 }}
+              initial={reducedEffects ? false : { opacity: 0, y: 3 }}
               animate={{ opacity: 1, y: 0 }}
               transition={reducedEffects ? INSTANT_TRANSITION : SPRING_GENTLE}
               className="flex-1 min-h-0 flex overflow-hidden"
@@ -433,7 +455,7 @@ export function App() {
               {activeTab === 'settings' && <SettingsPage />}
             </motion.div>
 
-            {/* Floating Liquid Glass Activity Pill */}
+            {/* Floating Activity Pill */}
             <AnimatePresence>
               {showLightweightStrip && (
                 <motion.div
@@ -442,7 +464,7 @@ export function App() {
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={reducedEffects ? undefined : { opacity: 0, y: 8, scale: 0.96 }}
                   transition={reducedEffects ? INSTANT_TRANSITION : SPRING_SNAPPY}
-                  className="apple-glass fixed bottom-4 left-1/2 -translate-x-1/2 z-30 h-[36px] px-4 rounded-full border flex items-center gap-2.5 type-subheadline font-semibold text-[var(--accent)]"
+                  className="apple-glass fixed bottom-9 left-1/2 -translate-x-1/2 z-30 h-[34px] px-4 rounded-full border flex items-center gap-2.5 type-subheadline font-semibold text-[var(--accent-text)]"
                 >
                   <Loader2 size={14} className="animate-spin" />
                   <span>{taskLabel}</span>
@@ -451,6 +473,44 @@ export function App() {
             </AnimatePresence>
           </main>
         </div>
+
+        {/* Native 26px Bottom Status Bar (Metrics + Attribution + Keyboard Hints) */}
+        <footer className="h-[26px] shrink-0 px-3 bg-[var(--bg-shell)] border-t border-[var(--border)] flex items-center justify-between gap-3 text-[11px] text-[var(--text-muted)] select-none">
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="font-mono-code tabular-nums">
+              {rowsCount} {t(lang, 'total', 'ứng dụng')}
+            </span>
+            {selectedCount > 0 && (
+              <span className="font-mono-code tabular-nums text-[var(--accent-text)] font-medium">
+                {selectedCount} {t(lang, 'selected', 'đã chọn')}
+              </span>
+            )}
+            <span className="text-[var(--border-strong)]">·</span>
+            <button
+              type="button"
+              onClick={() => void openExternal(APPDOCK_REPO_URL)}
+              className="hover:text-[var(--text-primary)] transition-colors cursor-pointer truncate"
+            >
+              © phohoccode
+            </button>
+            <button
+              type="button"
+              onClick={() => void openExternal(releasesTargetUrl)}
+              className="inline-flex items-center gap-1 font-mono-code hover:text-[var(--text-primary)] transition-colors cursor-pointer shrink-0"
+            >
+              <Tag size={10.5} className={hasUpdate ? 'text-[var(--accent-text)]' : undefined} />
+              <span>{hasUpdate ? `${localVersionTag} → ${latestTag}` : latestTag ?? localVersionTag}</span>
+            </button>
+          </div>
+
+          <div className="hidden md:flex items-center gap-3 shrink-0 text-[11px] text-[var(--text-muted)]">
+            <span>{t(lang, '↑↓ Navigate', '↑↓ Di chuyển')}</span>
+            <span>{t(lang, 'Space Select', 'Space Chọn')}</span>
+            <span>{t(lang, 'Enter Details', 'Enter Chi tiết')}</span>
+            <span>{t(lang, 'Ctrl+I Panel', 'Ctrl+I Ẩn/Hiện chi tiết')}</span>
+            <span>{t(lang, 'Ctrl+K Commands', 'Ctrl+K Lệnh nhanh')}</span>
+          </div>
+        </footer>
 
         <RecoverySheet onRequestDryRun={handleRequestDryRun} />
         <ReviewChangesModal onRequestDryRun={handleRequestDryRun} />
