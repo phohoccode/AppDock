@@ -1,7 +1,7 @@
 //! Safety Engine evaluating requests against immutable blocklists, dynamic live probes,
 //! batch-level invariants (no 0-launcher / 0-IME / 0-WebView states), and disable-first policy.
 
-use crate::blocklist::hard_block_reason;
+use crate::blocklist::hard_block_reason_for_device;
 use crate::error::{SafetyError, SafetyResult};
 use crate::plan::{
     BlockReason, BlockedItem, DEFAULT_MAX_PLAN_AGE_SECS, OperationTarget, PackageAction,
@@ -114,14 +114,22 @@ impl SafetyEngine {
             // Destructive / restrictive operations MUST pass all immutable & dynamic guards
             // regardless of SafetyMode (Expert Mode CANNOT bypass these!).
             if item.action.is_destructive() {
-                // 1. Fail-closed if any mandatory dynamic protection probe could not be verified.
-                if !dynamic.health.all_mandatory_verified() {
-                    let domains: Vec<String> = dynamic
+                let tv_env = device.is_tv_environment();
+
+                // 1. Fail-closed if any mandatory dynamic protection probe could not be verified
+                // (or if a TV environment was evaluated without TV protection probes).
+                if !dynamic.health.all_mandatory_verified()
+                    || (tv_env && !dynamic.health.tv_probes_requested)
+                {
+                    let mut domains: Vec<String> = dynamic
                         .health
                         .unverified_domains()
                         .into_iter()
                         .map(ToString::to_string)
                         .collect();
+                    if tv_env && !dynamic.health.tv_probes_requested {
+                        domains.push("TV Core Services (Settings/TIF/Remote)".to_string());
+                    }
                     blocked.push(BlockedItem {
                         package_id: item.package_id.clone(),
                         requested_action: item.action,
@@ -136,8 +144,8 @@ impl SafetyEngine {
                     continue;
                 }
 
-                // 2. Immutable Hard Blocklist (never bypassable).
-                if let Some(reason) = hard_block_reason(&item.package_id, device.rom_family) {
+                // 2. Immutable Hard Blocklist (never bypassable; includes TV core protections on TV environments).
+                if let Some(reason) = hard_block_reason_for_device(&item.package_id, device) {
                     blocked.push(BlockedItem {
                         package_id: item.package_id.clone(),
                         requested_action: item.action,
@@ -223,6 +231,55 @@ impl SafetyEngine {
                                 .to_string(),
                     });
                     continue;
+                }
+
+                // 7. Dynamic Protection: Active System Settings app.
+                if dynamic.active_settings.as_ref() == Some(&item.package_id) {
+                    blocked.push(BlockedItem {
+                        package_id: item.package_id.clone(),
+                        requested_action: item.action,
+                        reason: BlockReason::DynamicActiveSettings,
+                        explanation: "Package is the active System Settings app required for device configuration and recovery.".to_string(),
+                    });
+                    continue;
+                }
+
+                // 8. TV Dynamic Protections (triggered by EITHER TV form factor OR TV capabilities).
+                if tv_env {
+                    if dynamic.bluetooth_remote_services.contains(&item.package_id) {
+                        blocked.push(BlockedItem {
+                            package_id: item.package_id.clone(),
+                            requested_action: item.action,
+                            reason: BlockReason::DynamicTvCoreService {
+                                domain: "Bluetooth / Remote Control".to_string(),
+                            },
+                            explanation: "Protected TV Bluetooth / remote control service; disabling may render the TV remote unusable.".to_string(),
+                        });
+                        continue;
+                    }
+                    if dynamic.tv_input_services.contains(&item.package_id) {
+                        blocked.push(BlockedItem {
+                            package_id: item.package_id.clone(),
+                            requested_action: item.action,
+                            reason: BlockReason::DynamicTvCoreService {
+                                domain: "TV Input Framework / HDMI".to_string(),
+                            },
+                            explanation: "Protected TV Input Framework / HDMI input service detected dynamically on this TV.".to_string(),
+                        });
+                        continue;
+                    }
+                    if dynamic.setup_wizard_packages.contains(&item.package_id) {
+                        blocked.push(BlockedItem {
+                            package_id: item.package_id.clone(),
+                            requested_action: item.action,
+                            reason: BlockReason::DynamicTvCoreService {
+                                domain: "TV Setup Wizard".to_string(),
+                            },
+                            explanation: "Protected Android TV / Google TV Setup Wizard service."
+                                .to_string(),
+                        });
+                        continue;
+                    }
                 }
             }
 
@@ -358,6 +415,7 @@ impl SafetyEngine {
             device_model: device.display_name.clone(),
             device_sdk: device.sdk_int,
             rom_family: device.rom_family,
+            is_tv_environment: device.is_tv_environment(),
             mode: request.mode,
             created_at: now,
             max_age_secs: request

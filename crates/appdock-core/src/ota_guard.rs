@@ -92,6 +92,7 @@ mod tests {
             state,
             base_apk_path: "/system/app/Demo/base.apk".into(),
             has_launcher: false,
+            has_leanback_launcher: false,
             apk_size_bytes: None,
         }
     }

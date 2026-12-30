@@ -357,6 +357,7 @@ mod tests {
             base_apk_path: "/system/app/Egg/Egg.apk".into(),
             apk_size_bytes: None,
             has_launcher: false,
+            has_leanback_launcher: false,
         }];
         let list = list_curated_profiles(None, &live);
         assert_eq!(list.len(), 9);

@@ -27,6 +27,68 @@ pub enum RomFamily {
     GenericAosp,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum DeviceFormFactor {
+    Phone,
+    Tablet,
+    AndroidTv,
+    GoogleTv,
+    TvBox,
+    #[default]
+    Unknown,
+}
+
+impl DeviceFormFactor {
+    pub const fn is_tv(self) -> bool {
+        matches!(self, Self::AndroidTv | Self::GoogleTv | Self::TvBox)
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Phone => "phone",
+            Self::Tablet => "tablet",
+            Self::AndroidTv => "androidTv",
+            Self::GoogleTv => "googleTv",
+            Self::TvBox => "tvBox",
+            Self::Unknown => "unknown",
+        }
+    }
+}
+
+/// Directly observed device hardware & software capabilities from read-only ADB probes.
+/// Fields typed `Option<bool>` remain `None` when not directly observed — never inferred
+/// solely from SDK version or camera presence.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[allow(clippy::struct_excessive_bools)]
+pub struct DeviceCapabilities {
+    #[serde(default)]
+    pub features_probed: bool,
+    #[serde(default)]
+    pub has_leanback: bool,
+    #[serde(default)]
+    pub has_live_tv: bool,
+    #[serde(default)]
+    pub has_tv_tuner: bool,
+    #[serde(default)]
+    pub has_hdmi_cec: bool,
+    #[serde(default)]
+    pub has_touchscreen: bool,
+    #[serde(default)]
+    pub has_telephony: bool,
+    #[serde(default)]
+    pub has_camera: bool,
+    #[serde(default)]
+    pub has_ethernet: bool,
+    #[serde(default)]
+    pub has_battery: Option<bool>,
+    #[serde(default)]
+    pub supports_wireless_adb_tls: Option<bool>,
+    #[serde(default)]
+    pub supports_qr_pairing: Option<bool>,
+    #[serde(default)]
+    pub supports_private_dns: Option<bool>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeviceFingerprint {
     /// Transport-level ADB serial (`R58M...`, `192.168.x.y:5555`, or `adb-..._adb-tls-connect`).
@@ -45,8 +107,24 @@ pub struct DeviceFingerprint {
     pub build_display_id: String,
     pub locale: String,
     pub rom_family: RomFamily,
+    #[serde(default)]
+    pub form_factor: DeviceFormFactor,
+    #[serde(default)]
+    pub capabilities: DeviceCapabilities,
     pub battery_percent: Option<u8>,
     pub connection: AdbConnectionKind,
+}
+
+impl DeviceFingerprint {
+    /// Returns `true` when either the detected form factor OR observed TV hardware/software
+    /// capabilities indicate an Android TV / Google TV / TV Box environment.
+    pub const fn is_tv_environment(&self) -> bool {
+        self.form_factor.is_tv()
+            || self.capabilities.has_leanback
+            || self.capabilities.has_live_tv
+            || self.capabilities.has_tv_tuner
+            || self.capabilities.has_hdmi_cec
+    }
 }
 
 /// Deduplicated view of a physical Android device that may be attached simultaneously
@@ -85,6 +163,7 @@ pub async fn probe_device_fingerprint<T: AdbTransport + ?Sized>(
         "echo DISP=$(getprop ro.build.display.id);",
         "echo LOCALE=$(getprop persist.sys.locale);",
         "echo PROPLOC=$(getprop ro.product.locale);",
+        "echo CHARS=$(getprop ro.build.characteristics);",
         "echo ONEUI=$(getprop ro.build.version.oneui);",
         "echo MIUI=$(getprop ro.miui.ui.version.name);",
         "echo HYPER=$(getprop ro.mi.os.version.name);",
@@ -96,7 +175,12 @@ pub async fn probe_device_fingerprint<T: AdbTransport + ?Sized>(
         "echo EMUI=$(getprop ro.build.version.emui);",
         "echo MAGIC=$(getprop ro.build.version.magic);",
         "echo VIVO=$(getprop ro.vivo.os.name);",
-        "dumpsys battery 2>/dev/null | grep -m1 'level:'"
+        "echo ADB_TLS=$(getprop persist.adb.tls_server.enable);",
+        "echo PDNS=$(settings get global private_dns_mode 2>/dev/null);",
+        "echo ===FEATURES===; pm list features 2>/dev/null;",
+        "echo ===HOME===; cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME 2>/dev/null;",
+        "echo ===WM===; wm size 2>/dev/null; wm density 2>/dev/null;",
+        "echo ===BATTERY===; dumpsys battery 2>/dev/null | grep -E 'present:|level:'"
     );
 
     let out = transport
@@ -107,19 +191,150 @@ pub async fn probe_device_fingerprint<T: AdbTransport + ?Sized>(
 
 /// Parses the stdout of [`probe_device_fingerprint`] into a [`DeviceFingerprint`].
 pub fn parse_device_probe(raw: &str, entry: &AdbDeviceEntry) -> DeviceFingerprint {
+    #[derive(Clone, Copy)]
+    enum Section {
+        Props,
+        Features,
+        Home,
+        Wm,
+        Battery,
+    }
+
+    let mut sec = Section::Props;
     let mut kv: BTreeMap<&str, String> = BTreeMap::new();
-    let mut battery = None;
+    let mut battery_level: Option<u8> = None;
+    let mut battery_present: Option<bool> = None;
+    let mut caps = DeviceCapabilities::default();
+    let mut has_television_feature = false;
+    let mut active_home_pkg: Option<String> = None;
+    let mut wm_size: Option<(u32, u32)> = None;
+    let mut wm_density: Option<u32> = None;
 
     for line in raw.lines() {
         let trimmed = line.trim();
-        if let Some(level) = trimmed.strip_prefix("level:") {
-            battery = level.trim().parse::<u8>().ok().map(|b| b.min(100));
+        match trimmed {
+            "===FEATURES===" => {
+                sec = Section::Features;
+                continue;
+            }
+            "===HOME===" => {
+                sec = Section::Home;
+                continue;
+            }
+            "===WM===" => {
+                sec = Section::Wm;
+                continue;
+            }
+            "===BATTERY===" => {
+                sec = Section::Battery;
+                continue;
+            }
+            _ => {}
+        }
+
+        if trimmed.is_empty() {
             continue;
         }
-        if let Some((k, v)) = trimmed.split_once('=') {
-            let val = v.trim();
-            if !val.is_empty() {
-                kv.insert(k.trim(), val.to_string());
+
+        match sec {
+            Section::Props => {
+                if let Some(level) = trimmed.strip_prefix("level:") {
+                    battery_level = level.trim().parse::<u8>().ok().map(|b| b.min(100));
+                    continue;
+                }
+                if let Some(pres) = trimmed.strip_prefix("present:") {
+                    match pres.trim().to_ascii_lowercase().as_str() {
+                        "true" => battery_present = Some(true),
+                        "false" => battery_present = Some(false),
+                        _ => {}
+                    }
+                    continue;
+                }
+                if let Some((k, v)) = trimmed.split_once('=') {
+                    let val = v.trim();
+                    if !val.is_empty() {
+                        kv.insert(k.trim(), val.to_string());
+                    }
+                }
+            }
+            Section::Features => {
+                let Some(feat_raw) = trimmed.strip_prefix("feature:") else {
+                    continue;
+                };
+                caps.features_probed = true;
+                let feat = feat_raw.split('=').next().unwrap_or(feat_raw).trim();
+                match feat {
+                    "android.software.leanback" | "android.software.leanback_only" => {
+                        caps.has_leanback = true;
+                    }
+                    "android.hardware.type.television" => {
+                        has_television_feature = true;
+                    }
+                    "android.software.live_tv" => {
+                        caps.has_live_tv = true;
+                    }
+                    "android.hardware.tv.tuner" => {
+                        caps.has_tv_tuner = true;
+                    }
+                    "android.hardware.hdmi.cec" => {
+                        caps.has_hdmi_cec = true;
+                    }
+                    "android.hardware.touchscreen" => {
+                        caps.has_touchscreen = true;
+                    }
+                    "android.hardware.telephony" => {
+                        caps.has_telephony = true;
+                    }
+                    "android.hardware.camera"
+                    | "android.hardware.camera.any"
+                    | "android.hardware.camera.front" => {
+                        caps.has_camera = true;
+                    }
+                    "android.hardware.ethernet" => {
+                        caps.has_ethernet = true;
+                    }
+                    _ => {}
+                }
+            }
+            Section::Home => {
+                if active_home_pkg.is_none()
+                    && let Some(pkg) = parse_home_component_pkg(trimmed)
+                {
+                    active_home_pkg = Some(pkg);
+                }
+            }
+            Section::Wm => {
+                if let Some(rest) = trimmed
+                    .strip_prefix("Override size:")
+                    .or_else(|| trimmed.strip_prefix("Physical size:"))
+                {
+                    if let Some((w_s, h_s)) = rest.trim().split_once('x')
+                        && let (Ok(w), Ok(h)) =
+                            (w_s.trim().parse::<u32>(), h_s.trim().parse::<u32>())
+                        && w > 0
+                        && h > 0
+                    {
+                        wm_size = Some((w, h));
+                    }
+                } else if let Some(rest) = trimmed
+                    .strip_prefix("Override density:")
+                    .or_else(|| trimmed.strip_prefix("Physical density:"))
+                    && let Ok(d) = rest.trim().parse::<u32>()
+                    && d > 0
+                {
+                    wm_density = Some(d);
+                }
+            }
+            Section::Battery => {
+                if let Some(level) = trimmed.strip_prefix("level:") {
+                    battery_level = level.trim().parse::<u8>().ok().map(|b| b.min(100));
+                } else if let Some(pres) = trimmed.strip_prefix("present:") {
+                    match pres.trim().to_ascii_lowercase().as_str() {
+                        "true" => battery_present = Some(true),
+                        "false" => battery_present = Some(false),
+                        _ => {}
+                    }
+                }
             }
         }
     }
@@ -159,6 +374,57 @@ pub fn parse_device_probe(raw: &str, entry: &AdbDeviceEntry) -> DeviceFingerprin
 
     let rom_family = detect_rom_family(&manufacturer, &brand, &kv);
 
+    caps.has_battery = battery_present;
+    // On AC-powered TVs/TV Boxes reporting `present: false` with dummy `level: 100`, do not show fake 100% battery.
+    let battery_percent = if battery_present == Some(false) {
+        None
+    } else {
+        battery_level
+    };
+
+    // Directly observed capabilities only (NEVER infer TLS / QR / Private DNS solely from SDK or camera).
+    caps.supports_private_dns = match get("PDNS").as_deref().map(str::trim) {
+        Some("off" | "opportunistic" | "hostname") => Some(true),
+        _ if sdk_int > 0 && sdk_int < 28 => Some(false),
+        _ => None,
+    };
+
+    let tls_prop_enabled = get("ADB_TLS")
+        .as_deref()
+        .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
+    caps.supports_wireless_adb_tls =
+        if entry.connection == AdbConnectionKind::WifiTls || tls_prop_enabled {
+            Some(true)
+        } else if sdk_int > 0 && sdk_int < 30 {
+            Some(false)
+        } else {
+            None
+        };
+
+    let smallest_width_dp = match (wm_size, wm_density) {
+        (Some((w, h)), Some(d)) if d > 0 => Some((f64::from(w.min(h)) * 160.0) / f64::from(d)),
+        _ => None,
+    };
+
+    let characteristics = get("CHARS").unwrap_or_default();
+    let form_factor = detect_device_form_factor(
+        &characteristics,
+        has_television_feature,
+        active_home_pkg.as_deref(),
+        smallest_width_dp,
+        &caps,
+    );
+
+    // QR pairing is provably unsupported if TLS debugging is unsupported or no camera exists;
+    // otherwise keep `None` (never assume supported solely from SDK + camera).
+    caps.supports_qr_pairing = if caps.supports_wireless_adb_tls == Some(false)
+        || (caps.features_probed && !caps.has_camera)
+    {
+        Some(false)
+    } else {
+        None
+    };
+
     DeviceFingerprint {
         transport_serial: entry.serial.clone(),
         physical_serial,
@@ -173,9 +439,116 @@ pub fn parse_device_probe(raw: &str, entry: &AdbDeviceEntry) -> DeviceFingerprin
         build_display_id,
         locale,
         rom_family,
-        battery_percent: battery,
+        form_factor,
+        capabilities: caps,
+        battery_percent,
         connection: entry.connection,
     }
+}
+
+fn parse_home_component_pkg(line: &str) -> Option<String> {
+    for tok in line.split_whitespace() {
+        if let Some((pkg, cls)) = tok.split_once('/')
+            && !pkg.is_empty()
+            && !cls.is_empty()
+            && pkg.contains('.')
+            && pkg
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_'))
+        {
+            return Some(pkg.to_string());
+        }
+    }
+    None
+}
+
+/// Strictly evidence-based form factor classification using Android system properties,
+/// `pm list features`, active Home launcher, and display smallest-width (`sw`).
+/// Never relies solely on manufacturer/model names and falls back to `Unknown` when evidence is weak.
+fn detect_device_form_factor(
+    characteristics: &str,
+    has_television_feature: bool,
+    active_home_pkg: Option<&str>,
+    smallest_width_dp: Option<f64>,
+    caps: &DeviceCapabilities,
+) -> DeviceFormFactor {
+    let char_tokens: Vec<String> = characteristics
+        .split(',')
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+        .collect();
+    let char_tv = char_tokens.iter().any(|c| c == "tv");
+    let char_tablet = char_tokens.iter().any(|c| c == "tablet");
+
+    let is_google_tv_launcher = active_home_pkg == Some("com.google.android.apps.tv.launcherx");
+    let is_android_tv_launcher = matches!(
+        active_home_pkg,
+        Some("com.google.android.tvlauncher" | "com.google.android.leanbacklauncher")
+    );
+
+    let has_strong_tv_signal = caps.has_leanback
+        || has_television_feature
+        || is_google_tv_launcher
+        || is_android_tv_launcher;
+
+    if has_strong_tv_signal {
+        if is_google_tv_launcher {
+            return DeviceFormFactor::GoogleTv;
+        }
+        if caps.has_live_tv || caps.has_tv_tuner {
+            return DeviceFormFactor::AndroidTv;
+        }
+        if caps.features_probed {
+            // Certified TV Box / streaming dongle: Leanback/TV UI without Live TV tuner hardware,
+            // corroborated by AC power, HDMI-CEC, Ethernet, or non-touch/non-telephony hardware.
+            let box_corroborated = caps.has_battery == Some(false)
+                || caps.has_hdmi_cec
+                || caps.has_ethernet
+                || (!caps.has_touchscreen && !caps.has_telephony);
+            if box_corroborated {
+                return DeviceFormFactor::TvBox;
+            }
+        }
+        return DeviceFormFactor::Unknown;
+    }
+
+    // Uncertified AOSP TV Box (missing leanback/television feature): require strong multi-signal
+    // hardware evidence (no touchscreen, no telephony, no battery, plus HDMI-CEC or Ethernet).
+    if caps.features_probed
+        && !caps.has_touchscreen
+        && !caps.has_telephony
+        && caps.has_battery == Some(false)
+        && (caps.has_hdmi_cec || caps.has_ethernet || char_tv)
+    {
+        return DeviceFormFactor::TvBox;
+    }
+
+    if char_tv {
+        // `ro.build.characteristics=tv` alone without features or launcher confirmation -> Unknown.
+        return DeviceFormFactor::Unknown;
+    }
+
+    if char_tablet
+        || (caps.features_probed
+            && caps.has_touchscreen
+            && smallest_width_dp.is_some_and(|sw| sw >= 600.0))
+    {
+        return DeviceFormFactor::Tablet;
+    }
+
+    if caps.has_telephony
+        || (caps.features_probed
+            && caps.has_touchscreen
+            && smallest_width_dp.is_some_and(|sw| sw < 600.0))
+        || (caps.features_probed
+            && caps.has_touchscreen
+            && caps.has_battery == Some(true)
+            && smallest_width_dp.is_none())
+    {
+        return DeviceFormFactor::Phone;
+    }
+
+    DeviceFormFactor::Unknown
 }
 
 fn detect_rom_family(manufacturer: &str, brand: &str, kv: &BTreeMap<&str, String>) -> RomFamily {
@@ -314,5 +687,195 @@ COLOROS=V13.1
             deduped[0].secondary_transports,
             vec!["192.168.2.194:5555".to_string()]
         );
+        // Legacy probe without features/characteristics falls back safely to Unknown
+        assert_eq!(deduped[0].primary.form_factor, DeviceFormFactor::Unknown);
+    }
+
+    fn dummy_entry(serial: &str, conn: AdbConnectionKind) -> AdbDeviceEntry {
+        AdbDeviceEntry {
+            serial: serial.into(),
+            state: AdbDeviceState::Device,
+            connection: conn,
+            model: None,
+            device_codename: None,
+            product: None,
+            transport_id: Some("1".into()),
+        }
+    }
+
+    #[test]
+    fn detects_google_tv_android_tv_tv_box_tablet_phone_and_unknown_strictly_from_evidence() {
+        // 1. Google TV (Chromecast / Google TV Sony/TCL): leanback + launcherx
+        let gtv_probe = "\
+SERIAL=GTV001
+MFR=Google
+MODEL=Chromecast
+REL=12
+SDK=31
+CHARS=tv,nosdcard
+PDNS=off
+===FEATURES===
+feature:android.software.leanback
+feature:android.hardware.type.television
+feature:android.hardware.hdmi.cec
+===HOME===
+com.google.android.apps.tv.launcherx/.home.HomeActivity
+===WM===
+Physical size: 1920x1080
+Physical density: 320
+===BATTERY===
+  present: false
+  level: 100
+";
+        let gtv = parse_device_probe(
+            gtv_probe,
+            &dummy_entry("192.168.1.50:5555", AdbConnectionKind::WifiTcpIp),
+        );
+        assert_eq!(gtv.form_factor, DeviceFormFactor::GoogleTv);
+        assert!(gtv.is_tv_environment());
+        assert_eq!(gtv.capabilities.has_battery, Some(false));
+        assert_eq!(gtv.battery_percent, None);
+        assert_eq!(gtv.capabilities.supports_private_dns, Some(true));
+        // SDK 31 without observed TLS/camera: TLS stays None (not guessed from SDK), QR is Some(false) (no camera)
+        assert_eq!(gtv.capabilities.supports_wireless_adb_tls, None);
+        assert_eq!(gtv.capabilities.supports_qr_pairing, Some(false));
+
+        // 2. Android TV (with live_tv & tuner hardware)
+        let atv_probe = "\
+SERIAL=SONYTV01
+MFR=Sony
+MODEL=BRAVIA 4K UR3
+REL=11
+SDK=30
+CHARS=tv
+===FEATURES===
+feature:android.software.leanback
+feature:android.software.live_tv
+feature:android.hardware.tv.tuner
+feature:android.hardware.hdmi.cec
+===HOME===
+com.google.android.tvlauncher/.MainActivity
+===BATTERY===
+  present: false
+";
+        let atv = parse_device_probe(
+            atv_probe,
+            &dummy_entry("192.168.1.51:5555", AdbConnectionKind::WifiTcpIp),
+        );
+        assert_eq!(atv.form_factor, DeviceFormFactor::AndroidTv);
+        assert!(atv.is_tv_environment());
+        assert_eq!(atv.capabilities.supports_private_dns, None);
+
+        // 3. Certified TV Box (Leanback, no live_tv/tuner, AC powered)
+        let box_probe = "\
+SERIAL=MIBOX01
+MFR=Xiaomi
+MODEL=MIBOX4
+REL=9
+SDK=28
+CHARS=tv
+===FEATURES===
+feature:android.software.leanback
+feature:android.hardware.type.television
+feature:android.hardware.hdmi.cec
+===HOME===
+com.google.android.tvlauncher/.MainActivity
+===BATTERY===
+  present: false
+";
+        let tvbox = parse_device_probe(
+            box_probe,
+            &dummy_entry("192.168.1.52:5555", AdbConnectionKind::WifiTcpIp),
+        );
+        assert_eq!(tvbox.form_factor, DeviceFormFactor::TvBox);
+        assert!(tvbox.is_tv_environment());
+        assert_eq!(tvbox.capabilities.supports_wireless_adb_tls, Some(false));
+
+        // 4. Uncertified AOSP TV Box (no leanback, no touchscreen/telephony/battery, has ethernet)
+        let aosp_box = "\
+SERIAL=AOSPBOX01
+MFR=Generic
+MODEL=X96Max
+REL=11
+SDK=30
+===FEATURES===
+feature:android.hardware.ethernet
+feature:android.hardware.hdmi.cec
+===BATTERY===
+  present: false
+";
+        let ubox = parse_device_probe(
+            aosp_box,
+            &dummy_entry("192.168.1.53:5555", AdbConnectionKind::WifiTcpIp),
+        );
+        assert_eq!(ubox.form_factor, DeviceFormFactor::TvBox);
+        assert!(ubox.is_tv_environment());
+
+        // 5. Tablet (touchscreen + sw >= 600dp)
+        let tab_probe = "\
+SERIAL=TAB01
+MFR=Samsung
+MODEL=SM-X700
+REL=14
+SDK=34
+CHARS=tablet
+===FEATURES===
+feature:android.hardware.touchscreen
+feature:android.hardware.camera.any
+===WM===
+Physical size: 2560x1600
+Physical density: 280
+===BATTERY===
+  present: true
+  level: 82
+";
+        let tab = parse_device_probe(tab_probe, &dummy_entry("TAB01", AdbConnectionKind::Usb));
+        assert_eq!(tab.form_factor, DeviceFormFactor::Tablet);
+        assert!(!tab.is_tv_environment());
+        assert_eq!(tab.battery_percent, Some(82));
+        // Even with SDK 34 + camera, TLS and QR are NOT blindly assumed Some(true)
+        assert_eq!(tab.capabilities.supports_wireless_adb_tls, None);
+        assert_eq!(tab.capabilities.supports_qr_pairing, None);
+
+        // 6. Phone (telephony + touchscreen + sw < 600dp)
+        let phone_probe = "\
+SERIAL=PHN01
+MFR=OPPO
+MODEL=CPH2251
+REL=13
+SDK=33
+PDNS=opportunistic
+ADB_TLS=1
+===FEATURES===
+feature:android.hardware.touchscreen
+feature:android.hardware.telephony
+feature:android.hardware.camera.any
+===WM===
+Physical size: 1080x2400
+Physical density: 480
+===BATTERY===
+  present: true
+  level: 65
+";
+        let phn = parse_device_probe(phone_probe, &dummy_entry("PHN01", AdbConnectionKind::Usb));
+        assert_eq!(phn.form_factor, DeviceFormFactor::Phone);
+        assert!(!phn.is_tv_environment());
+        assert_eq!(phn.capabilities.supports_wireless_adb_tls, Some(true));
+        assert_eq!(phn.capabilities.supports_private_dns, Some(true));
+
+        // 7. Brand/model says "Smart TV" but zero system feature/launcher evidence -> MUST stay Unknown!
+        let fake_brand_only = "\
+SERIAL=UNK01
+MFR=Sony
+MODEL=BRAVIA Smart TV Box
+REL=12
+SDK=31
+";
+        let unk = parse_device_probe(
+            fake_brand_only,
+            &dummy_entry("UNK01", AdbConnectionKind::Usb),
+        );
+        assert_eq!(unk.form_factor, DeviceFormFactor::Unknown);
+        assert!(!unk.is_tv_environment());
     }
 }

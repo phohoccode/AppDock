@@ -4,6 +4,17 @@ All notable changes to **AppDock** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+- **Android TV, Google TV, Android TV Box & Tablet Support:**
+  - **Evidence-Based Device Form Factor & Capability Detection:** Automatically classifies `Phone`, `Tablet`, `AndroidTv`, `GoogleTv`, `TvBox`, and `Unknown` in a single ADB round-trip using Android system properties, `pm list features`, active `CATEGORY_HOME`, display metrics (`sw >= 600dp`), and battery presence, with session-scoped fingerprint caching invalidated on disconnect or `transport_id` change.
+  - **Dual-Category Package Scanner & Leanback App Launch:** Queries both `LAUNCHER` and `LEANBACK_LAUNCHER` in the existing single scan round-trip with deduplication, preserves non-launcher services, and resolves `LEANBACK_LAUNCHER` first with fallback to `LAUNCHER` on TV environments (scoped to `--user <id>`, zero hardcoded OEM activities).
+  - **TV Safety Engine & Fail-Closed TV Probes:** Activates TV protections from either form factor or observed TV capabilities (`has_leanback`, `has_live_tv`, `has_tv_tuner`, `has_hdmi_cec`), adds conditional TV dynamic probes (`LEANBACK_HOME`, active `SETTINGS`, `TvInputService`, `IBluetooth`, `DEVICE_INITIALIZATION_WIZARD`) that incur zero overhead on phones, protects TV core packages (`com.android.tv.settings`, `com.android.bluetooth`, `com.android.providers.tv`, `com.google.android.tv.remote.service`, `com.google.android.gms`, `com.google.android.gsf`, `setupwraith`), and fails closed if mandatory TV probes are missing.
+  - **Clean-Room `Apache-2.0` TV Bloatware Catalog (`catalog/rules/tv_v1.json`):** Added 43 conservative, evidence-backed rules covering Sony, TCL, Xiaomi TV / Mi Box, Chromecast with Google TV, Nvidia Shield, Philips Android TV, and common TV Boxes (Amlogic/Rockchip), separating promo/ad apps, preloaded streaming apps, OEM utilities, and essential TV core services.
+  - **Capability-Aware UI & Multi-Port Wireless ADB:** Displays device type labels and `Smartphone` / `Tablet` / `Tv` icons, includes Leanback apps in the **Home Screen** filter, renders **AC Power** on mains-powered TV/TV Box devices without internal batteries, gates Private DNS and QR Code pairing strictly on observed capabilities, and supports TCP/IP ADB on any custom port.
+  - **Verification Note:** Android Phone flows were regression-checked read-only on real hardware (OPPO Reno6 5G); Android TV, Google TV, TV Box, and Tablet flows passed automated mock ADB & UI test suites and have **not yet been verified on physical TV or Tablet hardware**.
+
 ## [1.1.0] - 2026-12-30
 
 ### Highlights

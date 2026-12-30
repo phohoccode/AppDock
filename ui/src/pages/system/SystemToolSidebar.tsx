@@ -5,7 +5,10 @@ import { pct } from './helpers';
 
 export function SystemToolSidebar() {
   const lang = useAppStore((s) => s.lang);
+  const activeDevice = useAppStore((s) => s.activeDevice);
   const deviceHealth = useAppStore((s) => s.deviceHealth);
+  const isAcPowered =
+    activeDevice?.capabilities?.hasBattery === false && deviceHealth?.batteryLevel == null;
   const deviceAudit = useAppStore((s) => s.deviceAudit);
   const auditBaselineMemKb = useAppStore((s) => s.auditBaselineMemKb);
   const auditBaselineServices = useAppStore((s) => s.auditBaselineServices);
@@ -59,7 +62,11 @@ export function SystemToolSidebar() {
       id: 'vitals',
       label: t(lang, 'Device Health', 'Sức khỏe thiết bị'),
       icon: Cpu,
-      badge: deviceHealth?.batteryLevel != null ? `${deviceHealth.batteryLevel}%` : undefined,
+      badge: isAcPowered
+        ? 'AC'
+        : deviceHealth?.batteryLevel != null
+          ? `${deviceHealth.batteryLevel}%`
+          : undefined,
     },
     {
       id: 'dns',
@@ -121,9 +128,15 @@ export function SystemToolSidebar() {
               : t(lang, 'Live Device Vitals', 'Thông số hiện tại')}
           </div>
           <div className="flex items-center justify-between">
-            <span className="text-[var(--text-secondary)]">{t(lang, 'Battery', 'Pin')}</span>
+            <span className="text-[var(--text-secondary)]">
+              {isAcPowered ? t(lang, 'Power', 'Nguồn') : t(lang, 'Battery', 'Pin')}
+            </span>
             <span className="font-mono-code font-semibold text-[var(--text-primary)] tabular-nums">
-              {deviceHealth?.batteryLevel != null ? `${deviceHealth.batteryLevel}%` : '—'}
+              {isAcPowered
+                ? t(lang, 'AC', 'Trực tiếp')
+                : deviceHealth?.batteryLevel != null
+                  ? `${deviceHealth.batteryLevel}%`
+                  : '—'}
             </span>
           </div>
           <div className="flex items-center justify-between">

@@ -13,7 +13,7 @@ use appdock_core::{
 };
 use appdock_safety::{
     OperationTarget, PackageAction, PlanItemRequest, PlanRequest, SafetyMode, UserAcknowledgments,
-    probe_dynamic_protections,
+    probe_dynamic_protections_for_device,
 };
 use appdock_store::AppDockStore;
 use tokio_util::sync::CancellationToken;
@@ -54,9 +54,10 @@ pub async fn run(cli: Cli) -> Result<(), String> {
                 );
                 for d in &devs {
                     println!(
-                        "  {} | {} | Android {} (SDK {}) | {:?} | serial={} transport={}",
+                        "  {} | {} | {:?} | Android {} (SDK {}) | {:?} | serial={} transport={}",
                         d.primary.display_name,
                         d.primary.model,
+                        d.primary.form_factor,
                         d.primary.android_release,
                         d.primary.sdk_int,
                         d.primary.rom_family,
@@ -112,11 +113,12 @@ pub async fn run(cli: Cli) -> Result<(), String> {
             )
             .await
             .map_err(|e| e.to_string())?;
-            let dyn_snap = probe_dynamic_protections(
+            let dyn_snap = probe_dynamic_protections_for_device(
                 &client,
                 &dev.transport_serial,
                 uid,
                 dev.sdk_int,
+                dev.is_tv_environment(),
                 CancellationToken::new(),
             )
             .await

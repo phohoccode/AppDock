@@ -1,9 +1,9 @@
 import type { RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronDown, QrCode, Smartphone, Usb, Wifi } from 'lucide-react';
+import { ChevronDown, QrCode, Smartphone, Tablet, Tv, Usb, Wifi } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { desktopApi } from '../../api/tauri';
-import { t } from '../../lib/i18n';
+import { formatFormFactor, isTvFormFactor, t } from '../../lib/i18n';
 import { INSTANT_TRANSITION, SPRING_SNAPPY } from '../../lib/motion';
 import { useAppStore } from '../../store/useAppStore';
 
@@ -51,6 +51,20 @@ export function DeviceSelectorMenu({
   const setUserMenuOpen = (_v: boolean) => {};
   const setCmdOpen = (_v: boolean) => {};
 
+  const renderDeviceGlyph = (formFactor?: string, isTvEnv?: boolean, size = 13) => {
+    if (isTvEnv || isTvFormFactor(formFactor)) {
+      return <Tv size={size} strokeWidth={1.85} className="text-[var(--text-muted)] shrink-0" />;
+    }
+    if (formFactor === 'tablet') {
+      return (
+        <Tablet size={size} strokeWidth={1.85} className="text-[var(--text-muted)] shrink-0" />
+      );
+    }
+    return (
+      <Smartphone size={size} strokeWidth={1.85} className="text-[var(--text-muted)] shrink-0" />
+    );
+  };
+
   return (
         <div className="relative">
           <button
@@ -63,7 +77,7 @@ export function DeviceSelectorMenu({
               setUserMenuOpen(false);
               setCmdOpen(false);
             }}
-            className="inline-flex items-center gap-2 h-[var(--control-h-md)] px-3 rounded-full bg-[var(--bg-canvas)] border border-[var(--border)] shadow-[var(--shadow-control)] hover:border-[var(--border-strong)] text-[12.5px] font-medium text-[var(--text-primary)] max-w-[248px] cursor-pointer transition-colors duration-100"
+            className="inline-flex items-center gap-2 h-[var(--control-h-md)] px-3 rounded-full bg-[var(--bg-canvas)] border border-[var(--border)] shadow-[var(--shadow-control)] hover:border-[var(--border-strong)] text-[12.5px] font-medium text-[var(--text-primary)] max-w-[264px] cursor-pointer transition-colors duration-100"
           >
             <span
               aria-hidden="true"
@@ -72,11 +86,14 @@ export function DeviceSelectorMenu({
               }`}
             />
             {activeDevice ? (
-              activeDevice.connection === 'usb' ? (
-                <Usb size={13} strokeWidth={1.85} className="text-[var(--text-muted)] shrink-0" />
-              ) : (
-                <Wifi size={13} strokeWidth={1.85} className="text-[var(--accent-text)] shrink-0" />
-              )
+              <>
+                {renderDeviceGlyph(activeDevice.formFactor, activeDevice.isTvEnvironment, 13)}
+                {activeDevice.connection === 'usb' ? (
+                  <Usb size={12} strokeWidth={1.85} className="text-[var(--text-muted)] shrink-0" />
+                ) : (
+                  <Wifi size={12} strokeWidth={1.85} className="text-[var(--accent-text)] shrink-0" />
+                )}
+              </>
             ) : (
               <Smartphone size={13} strokeWidth={1.85} className="text-[var(--text-muted)] shrink-0" />
             )}
@@ -118,8 +135,14 @@ export function DeviceSelectorMenu({
                             : 'border-transparent text-[var(--text-primary)] hover:bg-[var(--bg-control)]'
                         }`}
                       >
-                        <span className="truncate leading-[1.35]">
-                          {dev.displayName} · Android {dev.androidRelease}
+                        <span className="flex items-center gap-1.5 truncate leading-[1.35]">
+                          {renderDeviceGlyph(dev.formFactor, dev.isTvEnvironment, 13)}
+                          <span className="truncate">
+                            {dev.displayName} · Android {dev.androidRelease}
+                            {dev.formFactor && dev.formFactor !== 'unknown'
+                              ? ` · ${formatFormFactor(dev.formFactor, lang)}`
+                              : ''}
+                          </span>
                         </span>
                         <span className="text-[11.5px] font-semibold text-[var(--text-muted)] shrink-0">
                           {dev.connection === 'usb' ? 'USB' : 'Wi-Fi'}

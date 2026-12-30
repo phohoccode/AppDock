@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Loader2, Power, RefreshCw, Smartphone } from 'lucide-react';
 import { desktopApi } from '../api/tauri';
-import { t } from '../lib/i18n';
+import { formatFormFactor, t } from '../lib/i18n';
 import { useAppStore } from '../store/useAppStore';
 import type { ActionItemInput, SystemTweakAction } from '../types/ipc';
 import { AppleButton } from '../components/AppleControls';
@@ -145,8 +145,11 @@ export function SystemPage({
                 {t(lang, 'System', 'Hệ thống')}
               </h1>
               <p className="type-footnote text-[var(--text-muted)] mt-0.5 tabular-nums">
-                {activeDevice.displayName} · Android {activeDevice.androidRelease} (SDK{' '}
-                {activeDevice.sdkInt})
+                {activeDevice.displayName}
+                {activeDevice.formFactor && activeDevice.formFactor !== 'unknown'
+                  ? ` · ${formatFormFactor(activeDevice.formFactor, lang)}`
+                  : ''}{' '}
+                · Android {activeDevice.androidRelease} (SDK {activeDevice.sdkInt})
                 {deviceHealth?.securityPatch
                   ? ` · ${t(lang, 'Security', 'Bản vá')} ${deviceHealth.securityPatch}`
                   : ''}

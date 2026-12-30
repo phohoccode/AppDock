@@ -72,7 +72,7 @@ impl DesktopActor {
                 "appdock://notice",
                 &NoticeDto::info(
                     format!("Opened {display} settings on device."),
-                    format!("Đã mở cài đặt của {display} trên điện thoại."),
+                    format!("Đã mở cài đặt của {display} trên thiết bị."),
                 ),
             ),
             Err(e) => self.emit(
@@ -229,7 +229,7 @@ impl DesktopActor {
                 "appdock://notice",
                 &NoticeDto::success(
                     format!("Opened {display} on device."),
-                    format!("Đã mở {display} trên điện thoại."),
+                    format!("Đã mở {display} trên thiết bị."),
                 ),
             ),
             Err(e) => {

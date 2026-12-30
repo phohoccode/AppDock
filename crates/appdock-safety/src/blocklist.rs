@@ -3,7 +3,7 @@
 //! No mode (including `SafetyMode::Expert`), CLI flag, external catalog, or user
 //! profile may bypass this blocklist for destructive/restrictive actions.
 
-use appdock_android::{PackageId, RomFamily};
+use appdock_android::{DeviceFingerprint, PackageId, RomFamily};
 
 struct BlockEntry {
     package_id: &'static str,
@@ -179,6 +179,43 @@ const EMUI_MAGICOS_BLOCKLIST: &[BlockEntry] = &[BlockEntry {
     reason: "Huawei/Honor System Manager is coupled to OS boot & permissions.",
 }];
 
+/// Critical Android TV / Google TV / TV Box system packages whose removal or disabling breaks
+/// TV settings, Bluetooth remote control, HDMI/TV Input Framework, Google TV launcher IPC, or setup.
+const TV_CORE_HARD_BLOCKLIST: &[BlockEntry] = &[
+    BlockEntry {
+        package_id: "com.android.tv.settings",
+        reason: "Android TV / Google TV System Settings; disabling blocks TV configuration and ADB recovery.",
+    },
+    BlockEntry {
+        package_id: "com.android.bluetooth",
+        reason: "Bluetooth stack required for Android TV / Google TV remote controls and HID input.",
+    },
+    BlockEntry {
+        package_id: "com.google.android.bluetooth",
+        reason: "Google Bluetooth stack required for Android TV / Google TV remote controls and HID input.",
+    },
+    BlockEntry {
+        package_id: "com.android.providers.tv",
+        reason: "TV Input Framework (TIF) database provider required for HDMI and live TV inputs.",
+    },
+    BlockEntry {
+        package_id: "com.google.android.tv.remote.service",
+        reason: "Android TV Remote Control Service required for mobile/network remote control input.",
+    },
+    BlockEntry {
+        package_id: "com.google.android.gms",
+        reason: "Google Play Services; core dependency for Google TV / Android TV authentication, remote IPC, and launcher.",
+    },
+    BlockEntry {
+        package_id: "com.google.android.gsf",
+        reason: "Google Services Framework; required core runtime dependency on Android TV / Google TV.",
+    },
+    BlockEntry {
+        package_id: "com.google.android.tungsten.setupwraith",
+        reason: "Android TV / Google TV Setup Wizard; removing can break device provisioning and recovery.",
+    },
+];
+
 /// Returns `Some(reason)` if `package_id` is permanently hard-blocked on `rom_family`.
 pub fn hard_block_reason(package_id: &PackageId, rom_family: RomFamily) -> Option<&'static str> {
     let name = package_id.as_str();
@@ -197,6 +234,26 @@ pub fn hard_block_reason(package_id: &PackageId, rom_family: RomFamily) -> Optio
         .iter()
         .find(|e| e.package_id == name)
         .map(|e| e.reason)
+}
+
+/// Returns `Some(reason)` if `package_id` is permanently hard-blocked on `device`, activating
+/// TV-critical protections whenever either `device.form_factor` OR `device.capabilities`
+/// indicates an Android TV / Google TV / TV Box environment.
+pub fn hard_block_reason_for_device(
+    package_id: &PackageId,
+    device: &DeviceFingerprint,
+) -> Option<&'static str> {
+    if let Some(reason) = hard_block_reason(package_id, device.rom_family) {
+        return Some(reason);
+    }
+    if device.is_tv_environment()
+        && let Some(e) = TV_CORE_HARD_BLOCKLIST
+            .iter()
+            .find(|e| e.package_id == package_id.as_str())
+    {
+        return Some(e.reason);
+    }
+    None
 }
 
 #[cfg(test)]

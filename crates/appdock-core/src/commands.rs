@@ -362,7 +362,67 @@ pub fn parse_resolved_launcher_component(raw: &str, expected_pkg: &PackageId) ->
     None
 }
 
+/// Determines primary and fallback intent categories for launching apps based on device form
+/// factor and Leanback capability (never hardcodes OEM activities or packages).
+pub const fn resolve_launcher_category_order(
+    device: &appdock_android::DeviceFingerprint,
+) -> (&'static str, &'static str) {
+    if device.is_tv_environment() {
+        (
+            "android.intent.category.LEANBACK_LAUNCHER",
+            "android.intent.category.LAUNCHER",
+        )
+    } else {
+        (
+            "android.intent.category.LAUNCHER",
+            "android.intent.category.LEANBACK_LAUNCHER",
+        )
+    }
+}
+
+/// Parses batched `===PRIMARY===` / `===FALLBACK===` `resolve-activity` output, preferring the
+/// primary category component for this device type and falling back cleanly when absent.
+pub fn parse_dual_resolved_launcher_component(
+    raw: &str,
+    expected_pkg: &PackageId,
+) -> Option<String> {
+    let mut primary_lines = String::new();
+    let mut fallback_lines = String::new();
+    let mut in_fallback = false;
+    let mut saw_markers = false;
+
+    for line in raw.lines() {
+        let t = line.trim();
+        if t == "===PRIMARY===" {
+            saw_markers = true;
+            in_fallback = false;
+            continue;
+        }
+        if t == "===FALLBACK===" {
+            saw_markers = true;
+            in_fallback = true;
+            continue;
+        }
+        if in_fallback {
+            fallback_lines.push_str(line);
+            fallback_lines.push('\n');
+        } else {
+            primary_lines.push_str(line);
+            primary_lines.push('\n');
+        }
+    }
+
+    if !saw_markers {
+        return parse_resolved_launcher_component(raw, expected_pkg);
+    }
+
+    parse_resolved_launcher_component(&primary_lines, expected_pkg)
+        .or_else(|| parse_resolved_launcher_component(&fallback_lines, expected_pkg))
+}
+
 /// Launches a validated package on `(device, user_id)` after verifying live `physical_serial`.
+/// Resolves `LEANBACK_LAUNCHER` first on TV environments with fallback to `LAUNCHER` (and vice
+/// versa on phones/tablets), scoped strictly to `--user {user_id}` with zero hardcoded activities.
 /// Does not mutate package installation state.
 pub async fn launch_package<T: AdbTransport + ?Sized>(
     transport: &T,
@@ -387,11 +447,12 @@ pub async fn launch_package<T: AdbTransport + ?Sized>(
     }
 
     let pkg = package_id.as_str();
+    let (primary_cat, fallback_cat) = resolve_launcher_category_order(device);
     if device.sdk_int == 0 || device.sdk_int >= 24 {
-        // Two-step Rust-parsed launch avoids `toybox xargs -r` incompatibilities on Android 7-9
-        // and surfaces a clean error when a package has no launchable MAIN/LAUNCHER activity.
+        // Single-round-trip dual-category resolution avoids extra latency and never hardcodes OEM activities.
         let resolve_cmd = format!(
-            "cmd package resolve-activity --brief --user {user_id} -a android.intent.action.MAIN -c android.intent.category.LAUNCHER {pkg}"
+            "echo ===PRIMARY===; cmd package resolve-activity --brief --user {user_id} -a android.intent.action.MAIN -c {primary_cat} {pkg} 2>/dev/null; \
+             echo ===FALLBACK===; cmd package resolve-activity --brief --user {user_id} -a android.intent.action.MAIN -c {fallback_cat} {pkg} 2>/dev/null"
         );
         let resolved = transport
             .shell(
@@ -402,7 +463,7 @@ pub async fn launch_package<T: AdbTransport + ?Sized>(
             )
             .await?;
 
-        let Some(component) = parse_resolved_launcher_component(&resolved.stdout, package_id)
+        let Some(component) = parse_dual_resolved_launcher_component(&resolved.stdout, package_id)
         else {
             return Err(crate::error::CoreError::InvalidState(format!(
                 "No launchable activity found for '{pkg}' (user {user_id})."
@@ -432,30 +493,33 @@ pub async fn launch_package<T: AdbTransport + ?Sized>(
     }
 
     // Legacy Android (SDK < 24) fallback without `cmd package resolve-activity`.
-    let cmd = format!("monkey -p {pkg} -c android.intent.category.LAUNCHER 1");
-    let out = transport
-        .shell(
-            &device.transport_serial,
-            &cmd,
-            Some(Duration::from_secs(12)),
-            cancel,
-        )
-        .await?;
-    let msg = format!("{}{}", out.stdout.trim(), out.stderr.trim());
-    if !out.is_success()
-        || msg.contains("Error:")
-        || msg.contains("Exception")
-        || msg.contains("No activities found")
-    {
-        return Err(crate::error::CoreError::InvalidState(format!(
-            "Failed to launch '{pkg}': {msg}"
-        )));
+    for cat in [primary_cat, fallback_cat] {
+        let cmd = format!("monkey -p {pkg} -c {cat} 1");
+        let out = transport
+            .shell(
+                &device.transport_serial,
+                &cmd,
+                Some(Duration::from_secs(12)),
+                cancel.clone(),
+            )
+            .await?;
+        let msg = format!("{}{}", out.stdout.trim(), out.stderr.trim());
+        if out.is_success()
+            && !msg.contains("Error:")
+            && !msg.contains("Exception")
+            && !msg.contains("No activities found")
+        {
+            return Ok(if msg.is_empty() {
+                format!("Launched {pkg} (user {user_id})")
+            } else {
+                msg
+            });
+        }
     }
-    Ok(if msg.is_empty() {
-        format!("Launched {pkg} (user {user_id})")
-    } else {
-        msg
-    })
+
+    Err(crate::error::CoreError::InvalidState(format!(
+        "No launchable activity found for '{pkg}' (user {user_id})."
+    )))
 }
 
 /// Force-stops a validated package on `(device, user_id)` after verifying live `physical_serial`.
@@ -569,7 +633,285 @@ mod tests {
                 parse_resolved_launcher_component("com.other.pkg/.Main\n", &pkg),
                 None
             );
+
+            // Dual-category resolution prefers PRIMARY (e.g. LEANBACK_LAUNCHER on TV)
+            assert_eq!(
+                parse_dual_resolved_launcher_component(
+                    "===PRIMARY===\ncom.example.demo/.TvActivity\n===FALLBACK===\ncom.example.demo/.PhoneActivity\n",
+                    &pkg
+                ),
+                Some("com.example.demo/.TvActivity".to_string())
+            );
+            // Falls back cleanly to FALLBACK when PRIMARY returns No activity found
+            assert_eq!(
+                parse_dual_resolved_launcher_component(
+                    "===PRIMARY===\nNo activity found\n===FALLBACK===\ncom.example.demo/.PhoneActivity\n",
+                    &pkg
+                ),
+                Some("com.example.demo/.PhoneActivity".to_string())
+            );
         }
+    }
+
+    #[test]
+    fn resolves_leanback_first_for_tv_and_standard_first_for_phone() {
+        let mut dev = appdock_android::DeviceFingerprint {
+            transport_serial: "TV1".into(),
+            physical_serial: "TV1".into(),
+            display_name: "Test Device".into(),
+            manufacturer: "Test".into(),
+            brand: "Test".into(),
+            model: "M1".into(),
+            market_name: None,
+            android_release: "12".into(),
+            sdk_int: 31,
+            build_fingerprint: String::new(),
+            build_display_id: String::new(),
+            locale: "en-US".into(),
+            rom_family: appdock_android::RomFamily::GenericAosp,
+            form_factor: appdock_android::DeviceFormFactor::GoogleTv,
+            capabilities: appdock_android::DeviceCapabilities::default(),
+            battery_percent: None,
+            connection: appdock_adb::AdbConnectionKind::WifiTcpIp,
+        };
+        assert_eq!(
+            resolve_launcher_category_order(&dev),
+            (
+                "android.intent.category.LEANBACK_LAUNCHER",
+                "android.intent.category.LAUNCHER"
+            )
+        );
+
+        dev.form_factor = appdock_android::DeviceFormFactor::Unknown;
+        dev.capabilities.has_leanback = true;
+        assert_eq!(
+            resolve_launcher_category_order(&dev),
+            (
+                "android.intent.category.LEANBACK_LAUNCHER",
+                "android.intent.category.LAUNCHER"
+            )
+        );
+
+        dev.form_factor = appdock_android::DeviceFormFactor::Phone;
+        dev.capabilities.has_leanback = false;
+        assert_eq!(
+            resolve_launcher_category_order(&dev),
+            (
+                "android.intent.category.LAUNCHER",
+                "android.intent.category.LEANBACK_LAUNCHER"
+            )
+        );
+    }
+
+    #[tokio::test]
+    #[allow(clippy::unwrap_used, clippy::expect_used)]
+    async fn launch_package_resolves_leanback_on_tv_and_falls_back_to_launcher_for_user() {
+        use appdock_adb::{
+            AdbDeviceEntry, AdbError, AdbResult, AdbServerInfo, AdbTransport, DeviceFeatures,
+            RemoteStat, ShellOutput,
+        };
+        use std::future::Future;
+        use std::path::Path;
+        use std::pin::Pin;
+        use std::sync::Mutex;
+
+        struct MockLaunchAdb {
+            cmds: Mutex<Vec<String>>,
+            leanback_available: bool,
+        }
+
+        impl AdbTransport for MockLaunchAdb {
+            fn ensure_server_ready<'life0, 'async_trait>(
+                &'life0 self,
+            ) -> Pin<Box<dyn Future<Output = AdbResult<AdbServerInfo>> + Send + 'async_trait>>
+            where
+                'life0: 'async_trait,
+                Self: 'async_trait,
+            {
+                Box::pin(async {
+                    Err(AdbError::Protocol {
+                        context: "ensure_server_ready".to_string(),
+                        detail: "unused in launch test".into(),
+                    })
+                })
+            }
+
+            fn list_devices<'life0, 'async_trait>(
+                &'life0 self,
+            ) -> Pin<Box<dyn Future<Output = AdbResult<Vec<AdbDeviceEntry>>> + Send + 'async_trait>>
+            where
+                'life0: 'async_trait,
+                Self: 'async_trait,
+            {
+                Box::pin(async { Ok(Vec::new()) })
+            }
+
+            fn device_features<'life0, 'life1, 'async_trait>(
+                &'life0 self,
+                _serial: &'life1 str,
+            ) -> Pin<Box<dyn Future<Output = AdbResult<DeviceFeatures>> + Send + 'async_trait>>
+            where
+                'life0: 'async_trait,
+                'life1: 'async_trait,
+                Self: 'async_trait,
+            {
+                Box::pin(async { Ok(DeviceFeatures::default()) })
+            }
+
+            fn shell<'life0, 'life1, 'life2, 'async_trait>(
+                &'life0 self,
+                _serial: &'life1 str,
+                command: &'life2 str,
+                _timeout: Option<Duration>,
+                _cancel: CancellationToken,
+            ) -> Pin<Box<dyn Future<Output = AdbResult<ShellOutput>> + Send + 'async_trait>>
+            where
+                'life0: 'async_trait,
+                'life1: 'async_trait,
+                'life2: 'async_trait,
+                Self: 'async_trait,
+            {
+                let cmd_owned = command.to_string();
+                self.cmds.lock().unwrap().push(cmd_owned.clone());
+                let lb = self.leanback_available;
+                Box::pin(async move {
+                    if cmd_owned.contains("getprop ro.serialno") {
+                        return Ok(ShellOutput {
+                            stdout: "S1=TVSER1\nS2=TVSER1\n".into(),
+                            stderr: String::new(),
+                            exit_code: 0,
+                            used_v2: true,
+                        });
+                    }
+                    if cmd_owned.contains("===PRIMARY===") {
+                        let stdout = if lb {
+                            "===PRIMARY===\ncom.netflix.ninja/.MainActivity\n===FALLBACK===\nNo activity found\n"
+                        } else {
+                            "===PRIMARY===\nNo activity found\n===FALLBACK===\ncom.sideload.app/.PhoneMain\n"
+                        };
+                        return Ok(ShellOutput {
+                            stdout: stdout.into(),
+                            stderr: String::new(),
+                            exit_code: 0,
+                            used_v2: true,
+                        });
+                    }
+                    Ok(ShellOutput {
+                        stdout: "Starting: Intent { cmp=ok }\n".into(),
+                        stderr: String::new(),
+                        exit_code: 0,
+                        used_v2: true,
+                    })
+                })
+            }
+
+            fn sync_stat<'life0, 'life1, 'life2, 'async_trait>(
+                &'life0 self,
+                _serial: &'life1 str,
+                _remote_path: &'life2 str,
+            ) -> Pin<Box<dyn Future<Output = AdbResult<Option<RemoteStat>>> + Send + 'async_trait>>
+            where
+                'life0: 'async_trait,
+                'life1: 'async_trait,
+                'life2: 'async_trait,
+                Self: 'async_trait,
+            {
+                Box::pin(async { Ok(None) })
+            }
+
+            fn sync_send_file<'life0, 'life1, 'life2, 'life3, 'async_trait>(
+                &'life0 self,
+                _serial: &'life1 str,
+                _local_path: &'life2 Path,
+                _remote_path: &'life3 str,
+                _mode: u32,
+                _cancel: CancellationToken,
+            ) -> Pin<Box<dyn Future<Output = AdbResult<u64>> + Send + 'async_trait>>
+            where
+                'life0: 'async_trait,
+                'life1: 'async_trait,
+                'life2: 'async_trait,
+                'life3: 'async_trait,
+                Self: 'async_trait,
+            {
+                Box::pin(async { Ok(0) })
+            }
+
+            fn sync_recv_file<'life0, 'life1, 'life2, 'life3, 'async_trait>(
+                &'life0 self,
+                _serial: &'life1 str,
+                _remote_path: &'life2 str,
+                _local_path: &'life3 Path,
+                _cancel: CancellationToken,
+            ) -> Pin<Box<dyn Future<Output = AdbResult<u64>> + Send + 'async_trait>>
+            where
+                'life0: 'async_trait,
+                'life1: 'async_trait,
+                'life2: 'async_trait,
+                'life3: 'async_trait,
+                Self: 'async_trait,
+            {
+                Box::pin(async { Ok(0) })
+            }
+        }
+
+        let tv = appdock_android::DeviceFingerprint {
+            transport_serial: "192.168.1.90:5555".into(),
+            physical_serial: "TVSER1".into(),
+            display_name: "Google TV".into(),
+            manufacturer: "Google".into(),
+            brand: "google".into(),
+            model: "Chromecast".into(),
+            market_name: None,
+            android_release: "12".into(),
+            sdk_int: 31,
+            build_fingerprint: String::new(),
+            build_display_id: String::new(),
+            locale: "en-US".into(),
+            rom_family: appdock_android::RomFamily::GenericAosp,
+            form_factor: appdock_android::DeviceFormFactor::GoogleTv,
+            capabilities: appdock_android::DeviceCapabilities {
+                has_leanback: true,
+                ..appdock_android::DeviceCapabilities::default()
+            },
+            battery_percent: None,
+            connection: appdock_adb::AdbConnectionKind::WifiTcpIp,
+        };
+
+        // 1. TV Leanback app launches via LEANBACK_LAUNCHER scoped to user 10
+        let leanback_adb = MockLaunchAdb {
+            cmds: Mutex::new(Vec::new()),
+            leanback_available: true,
+        };
+        let netflix = PackageId::parse("com.netflix.ninja").unwrap();
+        launch_package(&leanback_adb, &tv, 10, &netflix, CancellationToken::new())
+            .await
+            .unwrap();
+        let leanback_cmds = leanback_adb.cmds.lock().unwrap().clone();
+        assert!(
+            leanback_cmds[1].contains("LEANBACK_LAUNCHER")
+                && leanback_cmds[1].contains("--user 10"),
+            "must query LEANBACK_LAUNCHER first for user 10"
+        );
+        assert_eq!(
+            leanback_cmds[2],
+            "am start --user 10 -n com.netflix.ninja/.MainActivity"
+        );
+
+        // 2. Sideloaded non-Leanback app on TV falls back cleanly to standard LAUNCHER
+        let fallback_adb = MockLaunchAdb {
+            cmds: Mutex::new(Vec::new()),
+            leanback_available: false,
+        };
+        let sideload = PackageId::parse("com.sideload.app").unwrap();
+        launch_package(&fallback_adb, &tv, 0, &sideload, CancellationToken::new())
+            .await
+            .unwrap();
+        let fallback_cmds = fallback_adb.cmds.lock().unwrap().clone();
+        assert_eq!(
+            fallback_cmds[2],
+            "am start --user 0 -n com.sideload.app/.PhoneMain"
+        );
     }
 
     #[test]

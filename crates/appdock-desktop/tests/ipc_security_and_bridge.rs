@@ -45,6 +45,8 @@ struct MockAdbState {
     fail_inspect: bool,
     drop_on_pkg: Option<String>,
     device_online: bool,
+    transport_id: Option<String>,
+    probe_calls: usize,
     tcpip_ports: Vec<u16>,
     track_tx: broadcast::Sender<String>,
 }
@@ -127,6 +129,8 @@ impl MockAdbState {
             fail_inspect: false,
             drop_on_pkg: None,
             device_online: true,
+            transport_id: None,
+            probe_calls: 0,
             tcpip_ports: Vec::new(),
             track_tx,
         }
@@ -136,10 +140,17 @@ impl MockAdbState {
         if !self.device_online {
             return String::new();
         }
-        format!(
-            "{} device product:CPH2251 model:CPH2251 device:OP4F57L1\n",
-            self.transport_serial
-        )
+        if let Some(ref tid) = self.transport_id {
+            format!(
+                "{} device product:CPH2251 model:CPH2251 device:OP4F57L1 transport_id:{tid}\n",
+                self.transport_serial
+            )
+        } else {
+            format!(
+                "{} device product:CPH2251 model:CPH2251 device:OP4F57L1\n",
+                self.transport_serial
+            )
+        }
     }
 }
 
@@ -225,6 +236,7 @@ fn handle_shell(st: &Arc<Mutex<MockAdbState>>, cmd: &str) -> Option<(String, u8,
         return Some((format!("S1={s}\nS2={s}\n"), 0, 0));
     }
     if cmd.contains("ro.product.manufacturer") {
+        guard.probe_calls += 1;
         let out = format!(
             "SERIAL={}\nBOOTSER={}\nMFR=OPPO\nBRAND=OPPO\nMODEL=CPH2251\nMKT=OPPO Reno6 5G\nOPPO_MKT=OPPO Reno6 5G\nREL=13\nSDK=33\nFP=OPPO/CPH2251/OP4F57L1:13/TP1A/1:user/release-keys\nDISP=CPH2251_11_F.45\nLOCALE=vi-VN\nCOLOROS=V13.1\nlevel: 85\n",
             guard.physical_serial, guard.physical_serial
@@ -1479,4 +1491,40 @@ async fn smart_lag_doctor_excludes_locked_apps_live_ad_trap_emits_and_stops_and_
             .any(|i| i["packageId"] == "com.facebook.system"),
         "OTA Bloatware Guard must detect com.facebook.system returning to Enabled"
     );
+}
+
+#[tokio::test]
+async fn device_fingerprint_cache_reuses_within_session_and_invalidates_on_reconnect() {
+    let mock = Arc::new(Mutex::new(MockAdbState::new()));
+    mock.lock().unwrap().transport_id = Some("10".into());
+
+    let port = spawn_mock_adb(Arc::clone(&mock)).await;
+    let client = Arc::new(AdbClient::new(
+        format!("127.0.0.1:{port}"),
+        None,
+        AdbLimits::default(),
+    ));
+    let dir = tempfile::tempdir().unwrap();
+    let store = AppDockStore::open(&dir.path().join("cache.db")).unwrap();
+    let classify = ClassificationEngine::with_cleanroom_baseline().unwrap();
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let sink: Arc<dyn EventSink> = Arc::new(RecordingSink { tx });
+
+    let ctrl = DesktopController::spawn_for_tests(client, store, classify, None, sink);
+
+    // 1. Initial refresh probes device fingerprint once (transport_id = 10)
+    ctrl.send(BackendCmd::RefreshDevices).unwrap();
+    let _ = wait_event(&mut rx, "appdock://packages-loaded").await;
+    assert_eq!(mock.lock().unwrap().probe_calls, 1);
+
+    // 2. Repeated refresh within same uninterrupted session reuses cached fingerprint (0 extra probe!)
+    ctrl.send(BackendCmd::RefreshDevices).unwrap();
+    let _ = wait_event(&mut rx, "appdock://packages-loaded").await;
+    assert_eq!(mock.lock().unwrap().probe_calls, 1);
+
+    // 3. Reconnect assigns new ADB transport_id = 11 -> cache MUST invalidate and re-probe!
+    mock.lock().unwrap().transport_id = Some("11".into());
+    ctrl.send(BackendCmd::RefreshDevices).unwrap();
+    let _ = wait_event(&mut rx, "appdock://packages-loaded").await;
+    assert_eq!(mock.lock().unwrap().probe_calls, 2);
 }

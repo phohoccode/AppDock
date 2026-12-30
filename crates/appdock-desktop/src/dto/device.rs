@@ -2,8 +2,8 @@
 
 use appdock_adb::{AdbConnectionKind, AdbServerInfo, WirelessAdbService, WirelessServiceKind};
 use appdock_android::{
-    AndroidUser, DeviceFingerprint, DeviceRiskSignals, LogicalDevice, PackageStorageBytes,
-    StorageOverview,
+    AndroidUser, DeviceCapabilities, DeviceFingerprint, DeviceRiskSignals, LogicalDevice,
+    PackageStorageBytes, StorageOverview,
 };
 use appdock_core::{CuratedProfileSummary, UpdateCheckResult};
 use appdock_safety::DynamicProtectionSnapshot;
@@ -28,6 +28,45 @@ impl From<&AdbServerInfo> for ServerInfoDto {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[allow(clippy::struct_excessive_bools)]
+pub struct DeviceCapabilitiesDto {
+    pub features_probed: bool,
+    pub has_leanback: bool,
+    pub has_live_tv: bool,
+    pub has_tv_tuner: bool,
+    pub has_hdmi_cec: bool,
+    pub has_touchscreen: bool,
+    pub has_telephony: bool,
+    pub has_camera: bool,
+    pub has_ethernet: bool,
+    pub has_battery: Option<bool>,
+    pub supports_wireless_adb_tls: Option<bool>,
+    pub supports_qr_pairing: Option<bool>,
+    pub supports_private_dns: Option<bool>,
+}
+
+impl From<&DeviceCapabilities> for DeviceCapabilitiesDto {
+    fn from(c: &DeviceCapabilities) -> Self {
+        Self {
+            features_probed: c.features_probed,
+            has_leanback: c.has_leanback,
+            has_live_tv: c.has_live_tv,
+            has_tv_tuner: c.has_tv_tuner,
+            has_hdmi_cec: c.has_hdmi_cec,
+            has_touchscreen: c.has_touchscreen,
+            has_telephony: c.has_telephony,
+            has_camera: c.has_camera,
+            has_ethernet: c.has_ethernet,
+            has_battery: c.has_battery,
+            supports_wireless_adb_tls: c.supports_wireless_adb_tls,
+            supports_qr_pairing: c.supports_qr_pairing,
+            supports_private_dns: c.supports_private_dns,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct DeviceDto {
     pub physical_serial: String,
     pub transport_serial: String,
@@ -37,6 +76,9 @@ pub struct DeviceDto {
     pub android_release: String,
     pub sdk_int: u32,
     pub connection: &'static str,
+    pub form_factor: &'static str,
+    pub is_tv_environment: bool,
+    pub capabilities: DeviceCapabilitiesDto,
 }
 
 impl From<&DeviceFingerprint> for DeviceDto {
@@ -55,6 +97,9 @@ impl From<&DeviceFingerprint> for DeviceDto {
             android_release: d.android_release.clone(),
             sdk_int: d.sdk_int,
             connection,
+            form_factor: d.form_factor.as_str(),
+            is_tv_environment: d.is_tv_environment(),
+            capabilities: DeviceCapabilitiesDto::from(&d.capabilities),
         }
     }
 }

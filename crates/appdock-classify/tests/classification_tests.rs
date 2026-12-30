@@ -1,11 +1,13 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use appdock_adb::AdbConnectionKind;
-use appdock_android::{DeviceFingerprint, PackageId, RomFamily};
+use appdock_android::{
+    DeviceCapabilities, DeviceFingerprint, DeviceFormFactor, PackageId, RomFamily,
+};
 use appdock_classify::{
     ClassificationConfidence, ClassificationEngine, ClassificationSource, ClassificationTier,
     ClassifyError, ExternalUadFeed, MAX_EXTERNAL_FEED_BYTES, catalog::CleanRoomCatalog,
-    load_cleanroom_baseline,
+    catalog::load_cleanroom_tv_catalog, load_cleanroom_baseline,
 };
 use appdock_safety::{DynamicProtectionSnapshot, ProbeHealth};
 use std::collections::BTreeSet;
@@ -31,6 +33,8 @@ fn sample_device(
         build_display_id: "TP1A.1".into(),
         locale: "en-US".into(),
         rom_family,
+        form_factor: DeviceFormFactor::Phone,
+        capabilities: DeviceCapabilities::default(),
         battery_percent: Some(85),
     }
 }
@@ -97,9 +101,10 @@ fn precedence_dynamic_protection_overrides_catalog_and_external_feed() {
             ime_verified: true,
             webview_verified: true,
             device_policy_verified: true,
-            notes: vec![],
+            ..ProbeHealth::default()
         },
         round_trips: 1,
+        ..DynamicProtectionSnapshot::default()
     };
 
     // Active IME overridden to Unsafe + safety_locked despite UAD-NG saying Recommended.
@@ -404,4 +409,67 @@ fn conservative_baseline_overrides_risky_uad_recommended_entries() {
         comm.source,
         ClassificationSource::ExternalUadNgFeed { .. }
     ));
+}
+
+#[test]
+fn tv_catalog_is_apache_cleanroom_conservative_and_locks_tv_core_packages() {
+    let tv_cat = load_cleanroom_tv_catalog().expect("TV catalog must load");
+    assert_eq!(tv_cat.license, "Apache-2.0");
+    assert!(tv_cat.len() >= 30);
+
+    let engine = ClassificationEngine::with_cleanroom_baseline().unwrap();
+    let mut gtv = sample_device("Sony", "Sony", RomFamily::GenericAosp, 31);
+    gtv.form_factor = DeviceFormFactor::GoogleTv;
+    gtv.capabilities.has_leanback = true;
+
+    // Hard-blocked TV core services MUST be safety_locked & Unsafe on TV
+    for core_tv in [
+        "com.android.tv.settings",
+        "com.android.bluetooth",
+        "com.android.providers.tv",
+        "com.google.android.gms",
+        "com.google.android.tv.remote.service",
+    ] {
+        let res = engine.classify(&pkg(core_tv), &gtv, None);
+        assert!(res.safety_locked, "{core_tv} must be safety_locked on TV");
+        assert_eq!(res.tier, ClassificationTier::Unsafe);
+    }
+
+    // OEM launchers, PatchWall, HDMI, remote & core services MUST NEVER be Recommended
+    for guarded in [
+        "com.mitv.tvhome",
+        "com.sony.dtv.tvx",
+        "com.sony.dtv.braviasyncservice",
+        "com.sony.dtv.rcsettings",
+        "com.tcl.tv",
+        "com.nvidia.shield.remote.server",
+        "org.droidtv.playtv",
+        "com.droidlogic.tvinput",
+    ] {
+        let res = engine.classify(&pkg(guarded), &gtv, None);
+        assert_ne!(
+            res.tier,
+            ClassificationTier::Recommended,
+            "{guarded} must never be marked Recommended"
+        );
+        assert_ne!(
+            res.tier,
+            ClassificationTier::Optional,
+            "{guarded} must never be marked Optional"
+        );
+    }
+
+    // Preloaded streaming apps are Optional (never blindly Recommended)
+    let netflix = engine.classify(&pkg("com.netflix.ninja"), &gtv, None);
+    assert_eq!(netflix.tier, ClassificationTier::Optional);
+
+    // Verified retail demo & telemetry are Recommended
+    let demo = engine.classify(&pkg("com.sony.dtv.demomode"), &gtv, None);
+    assert_eq!(demo.tier, ClassificationTier::Recommended);
+    let nv_fb = engine.classify(&pkg("com.nvidia.feedback"), &gtv, None);
+    assert_eq!(nv_fb.tier, ClassificationTier::Recommended);
+
+    // Unknown TV package stays Unknown (never treated as safe)
+    let unk = engine.classify(&pkg("com.unknown.tvbox.mysteryservice"), &gtv, None);
+    assert_eq!(unk.tier, ClassificationTier::Unknown);
 }

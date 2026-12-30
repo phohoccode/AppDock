@@ -20,15 +20,26 @@ pub struct ProbeHealth {
     pub ime_verified: bool,
     pub webview_verified: bool,
     pub device_policy_verified: bool,
+    #[serde(default)]
+    pub tv_probes_requested: bool,
+    #[serde(default)]
+    pub settings_verified: bool,
+    #[serde(default)]
+    pub tv_services_verified: bool,
     pub notes: Vec<String>,
 }
 
 impl ProbeHealth {
     pub fn all_mandatory_verified(&self) -> bool {
-        self.launcher_verified
+        let base = self.launcher_verified
             && self.ime_verified
             && self.webview_verified
-            && self.device_policy_verified
+            && self.device_policy_verified;
+        if self.tv_probes_requested {
+            base && self.settings_verified && self.tv_services_verified
+        } else {
+            base
+        }
     }
 
     pub fn unverified_domains(&self) -> Vec<&'static str> {
@@ -44,6 +55,14 @@ impl ProbeHealth {
         }
         if !self.device_policy_verified {
             out.push("Device/Profile Owner (MDM)");
+        }
+        if self.tv_probes_requested {
+            if !self.settings_verified {
+                out.push("TV System Settings");
+            }
+            if !self.tv_services_verified {
+                out.push("TV Input / Bluetooth Remote Services");
+            }
         }
         out
     }
@@ -64,6 +83,14 @@ pub struct DynamicProtectionSnapshot {
     pub default_dialers: BTreeSet<PackageId>,
     pub default_sms_apps: BTreeSet<PackageId>,
     pub accessibility_packages: BTreeSet<PackageId>,
+    #[serde(default)]
+    pub active_settings: Option<PackageId>,
+    #[serde(default)]
+    pub tv_input_services: BTreeSet<PackageId>,
+    #[serde(default)]
+    pub bluetooth_remote_services: BTreeSet<PackageId>,
+    #[serde(default)]
+    pub setup_wizard_packages: BTreeSet<PackageId>,
     pub health: ProbeHealth,
     pub round_trips: u32,
 }
@@ -75,12 +102,27 @@ impl DynamicProtectionSnapshot {
 }
 
 /// Executes a single batched read-only shell probe to capture all dynamic protection state
-/// for `(serial, user_id)`.
+/// for `(serial, user_id)` (standard phone/tablet path — zero TV-specific overhead).
 pub async fn probe_dynamic_protections<T: AdbTransport + ?Sized>(
     transport: &T,
     serial: &str,
     user_id: u32,
     sdk_int: u32,
+    cancel: CancellationToken,
+) -> SafetyResult<DynamicProtectionSnapshot> {
+    probe_dynamic_protections_for_device(transport, serial, user_id, sdk_int, false, cancel).await
+}
+
+/// Executes a single batched read-only shell probe to capture dynamic protection state,
+/// running TV-specific probes (`LEANBACK_HOME`, active `SETTINGS`, TV Input Framework services,
+/// Bluetooth remote host services, Setup Wizard) ONLY when `include_tv_probes` is `true` so
+/// regular Android phones incur zero extra latency.
+pub async fn probe_dynamic_protections_for_device<T: AdbTransport + ?Sized>(
+    transport: &T,
+    serial: &str,
+    user_id: u32,
+    sdk_int: u32,
+    include_tv_probes: bool,
     cancel: CancellationToken,
 ) -> SafetyResult<DynamicProtectionSnapshot> {
     let user_flag = if sdk_int == 0 || sdk_int >= 21 {
@@ -98,6 +140,18 @@ pub async fn probe_dynamic_protections<T: AdbTransport + ?Sized>(
         String::new()
     };
 
+    let tv_part = if include_tv_probes {
+        format!(
+            "; echo ===LEANBACK_HOME===; cmd package query-activities --brief{user_flag} -a android.intent.action.MAIN -c android.intent.category.LEANBACK_HOME 2>/dev/null; \
+             echo ===SETTINGS_ACTIVE===; cmd package resolve-activity --brief{user_flag} -a android.settings.SETTINGS 2>/dev/null; \
+             echo ===TV_INPUT===; cmd package query-services --brief{user_flag} -a android.media.tv.TvInputService 2>/dev/null; \
+             echo ===BT_REMOTE===; cmd package query-services --brief{user_flag} -a android.bluetooth.IBluetooth 2>/dev/null; cmd package query-services --brief{user_flag} -a android.bluetooth.IBluetoothManager 2>/dev/null; \
+             echo ===SETUP_WIZARD===; cmd package resolve-activity --brief{user_flag} -a android.intent.action.DEVICE_INITIALIZATION_WIZARD 2>/dev/null"
+        )
+    } else {
+        String::new()
+    };
+
     let cmd = format!(
         "echo ===HOME_ACTIVE===; cmd package resolve-activity --brief{user_flag} -a android.intent.action.MAIN -c android.intent.category.HOME 2>/dev/null; \
          echo ===HOME_ALL===; cmd package query-activities --brief{user_flag} -a android.intent.action.MAIN -c android.intent.category.HOME 2>/dev/null; \
@@ -106,17 +160,28 @@ pub async fn probe_dynamic_protections<T: AdbTransport + ?Sized>(
          echo ===WEBVIEW===; dumpsys webviewupdate 2>/dev/null; \
          echo ===DEVPOLICY===; dumpsys device_policy 2>/dev/null; \
          {role_part}\
-         echo ===ACCESSIBILITY===; settings get{user_flag} secure enabled_accessibility_services 2>/dev/null"
+         echo ===ACCESSIBILITY===; settings get{user_flag} secure enabled_accessibility_services 2>/dev/null\
+         {tv_part}"
     );
 
     let out = transport.shell(serial, &cmd, None, cancel).await?;
-    let mut snap = parse_dynamic_protection_probe(user_id, &out.stdout);
+    let mut snap =
+        parse_dynamic_protection_probe_with_options(user_id, &out.stdout, include_tv_probes);
     snap.round_trips = 1;
     Ok(snap)
 }
 
 /// Pure deterministic parser for [`probe_dynamic_protections`] stdout.
 pub fn parse_dynamic_protection_probe(user_id: u32, raw: &str) -> DynamicProtectionSnapshot {
+    parse_dynamic_protection_probe_with_options(user_id, raw, false)
+}
+
+/// Pure deterministic parser supporting optional TV-specific dynamic protection sections.
+pub fn parse_dynamic_protection_probe_with_options(
+    user_id: u32,
+    raw: &str,
+    tv_probes_requested: bool,
+) -> DynamicProtectionSnapshot {
     #[derive(Clone, Copy)]
     enum Sec {
         None,
@@ -129,6 +194,11 @@ pub fn parse_dynamic_protection_probe(user_id: u32, raw: &str) -> DynamicProtect
         Dialer,
         Sms,
         Accessibility,
+        LeanbackHome,
+        SettingsActive,
+        TvInput,
+        BtRemote,
+        SetupWizard,
     }
 
     let mut sec = Sec::None;
@@ -139,6 +209,8 @@ pub fn parse_dynamic_protection_probe(user_id: u32, raw: &str) -> DynamicProtect
 
     let mut saw_webview_header = false;
     let mut saw_devpolicy_header = false;
+    let mut saw_tv_input_marker = false;
+    let mut saw_bt_remote_marker = false;
     let mut in_device_owner_block = false;
     let mut in_profile_owner_block = false;
 
@@ -183,6 +255,28 @@ pub fn parse_dynamic_protection_probe(user_id: u32, raw: &str) -> DynamicProtect
                 sec = Sec::Accessibility;
                 continue;
             }
+            "===LEANBACK_HOME===" => {
+                sec = Sec::LeanbackHome;
+                continue;
+            }
+            "===SETTINGS_ACTIVE===" => {
+                sec = Sec::SettingsActive;
+                continue;
+            }
+            "===TV_INPUT===" => {
+                saw_tv_input_marker = true;
+                sec = Sec::TvInput;
+                continue;
+            }
+            "===BT_REMOTE===" => {
+                saw_bt_remote_marker = true;
+                sec = Sec::BtRemote;
+                continue;
+            }
+            "===SETUP_WIZARD===" => {
+                sec = Sec::SetupWizard;
+                continue;
+            }
             _ => {}
         }
 
@@ -200,9 +294,34 @@ pub fn parse_dynamic_protection_probe(user_id: u32, raw: &str) -> DynamicProtect
                     snap.all_launchers.insert(pkg);
                 }
             }
-            Sec::HomeAll => {
+            Sec::HomeAll | Sec::LeanbackHome => {
                 if let Some(pkg) = extract_component_package(t) {
+                    if matches!(sec, Sec::LeanbackHome) && snap.active_launcher.is_none() {
+                        snap.active_launcher = Some(pkg.clone());
+                    }
                     snap.all_launchers.insert(pkg);
+                }
+            }
+            Sec::SettingsActive => {
+                if snap.active_settings.is_none()
+                    && let Some(pkg) = extract_component_package(t)
+                {
+                    snap.active_settings = Some(pkg);
+                }
+            }
+            Sec::TvInput => {
+                if let Some(pkg) = extract_component_package(t) {
+                    snap.tv_input_services.insert(pkg);
+                }
+            }
+            Sec::BtRemote => {
+                if let Some(pkg) = extract_component_package(t) {
+                    snap.bluetooth_remote_services.insert(pkg);
+                }
+            }
+            Sec::SetupWizard => {
+                if let Some(pkg) = extract_component_package(t) {
+                    snap.setup_wizard_packages.insert(pkg);
                 }
             }
             Sec::ImeActive => {
@@ -329,6 +448,23 @@ pub fn parse_dynamic_protection_probe(user_id: u32, raw: &str) -> DynamicProtect
         snap.health.notes.push(
             "Could not verify Device/Profile Owner state via dumpsys device_policy".to_string(),
         );
+    }
+
+    snap.health.tv_probes_requested = tv_probes_requested;
+    if tv_probes_requested {
+        snap.health.settings_verified = snap.active_settings.is_some();
+        if !snap.health.settings_verified {
+            snap.health
+                .notes
+                .push("Could not verify active TV System Settings package".to_string());
+        }
+        snap.health.tv_services_verified = saw_tv_input_marker && saw_bt_remote_marker;
+        if !snap.health.tv_services_verified {
+            snap.health.notes.push(
+                "Could not verify TV Input Framework and Bluetooth Remote host services"
+                    .to_string(),
+            );
+        }
     }
 
     snap

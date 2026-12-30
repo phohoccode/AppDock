@@ -39,6 +39,8 @@ pub struct ScannedPackage {
     pub apk_size_bytes: Option<u64>,
     #[serde(default)]
     pub has_launcher: bool,
+    #[serde(default)]
+    pub has_leanback_launcher: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -90,7 +92,8 @@ pub async fn scan_packages_for_user<T: AdbTransport + ?Sized>(
          echo ===INST===; pm list packages{user_flag}; \
          echo ===DIS===; pm list packages -d{user_flag}; \
          echo ===SYS===; pm list packages -s -u{user_flag}; \
-         echo ===LAUNCHER===; cmd package query-activities{user_flag} -a android.intent.action.MAIN -c android.intent.category.LAUNCHER 2>/dev/null"
+         echo ===LAUNCHER===; cmd package query-activities{user_flag} -a android.intent.action.MAIN -c android.intent.category.LAUNCHER 2>/dev/null; \
+         echo ===LEANBACK===; cmd package query-activities{user_flag} -a android.intent.action.MAIN -c android.intent.category.LEANBACK_LAUNCHER 2>/dev/null"
     );
 
     let out = transport
@@ -215,6 +218,7 @@ pub fn parse_package_scan_output(raw: &str) -> (Vec<ScannedPackage>, Vec<String>
         Dis,
         Sys,
         Launcher,
+        Leanback,
     }
 
     let mut section = Section::None;
@@ -224,6 +228,7 @@ pub fn parse_package_scan_output(raw: &str) -> (Vec<ScannedPackage>, Vec<String>
     let mut dis_set: HashSet<String> = HashSet::new();
     let mut sys_set: HashSet<String> = HashSet::new();
     let mut launcher_set: HashSet<String> = HashSet::new();
+    let mut leanback_set: HashSet<String> = HashSet::new();
     let mut skipped_nonstandard = 0usize;
 
     for line in raw.lines() {
@@ -253,14 +258,22 @@ pub fn parse_package_scan_output(raw: &str) -> (Vec<ScannedPackage>, Vec<String>
                 section = Section::Launcher;
                 continue;
             }
+            "===LEANBACK===" => {
+                section = Section::Leanback;
+                continue;
+            }
             _ => {}
         }
 
-        if matches!(section, Section::Launcher) {
+        if matches!(section, Section::Launcher | Section::Leanback) {
             if let Some(pkg_name) = trimmed.strip_prefix("packageName=") {
                 let clean = pkg_name.trim();
                 if !clean.is_empty() {
-                    launcher_set.insert(clean.to_string());
+                    if matches!(section, Section::Launcher) {
+                        launcher_set.insert(clean.to_string());
+                    } else {
+                        leanback_set.insert(clean.to_string());
+                    }
                 }
             }
             continue;
@@ -271,7 +284,7 @@ pub fn parse_package_scan_output(raw: &str) -> (Vec<ScannedPackage>, Vec<String>
         };
 
         match section {
-            Section::None | Section::Launcher => {}
+            Section::None | Section::Launcher | Section::Leanback => {}
             Section::AllU => {
                 // Format: `/path/to/base.apk=com.example.pkg` (path itself may contain `=`).
                 if let Some((apk_path, pkg_name)) = body.rsplit_once('=') {
@@ -309,7 +322,8 @@ pub fn parse_package_scan_output(raw: &str) -> (Vec<ScannedPackage>, Vec<String>
         .into_iter()
         .map(|(package_id, base_apk_path)| {
             let name = package_id.as_str();
-            let has_launcher = launcher_set.contains(name);
+            let has_leanback_launcher = leanback_set.contains(name);
+            let has_launcher = launcher_set.contains(name) || has_leanback_launcher;
             let (origin, state) = classify_package(
                 &base_apk_path,
                 PackageListMembership {
@@ -326,6 +340,7 @@ pub fn parse_package_scan_output(raw: &str) -> (Vec<ScannedPackage>, Vec<String>
                 base_apk_path,
                 apk_size_bytes: None,
                 has_launcher,
+                has_leanback_launcher,
             }
         })
         .collect();
@@ -450,5 +465,56 @@ package:com.oem.removed
             by_id["com.oem.removed"].state,
             PackageInstallState::UninstalledForUser
         );
+    }
+
+    #[test]
+    fn deduplicates_standard_and_leanback_launchers_and_preserves_non_launcher_apps() {
+        let sample = "\
+===ALL_U===
+package:/data/app/com.netflix.ninja/base.apk=com.netflix.ninja
+package:/data/app/com.both.app/base.apk=com.both.app
+package:/data/app/com.phone.only/base.apk=com.phone.only
+package:/system/priv-app/TvRemote/TvRemote.apk=com.google.android.tv.remote.service
+===USER3===
+package:com.netflix.ninja
+package:com.both.app
+package:com.phone.only
+===INST===
+package:com.netflix.ninja
+package:com.both.app
+package:com.phone.only
+package:com.google.android.tv.remote.service
+===DIS===
+===SYS===
+package:com.google.android.tv.remote.service
+===LAUNCHER===
+  Activity #0:
+    packageName=com.both.app
+  Activity #1:
+    packageName=com.phone.only
+===LEANBACK===
+  Activity #0:
+    packageName=com.netflix.ninja
+  Activity #1:
+    packageName=com.both.app
+";
+        let (pkgs, warnings) = parse_package_scan_output(sample);
+        assert_eq!(warnings.len(), 0);
+        assert_eq!(pkgs.len(), 4);
+        let by_id: HashMap<&str, &ScannedPackage> =
+            pkgs.iter().map(|p| (p.package_id.as_str(), p)).collect();
+
+        // Leanback-only TV app
+        assert!(by_id["com.netflix.ninja"].has_launcher);
+        assert!(by_id["com.netflix.ninja"].has_leanback_launcher);
+        // Appears in both LAUNCHER and LEANBACK_LAUNCHER -> deduplicated to 1 entry
+        assert!(by_id["com.both.app"].has_launcher);
+        assert!(by_id["com.both.app"].has_leanback_launcher);
+        // Standard launcher only
+        assert!(by_id["com.phone.only"].has_launcher);
+        assert!(!by_id["com.phone.only"].has_leanback_launcher);
+        // Background service with neither launcher
+        assert!(!by_id["com.google.android.tv.remote.service"].has_launcher);
+        assert!(!by_id["com.google.android.tv.remote.service"].has_leanback_launcher);
     }
 }

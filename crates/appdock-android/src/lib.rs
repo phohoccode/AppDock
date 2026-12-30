@@ -20,7 +20,8 @@ pub use details::{
     parse_appops_output, parse_dumpsys_package, parse_standby_bucket,
 };
 pub use device::{
-    DeviceFingerprint, LogicalDevice, RomFamily, deduplicate_devices, probe_device_fingerprint,
+    DeviceCapabilities, DeviceFingerprint, DeviceFormFactor, LogicalDevice, RomFamily,
+    deduplicate_devices, probe_device_fingerprint,
 };
 pub use error::{AndroidError, AndroidResult};
 pub use metadata::{

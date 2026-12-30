@@ -99,6 +99,8 @@ fn mock_device(
         build_display_id: "TP1A.1".into(),
         locale: "en-US".into(),
         rom_family: rom,
+        form_factor: appdock_android::DeviceFormFactor::Phone,
+        capabilities: appdock_android::DeviceCapabilities::default(),
         battery_percent: Some(90),
         connection: AdbConnectionKind::Usb,
     }
@@ -765,6 +767,7 @@ async fn debloat_profile_portability_warnings_and_mandatory_safety_revalidation(
             base_apk_path: "/system/app/Bloat/Bloat.apk".into(),
             apk_size_bytes: None,
             has_launcher: false,
+            has_leanback_launcher: false,
         },
         ScannedPackage {
             package_id: PackageId::parse("com.android.systemui").unwrap(),
@@ -773,6 +776,7 @@ async fn debloat_profile_portability_warnings_and_mandatory_safety_revalidation(
             base_apk_path: "/system/priv-app/SystemUI/SystemUI.apk".into(),
             apk_size_bytes: None,
             has_launcher: false,
+            has_leanback_launcher: false,
         },
         ScannedPackage {
             package_id: PackageId::parse("com.google.ime").unwrap(),
@@ -781,6 +785,7 @@ async fn debloat_profile_portability_warnings_and_mandatory_safety_revalidation(
             base_apk_path: "/system/app/Gboard/Gboard.apk".into(),
             apk_size_bytes: None,
             has_launcher: false,
+            has_leanback_launcher: false,
         },
     ];
 
@@ -873,6 +878,7 @@ fn emergency_recovery_scripts_scope_user_and_exclude_user_apps() {
             base_apk_path: "/system/app/Market/base.apk".into(),
             apk_size_bytes: None,
             has_launcher: false,
+            has_leanback_launcher: false,
         },
         ScannedPackage {
             package_id: PackageId::parse("com.facebook.system").unwrap(),
@@ -881,6 +887,7 @@ fn emergency_recovery_scripts_scope_user_and_exclude_user_apps() {
             base_apk_path: "/system/app/Fb/base.apk".into(),
             apk_size_bytes: None,
             has_launcher: false,
+            has_leanback_launcher: false,
         },
         ScannedPackage {
             package_id: PackageId::parse("com.user.game").unwrap(),
@@ -889,6 +896,7 @@ fn emergency_recovery_scripts_scope_user_and_exclude_user_apps() {
             base_apk_path: "/data/app/Game/base.apk".into(),
             apk_size_bytes: None,
             has_launcher: false,
+            has_leanback_launcher: false,
         },
     ];
 

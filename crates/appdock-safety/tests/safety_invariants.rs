@@ -2,12 +2,14 @@
 
 use appdock_adb::AdbConnectionKind;
 use appdock_android::{
-    DeviceFingerprint, PackageId, PackageInstallState, PackageOrigin, RomFamily, ScannedPackage,
+    DeviceCapabilities, DeviceFingerprint, DeviceFormFactor, PackageId, PackageInstallState,
+    PackageOrigin, RomFamily, ScannedPackage,
 };
 use appdock_safety::{
     BlockReason, DynamicProtectionSnapshot, OperationTarget, PackageAction, PlanItemRequest,
     PlanRequest, ProbeHealth, Reversibility, SafetyEngine, SafetyError, SafetyMode, SafetyWarning,
     UserAcknowledgments, parse_dynamic_protection_probe,
+    parse_dynamic_protection_probe_with_options,
 };
 use jiff::Timestamp;
 use std::collections::BTreeSet;
@@ -27,6 +29,8 @@ fn sample_device(rom: RomFamily) -> DeviceFingerprint {
         build_display_id: "UP1A".into(),
         locale: "vi-VN".into(),
         rom_family: rom,
+        form_factor: DeviceFormFactor::Phone,
+        capabilities: DeviceCapabilities::default(),
         battery_percent: Some(90),
         connection: AdbConnectionKind::Usb,
     }
@@ -55,6 +59,7 @@ fn pkg(id: &str, origin: PackageOrigin, state: PackageInstallState) -> ScannedPa
         base_apk_path: base,
         apk_size_bytes: Some(1024),
         has_launcher: false,
+        has_leanback_launcher: false,
     }
 }
 
@@ -84,9 +89,10 @@ fn healthy_dynamic(user_id: u32) -> DynamicProtectionSnapshot {
             ime_verified: true,
             webview_verified: true,
             device_policy_verified: true,
-            notes: Vec::new(),
+            ..ProbeHealth::default()
         },
         round_trips: 1,
+        ..DynamicProtectionSnapshot::default()
     }
 }
 
@@ -432,5 +438,168 @@ fn rejects_mismatched_device_serial_or_user_id_and_stale_plan() {
     assert!(matches!(
         plan.check_freshness(later),
         Err(SafetyError::StalePlan { .. })
+    ));
+}
+
+#[test]
+fn tv_safety_engine_protects_tv_core_services_by_form_factor_and_capabilities_and_fails_closed() {
+    // Even if form_factor is Unknown, TV capabilities (has_leanback) MUST activate TV Safety!
+    let mut tv_by_cap = sample_device(RomFamily::GenericAosp);
+    tv_by_cap.form_factor = DeviceFormFactor::Unknown;
+    tv_by_cap.capabilities.has_leanback = true;
+    assert!(tv_by_cap.is_tv_environment());
+
+    let tv_probe_raw = "\
+===HOME_ACTIVE===
+com.google.android.apps.tv.launcherx/.home.HomeActivity
+===HOME_ALL===
+com.google.android.apps.tv.launcherx/.home.HomeActivity
+===IME_ACTIVE===
+com.google.android.inputmethod.latin/.LatinIME
+===IME_ALL===
+com.google.android.inputmethod.latin/.LatinIME
+===WEBVIEW===
+Current WebView Update Service state
+  Valid package com.google.android.webview (130.0)
+  Current WebView package (name, version): (com.google.android.webview, 130.0)
+===DEVPOLICY===
+Current Device Policy Manager state:
+===ACCESSIBILITY===
+null
+===LEANBACK_HOME===
+com.google.android.apps.tv.launcherx/.home.HomeActivity
+===SETTINGS_ACTIVE===
+com.oem.custom.tvsettings/.SettingsActivity
+===TV_INPUT===
+com.sony.dtv.hdmiinput/.HdmiTvInputService
+===BT_REMOTE===
+com.oem.remote.bt/.BluetoothRemoteService
+===SETUP_WIZARD===
+com.oem.tv.oobe/.SetupActivity
+";
+    let tv_dyn = parse_dynamic_protection_probe_with_options(0, tv_probe_raw, true);
+    assert!(tv_dyn.health.all_mandatory_verified());
+    assert!(tv_dyn.health.tv_probes_requested);
+
+    let pkgs = vec![
+        pkg(
+            "com.google.android.apps.tv.launcherx",
+            PackageOrigin::System,
+            PackageInstallState::Enabled,
+        ),
+        pkg(
+            "com.android.tv.settings",
+            PackageOrigin::System,
+            PackageInstallState::Enabled,
+        ),
+        pkg(
+            "com.android.bluetooth",
+            PackageOrigin::System,
+            PackageInstallState::Enabled,
+        ),
+        pkg(
+            "com.google.android.gms",
+            PackageOrigin::System,
+            PackageInstallState::Enabled,
+        ),
+        pkg(
+            "com.oem.custom.tvsettings",
+            PackageOrigin::System,
+            PackageInstallState::Enabled,
+        ),
+        pkg(
+            "com.sony.dtv.hdmiinput",
+            PackageOrigin::System,
+            PackageInstallState::Enabled,
+        ),
+        pkg(
+            "com.oem.remote.bt",
+            PackageOrigin::System,
+            PackageInstallState::Enabled,
+        ),
+        pkg(
+            "com.oem.tv.oobe",
+            PackageOrigin::System,
+            PackageInstallState::Enabled,
+        ),
+        pkg(
+            "com.sony.dtv.demomode",
+            PackageOrigin::System,
+            PackageInstallState::Enabled,
+        ),
+    ];
+
+    let req = PlanRequest {
+        target: target(0),
+        mode: SafetyMode::Expert,
+        downgrade_system_uninstall_to_disable: false,
+        max_plan_age_secs: None,
+        items: pkgs
+            .iter()
+            .map(|p| PlanItemRequest {
+                package_id: p.package_id.clone(),
+                action: PackageAction::Disable,
+                known_needed_by: Vec::new(),
+            })
+            .collect(),
+    };
+
+    let plan =
+        SafetyEngine::validate_plan(&req, &tv_by_cap, &pkgs, &tv_dyn, Timestamp::now()).unwrap();
+    assert!(plan.is_tv_environment());
+    // ONLY com.sony.dtv.demomode is allowed; all 8 TV core & dynamic services MUST be blocked even in Expert Mode!
+    assert_eq!(plan.steps().len(), 1);
+    assert_eq!(plan.steps()[0].package_id.as_str(), "com.sony.dtv.demomode");
+    assert_eq!(plan.blocked().len(), 8);
+    assert!(
+        plan.blocked()
+            .iter()
+            .any(|b| b.package_id.as_str() == "com.oem.custom.tvsettings"
+                && b.reason == BlockReason::DynamicActiveSettings)
+    );
+    assert!(
+        plan.blocked()
+            .iter()
+            .any(|b| b.package_id.as_str() == "com.sony.dtv.hdmiinput"
+                && matches!(b.reason, BlockReason::DynamicTvCoreService { .. }))
+    );
+    assert!(
+        plan.blocked()
+            .iter()
+            .any(|b| b.package_id.as_str() == "com.oem.remote.bt"
+                && matches!(b.reason, BlockReason::DynamicTvCoreService { .. }))
+    );
+    assert!(
+        plan.blocked()
+            .iter()
+            .any(|b| b.package_id.as_str() == "com.oem.tv.oobe"
+                && matches!(b.reason, BlockReason::DynamicTvCoreService { .. }))
+    );
+
+    // Fail-closed: if TV device is evaluated with a non-TV probe snapshot (missing TV probes),
+    // even demomode MUST be blocked!
+    let non_tv_dyn = healthy_dynamic(0);
+    let fail_closed_plan = SafetyEngine::validate_plan(
+        &PlanRequest {
+            target: target(0),
+            mode: SafetyMode::Expert,
+            downgrade_system_uninstall_to_disable: false,
+            max_plan_age_secs: None,
+            items: vec![PlanItemRequest {
+                package_id: PackageId::parse("com.sony.dtv.demomode").unwrap(),
+                action: PackageAction::Disable,
+                known_needed_by: Vec::new(),
+            }],
+        },
+        &tv_by_cap,
+        &pkgs,
+        &non_tv_dyn,
+        Timestamp::now(),
+    )
+    .unwrap();
+    assert_eq!(fail_closed_plan.steps().len(), 0);
+    assert!(matches!(
+        fail_closed_plan.blocked()[0].reason,
+        BlockReason::ProbeFailedClosed { .. }
     ));
 }

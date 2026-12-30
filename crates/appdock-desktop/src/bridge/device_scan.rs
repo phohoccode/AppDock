@@ -14,7 +14,7 @@ use appdock_android::{
 };
 use appdock_classify::ClassificationEngine;
 use appdock_core::{analyze_app_risk, detect_ota_drift, verify_cached_icon_png_file};
-use appdock_safety::{DynamicProtectionSnapshot, probe_dynamic_protections};
+use appdock_safety::{DynamicProtectionSnapshot, probe_dynamic_protections_for_device};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
@@ -104,12 +104,43 @@ impl DesktopActor {
             .map(|e| e.serial.clone())
             .collect();
 
+        let online_entries: Vec<&appdock_adb::AdbDeviceEntry> = entries
+            .iter()
+            .filter(|e| e.state == AdbDeviceState::Device)
+            .collect();
+
+        // Invalidate cached fingerprints for any disconnected serial OR any reconnected device
+        // whose ADB `transport_id` changed (or when `transport_id` is absent).
+        self.probed_device_cache
+            .retain(|cached_serial, (cached_tid, _)| {
+                online_entries.iter().any(|e| {
+                    e.serial == *cached_serial
+                        && e.transport_id.is_some()
+                        && e.transport_id == *cached_tid
+                })
+            });
+
         let mut probed = Vec::new();
-        for entry in entries.iter().filter(|e| e.state == AdbDeviceState::Device) {
+        for entry in online_entries {
+            if entry.transport_id.is_some()
+                && let Some((cached_tid, cached_fp)) = self.probed_device_cache.get(&entry.serial)
+                && *cached_tid == entry.transport_id
+            {
+                probed.push(cached_fp.clone());
+                continue;
+            }
             match probe_device_fingerprint(self.transport.as_ref(), entry, CancellationToken::new())
                 .await
             {
-                Ok(fp) => probed.push(fp),
+                Ok(fp) => {
+                    if entry.transport_id.is_some() {
+                        self.probed_device_cache.insert(
+                            entry.serial.clone(),
+                            (entry.transport_id.clone(), fp.clone()),
+                        );
+                    }
+                    probed.push(fp);
+                }
                 Err(e) => warn!(serial = %entry.serial, error = %e, "Skipping unprobeable device"),
             }
         }
@@ -257,11 +288,12 @@ impl DesktopActor {
                 false,
                 cancel.clone(),
             ),
-            probe_dynamic_protections(
+            probe_dynamic_protections_for_device(
                 self.transport.as_ref(),
                 &dev.transport_serial,
                 user_id,
                 dev.sdk_int,
+                dev.is_tv_environment(),
                 cancel.clone(),
             ),
         );

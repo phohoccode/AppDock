@@ -39,6 +39,8 @@ fn sample_device(mfr: &str, rom: RomFamily, sdk: u32) -> DeviceFingerprint {
         build_display_id: "TP1A".into(),
         locale: "en-US".into(),
         rom_family: rom,
+        form_factor: appdock_android::DeviceFormFactor::Phone,
+        capabilities: appdock_android::DeviceCapabilities::default(),
         battery_percent: Some(90),
         connection: AdbConnectionKind::Usb,
     }
@@ -282,7 +284,7 @@ fn external_uad_isolation_consent_rollback_toggle_and_conflict_tracking() {
             ime_verified: true,
             webview_verified: true,
             device_policy_verified: true,
-            notes: vec![],
+            ..ProbeHealth::default()
         },
         ..DynamicProtectionSnapshot::default()
     };

@@ -191,6 +191,8 @@ impl MockDeviceState {
             build_display_id: "AP3A".into(),
             locale: "vi-VN".into(),
             rom_family: RomFamily::Pixel,
+            form_factor: appdock_android::DeviceFormFactor::Phone,
+            capabilities: appdock_android::DeviceCapabilities::default(),
             battery_percent: Some(95),
             connection: AdbConnectionKind::Usb,
         }

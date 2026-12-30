@@ -99,14 +99,16 @@ Diagnose what slows down your phone, safely disable preinstalled bloatware, catc
 - **Safety-Gated Quick Tweaks:** System-wide **Private DNS** ad blocking (`AdGuard DNS`, `Cloudflare`, `Quad9`, custom DoT), **Screen Animation Speed** (`0.5× Faster`, `1× Default`, `0× Off`), and **Safe Reboot**.
 
 ### Settings & Connectivity
+- **Supported Android Form Factors:** Automatically detects **Android Phone**, **Tablet**, **Android TV**, **Google TV**, and **Android TV Box** from system properties, hardware features, and launcher capabilities (falling back to `Unknown` when evidence is insufficient), with dual-category `LAUNCHER` + `LEANBACK_LAUNCHER` app scanning & launching, a dedicated TV Safety Engine (protecting TV Settings, Bluetooth remotes, TV Input Framework / HDMI, Setup Wizard, and Google Play Services), an `Apache-2.0` TV catalog (Sony, TCL, Xiaomi TV / Mi Box, Chromecast with Google TV, Nvidia Shield, Philips Android TV, and common TV Boxes), and capability-aware UI (AC Power vs. Battery, Private DNS checks).
 - **Appearance & Safety Mode:** `System` / `Light` / `Dark` themes, **English & Tiếng Việt**, and `Safe Mode` (prefers reversible `Disable` for system apps) vs. `Expert Mode` (never bypasses core locks).
-- **USB, Wi-Fi & QR Code Pairing:** Multi-device deduplication by `ro.serialno`, live `track-devices-l` hotplug, multi-user profile switching, passive mDNS LAN discovery, Android 11+ 6-digit Wireless Debugging pairing, and **QR Code Pairing**.
-- **App Descriptions Database:** Built-in clean-room `Apache-2.0` dictionary (`412` reference entries) with optional opt-in **UAD-NG** (`GPL-3.0`, `5,400+` reference entries) — reference only, never disables apps automatically.
+- **USB, Wi-Fi & QR Code Pairing:** Multi-device deduplication by `ro.serialno`, live `track-devices-l` hotplug, multi-user profile switching, TCP/IP ADB over `5555` or any custom port, passive mDNS LAN discovery, Android 11+ 6-digit Wireless Debugging pairing, and **QR Code Pairing** (for camera-equipped devices).
+- **App Descriptions Database:** Built-in clean-room `Apache-2.0` dictionary (`412` baseline + `43` dedicated Android TV / Google TV reference entries) with optional opt-in **UAD-NG** (`GPL-3.0`, `5,400+` reference entries) — reference only, never disables apps automatically.
 - **User-Initiated Update Checker:** Checks GitHub Releases only when clicked (never downloads or runs installers automatically).
 
 > **Important Scope & Safety Boundaries**
 > - **No root required:** Operates strictly over standard Android Debug Bridge (`adb`). Does not root devices, unlock bootloaders, or modify system partitions.
 > - **Not a full app data backup:** Uninstalling a user app permanently deletes its private `/data/data` storage. APK Export saves installation binaries only.
+> - **Hardware verification status (TV & Tablet):** Android Phone flows are verified on real hardware; **Android TV, Google TV, Android TV Box, and Tablet** support has passed automated mock ADB & UI test suites but **has not yet been verified on physical TV or Tablet hardware**.
 > - **OEM variance:** AppDock enforces strict Hard Blocklist and live Dynamic Protection checks, but OEM ROM behavior varies across vendors. Always review the **Review Changes** preview before applying mutations.
 
 ---

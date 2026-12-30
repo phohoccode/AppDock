@@ -36,6 +36,30 @@ export interface ServerInfoDto {
   ownership: string;
 }
 
+export type DeviceFormFactor =
+  | 'phone'
+  | 'tablet'
+  | 'androidTv'
+  | 'googleTv'
+  | 'tvBox'
+  | 'unknown';
+
+export interface DeviceCapabilitiesDto {
+  featuresProbed: boolean;
+  hasLeanback: boolean;
+  hasLiveTv: boolean;
+  hasTvTuner: boolean;
+  hasHdmiCec: boolean;
+  hasTouchscreen: boolean;
+  hasTelephony: boolean;
+  hasCamera: boolean;
+  hasEthernet: boolean;
+  hasBattery: boolean | null;
+  supportsWirelessAdbTls: boolean | null;
+  supportsQrPairing: boolean | null;
+  supportsPrivateDns: boolean | null;
+}
+
 export interface DeviceDto {
   physicalSerial: string;
   transportSerial: string;
@@ -45,6 +69,9 @@ export interface DeviceDto {
   androidRelease: string;
   sdkInt: number;
   connection: 'usb' | 'wifi' | 'wifiTls';
+  formFactor?: DeviceFormFactor;
+  isTvEnvironment?: boolean;
+  capabilities?: DeviceCapabilitiesDto;
 }
 
 export interface UserDto {
@@ -82,6 +109,7 @@ export interface PackageRowDto {
   origin: PackageOrigin;
   state: PackageInstallState;
   hasLauncher?: boolean;
+  hasLeanbackLauncher?: boolean;
   apkSizeBytes?: number | null;
   baseApkPath: string;
   tier: ClassificationTier;

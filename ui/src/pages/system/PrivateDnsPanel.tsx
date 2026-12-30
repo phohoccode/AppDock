@@ -16,7 +16,9 @@ export function PrivateDnsPanel({
   onRequestTweak: (action: SystemTweakAction) => Promise<void>;
 }) {
   const lang = useAppStore((s) => s.lang);
+  const activeDevice = useAppStore((s) => s.activeDevice);
   const deviceHealth = useAppStore((s) => s.deviceHealth);
+  const privateDnsUnsupported = activeDevice?.capabilities?.supportsPrivateDns === false;
 
   const activeDnsLabel = formatPrivateDnsStatus(
     deviceHealth?.privateDnsMode,
@@ -73,6 +75,15 @@ export function PrivateDnsPanel({
                   )}
                 </p>
               </div>
+              {privateDnsUnsupported && (
+                <div className="rounded-[var(--radius-inner)] bg-[var(--warning-soft)] border border-[var(--warning)]/30 px-3 py-2 text-[12px] text-[var(--warning)]">
+                  {t(
+                    lang,
+                    'Private DNS requires Android 9 (SDK 28) or newer and is not supported on this device.',
+                    'Private DNS yêu cầu Android 9 (SDK 28) trở lên và không được hỗ trợ trên thiết bị này.',
+                  )}
+                </div>
+              )}
               <div className="flex flex-wrap items-center gap-1.5">
                 {(
                   [
@@ -95,7 +106,7 @@ export function PrivateDnsPanel({
                       active={isActive}
                       aria-pressed={isActive}
                       size="compact"
-                      disabled={tweakBusy}
+                      disabled={tweakBusy || privateDnsUnsupported}
                       onClick={() => handleApplyDnsPreset(mode, host)}
                     >
                       {label}
@@ -124,7 +135,7 @@ export function PrivateDnsPanel({
                 />
                 <AppleButton
                   variant="secondary"
-                  disabled={tweakBusy || !customDns.trim()}
+                  disabled={tweakBusy || privateDnsUnsupported || !customDns.trim()}
                   onClick={handleApplyCustomDns}
                 >
                   {t(lang, 'Set Host', 'Áp dụng')}

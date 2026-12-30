@@ -331,6 +331,30 @@ export function historyActionLabel(raw: string, lang: Language): string {
   return t(lang, 'Updated', 'Đã cập nhật');
 }
 
+export function formatFormFactor(
+  formFactor: string | null | undefined,
+  lang: Language,
+): string {
+  switch (formFactor) {
+    case 'phone':
+      return t(lang, 'Phone', 'Điện thoại');
+    case 'tablet':
+      return t(lang, 'Tablet', 'Máy tính bảng');
+    case 'androidTv':
+      return 'Android TV';
+    case 'googleTv':
+      return 'Google TV';
+    case 'tvBox':
+      return 'TV Box';
+    default:
+      return t(lang, 'Unknown', 'Chưa xác định');
+  }
+}
+
+export function isTvFormFactor(formFactor: string | null | undefined): boolean {
+  return formFactor === 'androidTv' || formFactor === 'googleTv' || formFactor === 'tvBox';
+}
+
 export function progressVerb(action: string | null, lang: Language): string {
   switch (action) {
     case 'remove':

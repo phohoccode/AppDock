@@ -4,7 +4,7 @@
 //! [`ValidatedControlPlan`] is sealed: no public constructor, no `Deserialize`, no `Default`.
 //! Every control mutation must pass [`validate_control_plan`] before execution.
 
-use crate::blocklist::hard_block_reason;
+use crate::blocklist::hard_block_reason_for_device;
 use crate::error::{SafetyError, SafetyResult};
 use crate::plan::{DEFAULT_MAX_PLAN_AGE_SECS, OperationTarget, SafetyMode};
 use crate::probes::DynamicProtectionSnapshot;
@@ -308,8 +308,13 @@ pub fn validate_control_plan(
         PackageOrigin::System | PackageOrigin::UpdatedSystem
     );
 
+    let tv_env = device.is_tv_environment();
+
     // Fail-closed on destructive actions if mandatory protection probes failed.
-    if action.is_destructive() && !dynamic.health.all_mandatory_verified() {
+    if action.is_destructive()
+        && (!dynamic.health.all_mandatory_verified()
+            || (tv_env && !dynamic.health.tv_probes_requested))
+    {
         return Err(SafetyError::InvalidTarget(format!(
             "Fail-closed: mandatory device protections unverified ({})",
             dynamic.health.unverified_domains().join(", ")
@@ -318,7 +323,7 @@ pub fn validate_control_plan(
 
     // Hard blocklist & MDM protection always win for destructive/restrictive control changes.
     if action.is_destructive() {
-        if let Some(reason) = hard_block_reason(pkg_id, device.rom_family) {
+        if let Some(reason) = hard_block_reason_for_device(pkg_id, device) {
             return Err(SafetyError::InvalidTarget(format!(
                 "Protected critical app '{pkg_id}': {reason}"
             )));
@@ -331,9 +336,14 @@ pub fn validate_control_plan(
         if dynamic.active_launcher.as_ref() == Some(pkg_id)
             || dynamic.active_ime.as_ref() == Some(pkg_id)
             || dynamic.active_webview.as_ref() == Some(pkg_id)
+            || dynamic.active_settings.as_ref() == Some(pkg_id)
+            || (tv_env
+                && (dynamic.bluetooth_remote_services.contains(pkg_id)
+                    || dynamic.tv_input_services.contains(pkg_id)
+                    || dynamic.setup_wizard_packages.contains(pkg_id)))
         {
             return Err(SafetyError::InvalidTarget(format!(
-                "Package '{pkg_id}' is an active protected component (Launcher/IME/WebView)."
+                "Package '{pkg_id}' is an active protected component (Launcher/IME/WebView/Settings/TV Core)."
             )));
         }
     }
@@ -353,7 +363,7 @@ pub fn validate_control_plan(
                     device.sdk_int
                 )));
             }
-            if is_system && hard_block_reason(pkg_id, device.rom_family).is_some() {
+            if is_system && hard_block_reason_for_device(pkg_id, device).is_some() {
                 return Err(SafetyError::InvalidTarget(format!(
                     "Refusing to clear cache for hard-blocked system package '{pkg_id}'."
                 )));
@@ -494,6 +504,8 @@ mod tests {
             build_fingerprint: "fp".into(),
             locale: "vi-VN".into(),
             rom_family: RomFamily::ColorOs,
+            form_factor: appdock_android::DeviceFormFactor::Phone,
+            capabilities: appdock_android::DeviceCapabilities::default(),
             battery_percent: Some(90),
             display_name: "OPPO Reno6 5G".into(),
         }
@@ -525,6 +537,7 @@ mod tests {
             base_apk_path: format!("/data/app/{id}/base.apk"),
             apk_size_bytes: None,
             has_launcher: true,
+            has_leanback_launcher: false,
         }
     }
 
@@ -606,6 +619,7 @@ mod tests {
             base_apk_path: "/system/framework/framework-res.apk".into(),
             apk_size_bytes: None,
             has_launcher: false,
+            has_leanback_launcher: false,
         };
         assert!(
             validate_control_plan(

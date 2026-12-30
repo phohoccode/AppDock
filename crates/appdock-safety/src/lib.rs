@@ -17,7 +17,7 @@ pub mod plan;
 pub mod probes;
 pub mod tweaks;
 
-pub use blocklist::hard_block_reason;
+pub use blocklist::{hard_block_reason, hard_block_reason_for_device};
 pub use controls::{
     AppOpMode, ControlAcknowledgments, ControlAction, ControlPlanPreview, ManagedAppOp,
     ValidatedControlPlan, validate_control_plan, validate_permission_name,
@@ -30,7 +30,8 @@ pub use plan::{
 };
 pub use probes::{
     DynamicProtectionSnapshot, ProbeHealth, parse_dynamic_protection_probe,
-    probe_dynamic_protections,
+    parse_dynamic_protection_probe_with_options, probe_dynamic_protections,
+    probe_dynamic_protections_for_device,
 };
 pub use tweaks::{
     MAX_SAFE_DPI, MIN_SAFE_DPI, PrivateDnsMode, RebootTarget, SystemTweakAction, TweakPlanPreview,

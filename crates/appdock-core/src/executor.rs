@@ -20,7 +20,7 @@ use appdock_adb::{AdbError, AdbTransport};
 use appdock_android::PackageId;
 use appdock_safety::{
     PackageAction, UserAcknowledgments, ValidatedExecutionPlan, ValidatedStep,
-    probe_dynamic_protections,
+    probe_dynamic_protections_for_device,
 };
 use appdock_store::{AppDockStore, JournalOperationRecord, JournalOperationStatus, NewJournalItem};
 use jiff::Timestamp;
@@ -676,15 +676,18 @@ async fn verify_pre_execution_dynamic_protections<T: AdbTransport + ?Sized>(
         return Ok(());
     }
     let target = plan.target();
-    let live_dyn = probe_dynamic_protections(
+    let tv_env = plan.is_tv_environment();
+    let live_dyn = probe_dynamic_protections_for_device(
         transport,
         &target.transport_serial,
         target.user_id,
         plan.device_sdk(),
+        tv_env,
         cancel,
     )
     .await?;
-    if !live_dyn.health.all_mandatory_verified() {
+    if !live_dyn.health.all_mandatory_verified() || (tv_env && !live_dyn.health.tv_probes_requested)
+    {
         return Err(CoreError::PreExecutionSafetyDegraded {
             reason: format!(
                 "mandatory protection probes could not be verified: {}",
@@ -704,17 +707,23 @@ async fn verify_pre_execution_dynamic_protections<T: AdbTransport + ?Sized>(
         let removes_last_launcher = rem_launchers.contains(pkg) && rem_launchers.len() <= 1;
         let removes_last_ime = rem_imes.contains(pkg) && rem_imes.len() <= 1;
         let removes_last_webview = rem_webviews.contains(pkg) && rem_webviews.len() <= 1;
+        let is_tv_protected = tv_env
+            && (live_dyn.bluetooth_remote_services.contains(pkg)
+                || live_dyn.tv_input_services.contains(pkg)
+                || live_dyn.setup_wizard_packages.contains(pkg));
         if live_dyn.is_mdm_owner(pkg)
             || live_dyn.active_launcher.as_ref() == Some(pkg)
             || live_dyn.active_ime.as_ref() == Some(pkg)
             || live_dyn.active_webview.as_ref() == Some(pkg)
+            || live_dyn.active_settings.as_ref() == Some(pkg)
+            || is_tv_protected
             || removes_last_launcher
             || removes_last_ime
             || removes_last_webview
         {
             return Err(CoreError::PreExecutionSafetyDegraded {
                 reason: format!(
-                    "package '{pkg}' became dynamically protected or last-remaining (Launcher/IME/WebView/MDM) after Dry Run"
+                    "package '{pkg}' became dynamically protected or last-remaining (Launcher/IME/WebView/Settings/MDM/TV Core) after Dry Run"
                 ),
             });
         }

@@ -690,6 +690,9 @@ struct DesktopActor {
     inflight_icons: Arc<StdMutex<HashSet<String>>>,
 
     devices: Vec<LogicalDevice>,
+    /// Session-scoped device fingerprint cache keyed by `transport_serial`, storing
+    /// `(transport_id, DeviceFingerprint)` and invalidated on disconnect or `transport_id` change.
+    probed_device_cache: HashMap<String, (Option<String>, DeviceFingerprint)>,
     selected_device: Option<DeviceFingerprint>,
     selected_user_id: Option<u32>,
     last_dynamic: Option<DynamicProtectionSnapshot>,
@@ -749,6 +752,7 @@ impl DesktopActor {
             pending_icon_tasks: Arc::new(AtomicUsize::new(0)),
             inflight_icons: Arc::new(StdMutex::new(HashSet::new())),
             devices: Vec::new(),
+            probed_device_cache: HashMap::new(),
             selected_device: None,
             selected_user_id: None,
             last_dynamic: None,

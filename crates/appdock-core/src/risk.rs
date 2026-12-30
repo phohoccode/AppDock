@@ -359,6 +359,7 @@ mod tests {
             base_apk_path: format!("/data/app/{id}/base.apk"),
             apk_size_bytes: None,
             has_launcher: true,
+            has_leanback_launcher: false,
         }
     }
 

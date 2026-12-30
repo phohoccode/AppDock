@@ -99,6 +99,8 @@ pub enum BlockReason {
     DynamicActiveWebView,
     DynamicLastRemainingWebView,
     DynamicMdmOwner,
+    DynamicActiveSettings,
+    DynamicTvCoreService { domain: String },
     ProbeFailedClosed { unverified_domains: Vec<String> },
     SafeModeSystemUninstallBlocked,
     NoOpAlreadyInTargetState,
@@ -165,12 +167,14 @@ pub struct UserAcknowledgments {
 /// Deliberately omits `Deserialize`, `Default`, and public field visibility so no caller
 /// can construct or alter a plan outside the Safety Engine.
 #[derive(Debug, Clone)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct ValidatedExecutionPlan {
     pub(crate) plan_id: String,
     pub(crate) target: OperationTarget,
     pub(crate) device_model: String,
     pub(crate) device_sdk: u32,
     pub(crate) rom_family: RomFamily,
+    pub(crate) is_tv_environment: bool,
     pub(crate) mode: SafetyMode,
     pub(crate) created_at: Timestamp,
     pub(crate) max_age_secs: i64,
@@ -202,6 +206,10 @@ impl ValidatedExecutionPlan {
 
     pub fn rom_family(&self) -> RomFamily {
         self.rom_family
+    }
+
+    pub fn is_tv_environment(&self) -> bool {
+        self.is_tv_environment
     }
 
     pub fn mode(&self) -> SafetyMode {

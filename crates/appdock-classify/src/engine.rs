@@ -17,7 +17,7 @@ use crate::types::{
     ClassificationTier, CoverageSummary,
 };
 use appdock_android::{DeviceFingerprint, PackageId, RomFamily};
-use appdock_safety::{DynamicProtectionSnapshot, hard_block_reason};
+use appdock_safety::{DynamicProtectionSnapshot, hard_block_reason_for_device};
 
 #[derive(Debug, Clone)]
 pub struct ClassificationEngine {
@@ -98,7 +98,8 @@ impl ClassificationEngine {
 
         // LAYER 1: Live Dynamic Protection ALWAYS overrides every catalog rule!
         if let Some(dyn_snap) = dynamic
-            && let Some((en_reason, vi_reason)) = dynamic_lock_reason(package_id, dyn_snap)
+            && let Some((en_reason, vi_reason)) =
+                dynamic_lock_reason(package_id, dyn_snap, device.is_tv_environment())
         {
             let mut conflicts = Vec::new();
             if let Some((feed, ext)) = external_hit
@@ -144,7 +145,7 @@ impl ClassificationEngine {
         }
 
         // LAYER 2: Immutable Hard Blocklist ALWAYS overrides every catalog rule!
-        if let Some(reason) = hard_block_reason(package_id, device.rom_family) {
+        if let Some(reason) = hard_block_reason_for_device(package_id, device) {
             let mut conflicts = Vec::new();
             if let Some((feed, ext)) = external_hit
                 && ext.tier != ClassificationTier::Unsafe
@@ -439,6 +440,7 @@ pub fn is_oem_namespace(pid: &str, rom: RomFamily) -> bool {
 fn dynamic_lock_reason(
     pkg: &PackageId,
     dyn_snap: &DynamicProtectionSnapshot,
+    is_tv_env: bool,
 ) -> Option<(String, String)> {
     if dyn_snap.is_mdm_owner(pkg) {
         return Some((
@@ -481,6 +483,33 @@ fn dynamic_lock_reason(
             "Locked by Dynamic Protection: last remaining valid WebView provider.".into(),
             "Khóa bởi Bảo vệ động: là nhà cung cấp WebView hợp lệ duy nhất.".into(),
         ));
+    }
+    if dyn_snap.active_settings.as_ref() == Some(pkg) {
+        return Some((
+            "Locked by Dynamic Protection: active System Settings app.".into(),
+            "Khóa bởi Bảo vệ động: đang là ứng dụng Cài đặt hệ thống.".into(),
+        ));
+    }
+    if is_tv_env {
+        if dyn_snap.bluetooth_remote_services.contains(pkg) {
+            return Some((
+                "Locked by TV Dynamic Protection: Bluetooth / remote control host service.".into(),
+                "Khóa bởi Bảo vệ động TV: dịch vụ Bluetooth / điều khiển từ xa thiết yếu.".into(),
+            ));
+        }
+        if dyn_snap.tv_input_services.contains(pkg) {
+            return Some((
+                "Locked by TV Dynamic Protection: TV Input Framework / HDMI input service.".into(),
+                "Khóa bởi Bảo vệ động TV: dịch vụ ngõ vào HDMI / TV Input Framework thiết yếu."
+                    .into(),
+            ));
+        }
+        if dyn_snap.setup_wizard_packages.contains(pkg) {
+            return Some((
+                "Locked by TV Dynamic Protection: Android TV / Google TV Setup Wizard.".into(),
+                "Khóa bởi Bảo vệ động TV: trình thiết lập hệ thống Android TV / Google TV.".into(),
+            ));
+        }
     }
     None
 }

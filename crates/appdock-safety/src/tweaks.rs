@@ -351,6 +351,8 @@ mod tests {
             build_fingerprint: "TEST".to_string(),
             battery_percent: Some(80),
             rom_family: RomFamily::ColorOs,
+            form_factor: appdock_android::DeviceFormFactor::Phone,
+            capabilities: appdock_android::DeviceCapabilities::default(),
             locale: "vi-VN".to_string(),
         }
     }

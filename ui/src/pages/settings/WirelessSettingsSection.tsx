@@ -8,8 +8,10 @@ import { AppleButton, AppleCard, AppleInput, PillBadge } from '../../components/
 
 export function WirelessSettingsSection() {
   const lang = useAppStore((s) => s.lang);
+  const activeDevice = useAppStore((s) => s.activeDevice);
   const setQrPairingOpen = useAppStore((s) => s.setQrPairingOpen);
   const pushToast = useAppStore((s) => s.pushToast);
+  const qrUnavailableOnActive = activeDevice?.capabilities?.supportsQrPairing === false;
 
   const [wifiEndpoint, setWifiEndpoint] = useState('');
   const [pairEndpoint, setPairEndpoint] = useState('');
@@ -83,13 +85,17 @@ export function WirelessSettingsSection() {
             <div className="px-4 py-3.5 flex flex-col gap-2.5">
               <div>
                 <div className="type-subheadline font-semibold text-[var(--text-primary)]">
-                  {t(lang, 'Connect to a Paired Phone', 'Kết nối thiết bị đã ghép đôi')}
+                  {t(
+                    lang,
+                    'Connect over Wi-Fi / LAN (Phone, Tablet & Android TV)',
+                    'Kết nối qua Wi-Fi / LAN (Điện thoại, Tablet & Android TV)',
+                  )}
                 </div>
                 <p className="type-footnote text-[var(--text-muted)] mt-0.5 leading-relaxed">
                   {t(
                     lang,
-                    'Connect your PC and phone on the same Wi-Fi network without a USB cable. Click "Scan Wi-Fi Devices" to find phones automatically, or enter the IP:Port shown under Wireless Debugging.',
-                    'Kết nối máy tính với điện thoại chung mạng Wi-Fi mà không cần cáp USB. Nhấn "Quét thiết bị Wi-Fi" để tự tìm máy, hoặc nhập địa chỉ IP:Cổng hiển thị trong mục Gỡ lỗi không dây.',
+                    'Connect over your local network via TCP/IP (enter the IP:Port shown on your device — 5555 or any custom port) or click "Scan Wi-Fi Devices" for Android 11+ Wireless Debugging.',
+                    'Kết nối qua mạng nội bộ bằng TCP/IP (nhập địa chỉ IP:Cổng hiển thị trên TV/thiết bị — 5555 hoặc cổng tùy chỉnh bất kỳ) hoặc bấm "Quét thiết bị Wi-Fi" cho Gỡ lỗi không dây Android 11+.',
                   )}
                 </p>
               </div>
@@ -191,6 +197,16 @@ export function WirelessSettingsSection() {
                 </div>
                 <AppleButton
                   variant="secondary"
+                  disabled={qrUnavailableOnActive}
+                  title={
+                    qrUnavailableOnActive
+                      ? t(
+                          lang,
+                          'Active device does not report a camera or TLS Wireless Debugging; use manual IP:Port or 6-digit pairing code.',
+                          'Thiết bị hiện tại không có camera hoặc không hỗ trợ ghép đôi QR; hãy nhập IP:Cổng hoặc mã 6 số.',
+                        )
+                      : undefined
+                  }
                   icon={<QrCode size={15} className="text-[var(--accent)]" />}
                   onClick={() => setQrPairingOpen(true)}
                 >
@@ -243,6 +259,13 @@ export function WirelessSettingsSection() {
                     lang,
                     'Or tap "Pair device with pairing code" on your phone, enter the IP:Port and 6-digit code above, then click Pair.',
                     'Hoặc chọn "Ghép nối bằng mã ghép nối" trên điện thoại, nhập IP:Cổng và Mã 6 số vào ô trên rồi bấm Ghép đôi.',
+                  )}
+                </li>
+                <li>
+                  {t(
+                    lang,
+                    'For Android TV / Google TV / TV Boxes without QR scanning: enable Network / Wireless Debugging in Developer Options and connect via IP:Port above (or use the 6-digit pairing code if supported).',
+                    'Với Android TV / Google TV / TV Box không quét được mã QR: bật Gỡ lỗi mạng / Gỡ lỗi không dây trong Tùy chọn nhà phát triển rồi kết nối trực tiếp qua IP:Cổng phía trên (hoặc nhập mã 6 số nếu máy hỗ trợ).',
                   )}
                 </li>
               </ol>

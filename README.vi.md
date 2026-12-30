@@ -99,14 +99,16 @@ Tìm nguyên nhân làm máy chậm, tắt/gỡ bloatware cài sẵn, bắt ứn
 - **Tinh chỉnh nhanh có kiểm duyệt:** **Private DNS** chặn quảng cáo toàn máy (`AdGuard DNS`, `Cloudflare`, `Quad9`, máy chủ riêng), **Tốc độ hiệu ứng** (`0.5× Nhanh hơn`, `1× Mặc định`, `0× Tắt`), và nút **Khởi động lại** an toàn.
 
 ### Cài đặt & Kết nối (`Cài đặt`)
+- **Hỗ trợ đa thiết bị Android:** Tự động nhận diện **Điện thoại Android**, **Máy tính bảng (Tablet)**, **Android TV**, **Google TV** và **Android TV Box** dựa trên thuộc tính hệ thống, tính năng phần cứng và launcher (fallback `Chưa xác định` khi thiếu bằng chứng); hỗ trợ quét & mở ứng dụng đồng thời `LAUNCHER` và `LEANBACK_LAUNCHER`, mở rộng TV Safety Engine (bảo vệ TV Settings, remote Bluetooth, TV Input Framework / HDMI, Setup Wizard, Google Play Services), bổ sung danh mục TV `Apache-2.0` (Sony, TCL, Xiaomi TV / Mi Box, Chromecast with Google TV, Nvidia Shield, Philips Android TV, TV Box phổ biến) và giao diện thích ứng năng lực (Nguồn điện trực tiếp vs. Pin, Private DNS).
 - **Chung & An toàn:** Chủ đề `Hệ thống` / `Sáng` / `Tối`, ngôn ngữ **Tiếng Việt / English**, chuyển đổi **Chế độ An toàn** (ưu tiên Tắt app hệ thống để dễ bật lại) và **Chế độ Chuyên gia** (vẫn giữ khóa cứng các thành phần lõi).
-- **USB, Wi-Fi & Ghép đôi mã QR:** Tự động gộp trùng thiết bị USB + Wi-Fi theo `ro.serialno`, tự nhận cắm/rút nóng (`track-devices-l`), hỗ trợ đa hồ sơ Android, quét thiết bị Wi-Fi (mDNS), ghép đôi mã 6 số và **Ghép đôi bằng mã QR** cho Android 11+.
-- **Mô tả ứng dụng:** Giải thích chức năng và gắn nhãn an toàn cho từng app (`412` mẫu mặc định `Apache-2.0` + tùy chọn tải thêm **UAD-NG** `GPL-3.0` hơn `5.400` mẫu). Chỉ dùng để tra cứu — không bao giờ tự tắt hay gỡ app.
+- **USB, Wi-Fi & Ghép đôi mã QR:** Tự động gộp trùng thiết bị USB + Wi-Fi theo `ro.serialno`, tự nhận cắm/rút nóng (`track-devices-l`), hỗ trợ đa hồ sơ Android, kết nối TCP/IP qua cổng `5555` hoặc cổng tùy chỉnh bất kỳ, quét thiết bị Wi-Fi (mDNS), ghép đôi mã 6 số và **Ghép đôi bằng mã QR** (cho thiết bị có camera hỗ trợ Android 11+).
+- **Mô tả ứng dụng:** Giải thích chức năng và gắn nhãn an toàn cho từng app (`412` mẫu nền + `43` mẫu Android TV / Google TV chuẩn `Apache-2.0` + tùy chọn tải thêm **UAD-NG** `GPL-3.0` hơn `5.400` mẫu). Chỉ dùng để tra cứu — không bao giờ tự tắt hay gỡ app.
 - **Kiểm tra cập nhật theo yêu cầu:** Chỉ kiểm tra GitHub Releases khi người dùng nhấn nút, không tự tải hay tự chạy tệp cài đặt.
 
 > **Lưu ý phạm vi & an toàn**
 > - **Không cần root:** Hoạt động hoàn toàn qua Android Debug Bridge (`adb`), không mở khóa bootloader hay can thiệp phân vùng hệ thống.
 > - **Không sao lưu dữ liệu trong app:** Gỡ ứng dụng người dùng sẽ xóa vĩnh viễn dữ liệu `/data/data`. Xuất APK chỉ lưu tệp cài đặt.
+> - **Trạng thái kiểm chứng phần cứng (TV & Tablet):** Các luồng trên điện thoại Android đã được kiểm chứng trên thiết bị thật; hỗ trợ **Android TV, Google TV, Android TV Box và Tablet** đã vượt qua đầy đủ bài kiểm thử tự động (mock ADB & UI tests) nhưng **chưa được kiểm chứng trên phần cứng TV hoặc Tablet thật**.
 > - **Khác biệt giữa các hãng ROM:** Luôn kiểm tra kỹ bảng **Xem lại thay đổi** trước khi áp dụng.
 
 ---

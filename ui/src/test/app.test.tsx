@@ -2276,4 +2276,168 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
       'https://github.com/phohoccode/AppDock/releases/tag/v1.0.0',
     );
   });
+
+  it('displays Google TV form factor, includes Leanback apps in Home Screen filter, and adapts capability-aware UI', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(desktopApi, 'probeDeviceHealth').mockResolvedValue({
+      batteryLevel: null,
+      batteryStatus: null,
+      batteryHealth: null,
+      batteryTempC: null,
+      batteryVoltageMv: null,
+      memTotalKb: 2_097_152,
+      memAvailableKb: 900_000,
+      dataTotalKb: 8_388_608,
+      dataFreeKb: 3_145_728,
+      abi: 'armeabi-v7a',
+      hardware: 'amlogic',
+      securityPatch: '2026-01-01',
+      wmPhysicalSize: '1920x1080',
+      wmOverrideSize: null,
+      wmPhysicalDensity: 320,
+      wmOverrideDensity: null,
+      privateDnsMode: 'off',
+      privateDnsSpecifier: null,
+      windowAnimationScale: 1,
+      transitionAnimationScale: 1,
+      animatorDurationScale: 1,
+    });
+
+    act(() => {
+      const s = useAppStore.getState();
+      s.onDeviceSelected({
+        viewGen: 10,
+        sessionGen: 1,
+        device: {
+          physicalSerial: 'GTV_SER_1',
+          transportSerial: '192.168.1.90:5555',
+          displayName: 'Google Chromecast',
+          manufacturer: 'Google',
+          model: 'Chromecast',
+          androidRelease: '12',
+          sdkInt: 31,
+          connection: 'wifi',
+          formFactor: 'googleTv',
+          isTvEnvironment: true,
+          capabilities: {
+            featuresProbed: true,
+            hasLeanback: true,
+            hasLiveTv: false,
+            hasTvTuner: false,
+            hasHdmiCec: true,
+            hasTouchscreen: false,
+            hasTelephony: false,
+            hasCamera: false,
+            hasEthernet: false,
+            hasBattery: false,
+            supportsWirelessAdbTls: null,
+            supportsQrPairing: false,
+            supportsPrivateDns: false,
+          },
+        },
+        users: [{ id: 0, name: 'Owner', accessible: true }],
+        preferredUserId: 0,
+        unresolvedJournalCount: 0,
+      });
+      s.onPackagesLoaded({
+        viewGen: 10,
+        userId: 0,
+        rows: [
+          {
+            packageId: 'com.netflix.ninja',
+            friendlyName: 'Netflix TV',
+            origin: 'user',
+            state: 'enabled',
+            hasLauncher: true,
+            hasLeanbackLauncher: true,
+            baseApkPath: '/data/app/com.netflix.ninja/base.apk',
+            tier: 'optional',
+            safetyLocked: false,
+            lockReason: null,
+            summaryEn: 'Netflix TV',
+            summaryVi: 'Netflix TV',
+            summaryUrls: [],
+            impactEn: '',
+            impactVi: '',
+            neededBy: [],
+            sourceLabelEn: 'AppDock Built-in',
+            sourceLabelVi: 'AppDock',
+            conflicts: [],
+          },
+          {
+            packageId: 'com.android.tv.settings',
+            friendlyName: 'TV Settings',
+            origin: 'system',
+            state: 'enabled',
+            hasLauncher: false,
+            hasLeanbackLauncher: false,
+            baseApkPath: '/system/priv-app/TvSettings/TvSettings.apk',
+            tier: 'unsafe',
+            safetyLocked: true,
+            lockReason: 'Android TV / Google TV System Settings',
+            summaryEn: 'TV Settings',
+            summaryVi: 'TV Settings',
+            summaryUrls: [],
+            impactEn: '',
+            impactVi: '',
+            neededBy: [],
+            sourceLabelEn: 'Safety Engine',
+            sourceLabelVi: 'Safety Engine',
+            conflicts: [],
+          },
+        ],
+        counts: {
+          total: 2,
+          user: 1,
+          system: 1,
+          updatedSystem: 0,
+          enabled: 2,
+          disabled: 0,
+          uninstalledForUser: 0,
+        },
+        dynamic: {
+          allMandatoryVerified: true,
+          unverifiedDomains: [],
+          activeLauncher: 'com.google.android.apps.tv.launcherx',
+          activeIme: 'com.google.android.inputmethod.latin',
+          activeWebview: 'com.google.android.webview',
+        },
+        coverage: {
+          totalPackages: 2,
+          classifiedPackages: 2,
+          unknownPackages: 0,
+          classifiedPercent: 100,
+          recommended: 0,
+          optional: 1,
+          advanced: 0,
+          expert: 0,
+          unsafeTier: 1,
+          conflictCount: 0,
+        },
+        elapsedMs: 42,
+        roundTrips: 1,
+      });
+    });
+
+    render(<App />);
+
+    // Home Screen filter includes Leanback-only Netflix TV app (count = 1)
+    const homeTab = screen.getByRole('tab', { name: /Home Screen/i });
+    expect(homeTab).toHaveTextContent('(1)');
+
+    // Switch to System -> Device Health shows Google TV type & AC Power (not empty battery)
+    await user.click(screen.getByRole('button', { name: /^System$/i }));
+    await user.click(screen.getByRole('button', { name: /Device Health/i }));
+    expect(screen.getAllByText(/Google TV/i).length).toBeGreaterThan(0);
+    expect(screen.getByText(/AC Power/i)).toBeInTheDocument();
+
+    // Private DNS panel shows unsupported notice when supportsPrivateDns === false
+    await user.click(screen.getByRole('button', { name: /Private DNS/i }));
+    expect(screen.getByText(/not supported on this device/i)).toBeInTheDocument();
+
+    // Settings -> Wireless disables QR Code pairing when supportsQrPairing === false
+    await user.click(screen.getByRole('button', { name: /^Settings$/i }));
+    await user.click(screen.getByRole('button', { name: /Wireless/i }));
+    expect(screen.getByRole('button', { name: /Pair with QR Code/i })).toBeDisabled();
+  });
 });

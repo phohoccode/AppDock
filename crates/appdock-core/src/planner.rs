@@ -10,7 +10,7 @@ use appdock_adb::AdbTransport;
 use appdock_android::{DeviceFingerprint, discover_users, scan_packages_for_user};
 use appdock_safety::{
     BlockedItem, DynamicProtectionSnapshot, OperationTarget, PlanRequest, SafetyEngine, SafetyMode,
-    SafetyWarning, ValidatedExecutionPlan, ValidatedStep, probe_dynamic_protections,
+    SafetyWarning, ValidatedExecutionPlan, ValidatedStep, probe_dynamic_protections_for_device,
 };
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -115,12 +115,13 @@ impl DryRunPlanner {
         )
         .await?;
 
-        // 4. Read-only live dynamic protection probes (Launcher, IME, WebView, MDM).
-        let dynamic = probe_dynamic_protections(
+        // 4. Read-only live dynamic protection probes (TV probes run ONLY on TV environments).
+        let dynamic = probe_dynamic_protections_for_device(
             transport,
             &target.transport_serial,
             target.user_id,
             device.sdk_int,
+            device.is_tv_environment(),
             cancel,
         )
         .await?;

@@ -765,6 +765,7 @@ impl DesktopActor {
                         base_apk_path: base_apk_path.clone(),
                         apk_size_bytes: None,
                         has_launcher: false,
+                        has_leanback_launcher: false,
                     });
                 }
             }
