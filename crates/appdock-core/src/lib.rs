@@ -32,13 +32,15 @@ pub mod tv_wizard;
 
 pub use apk_export::{ApkExportFormat, ApkExportReport, ApkExporter, ExportedApkFile};
 pub use apk_install::{
-    ApkInstallOptions, ApkInstallOutcome, ApkInstallReport, ApkInstaller, StagedInstallBundle,
-    ValidatedApkSplit,
+    ApkInspectInfo, ApkInstallOptions, ApkInstallOutcome, ApkInstallReport, ApkInstaller,
+    StagedInstallBundle, ValidatedApkSplit,
 };
 pub use apk_label::{
     APK_LABEL_PARSER_VERSION, MAX_ADAPTIVE_XML_BYTES, MAX_ARSC_BYTES, MAX_MANIFEST_BYTES,
-    ManifestLabel, extract_app_icon_candidates_from_bytes, extract_app_label_from_bytes,
-    parse_manifest_label_ref, resolve_adaptive_icon_rasters_from_bytes,
+    ManifestLabel, ManifestPackageInfo, extract_app_icon_candidates_from_bytes,
+    extract_app_label_from_bytes, extract_manifest_package_info_from_archive,
+    parse_manifest_label_ref, parse_manifest_package_info_from_bytes,
+    resolve_adaptive_icon_rasters_from_bytes,
 };
 pub use app_update::{
     APPDOCK_RELEASES_API_URL, APPDOCK_RELEASES_PAGE_URL, UpdateCheckResult, evaluate_release_json,

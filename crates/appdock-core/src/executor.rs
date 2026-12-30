@@ -447,7 +447,7 @@ impl BatchExecutor {
             let step_cancel = CancellationToken::new();
             let StepCommandRun {
                 combined_stdout,
-                cmd_error,
+                mut cmd_error,
                 uncertain_transport_err,
             } = run_step_adb_commands(
                 transport,
@@ -457,6 +457,27 @@ impl BatchExecutor {
                 step_cancel.clone(),
             )
             .await;
+
+            // Read-only Deep Sleep diagnosis when `pm enable` hits a non-root SecurityException
+            // (e.g., Samsung One UI Deep Sleeping Apps: `enabled=4` / `lastDisabledCaller: auto_disabler`).
+            if step.effective_action == PackageAction::Enable
+                && let Some(ref orig_err) = cmd_error
+                && (orig_err.contains("SecurityException")
+                    || orig_err.contains("Insufficient shell permissions"))
+                && let Ok(dump) = transport
+                    .shell(
+                        &target.transport_serial,
+                        &format!("dumpsys package {}", step.package_id.as_str()),
+                        Some(Duration::from_secs(6)),
+                        step_cancel.clone(),
+                    )
+                    .await
+                && appdock_android::is_deep_sleeping_in_dumpsys(&dump.stdout, target.user_id)
+            {
+                cmd_error = Some(format!(
+                    "DEEP_SLEEPING_APP (enabled=4 / auto_disabler): {orig_err}"
+                ));
+            }
 
             if let Some(uncertain_msg) = uncertain_transport_err {
                 warn!(op_id = %op_id, pkg = %step.package_id, "{uncertain_msg}");

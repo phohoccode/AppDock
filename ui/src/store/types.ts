@@ -5,6 +5,7 @@ import type {
   AdTrapEventDto,
   AdTrapHitDto,
   ApkInstallStatusDto,
+  ApkPreInstallCheckDto,
   BatchFinishedDto,
   BatchProgressDto,
   BatchRestrictReportDto,
@@ -66,7 +67,12 @@ export interface CompletedAppItem {
   action: string;
   detail?: string;
   status: 'succeeded' | 'failed' | 'blocked';
-  failureCategory?: 'oemBlocked' | 'stateChanged' | 'connectionLost' | 'failed';
+  failureCategory?:
+    | 'oemBlocked'
+    | 'deepSleeping'
+    | 'stateChanged'
+    | 'connectionLost'
+    | 'failed';
   errorReason?: string;
   technicalDetail?: string | null;
 }
@@ -286,6 +292,7 @@ export interface ExecutionSlice {
   batchProgress: BatchProgressUi;
   apkInstall: ApkInstallStatusDto;
   apkInstallCancelRequested: boolean;
+  pendingApkInstall: ApkPreInstallCheckDto | null;
   activeTask: ActiveTaskDto | null;
 
   historyOperations: HistoryOperationDto[];
@@ -299,6 +306,7 @@ export interface ExecutionSlice {
   setDryRunReport: (r: DryRunReportDto | null) => void;
   setCancelRequested: (v: boolean) => void;
   setApkInstallCancelRequested: (v: boolean) => void;
+  setPendingApkInstall: (v: ApkPreInstallCheckDto | null) => void;
   setUadBannerDismissed: (v: boolean) => void;
   setActiveUndoProposal: (u: UndoProposalDto | null) => void;
 

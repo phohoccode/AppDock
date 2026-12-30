@@ -92,6 +92,10 @@ pub struct PackageDetails {
     pub is_updated_system_flag: bool,
     pub user_installed: Option<bool>,
     pub user_enabled_state: Option<i32>,
+    #[serde(default)]
+    pub disabled_caller: Option<String>,
+    #[serde(default)]
+    pub deep_sleeping: bool,
     pub granted_permissions: Vec<String>,
     #[serde(default)]
     pub declared_permissions: Vec<String>,
@@ -390,6 +394,7 @@ pub fn parse_dumpsys_package(
     let mut is_updated_system_flag = false;
     let mut user_installed = None;
     let mut user_enabled_state = None;
+    let mut disabled_caller: Option<String> = None;
     let mut granted_permissions = Vec::new();
     let mut declared_permissions = Vec::new();
     let mut install_permissions = Vec::new();
@@ -635,12 +640,23 @@ pub fn parse_dumpsys_package(
                 is_updated_system_flag = true;
             }
         } else if t.starts_with(&user_prefix) {
+            in_target_user_block = true;
             for tok in t.split_whitespace() {
                 if let Some(v) = tok.strip_prefix("installed=") {
                     user_installed = Some(v == "true");
                 } else if let Some(v) = tok.strip_prefix("enabled=") {
                     user_enabled_state = v.parse::<i32>().ok();
                 }
+            }
+        } else if t.starts_with("User ") && t.contains(':') {
+            in_target_user_block = false;
+        } else if in_target_user_block
+            && disabled_caller.is_none()
+            && let Some(v) = t.strip_prefix("lastDisabledCaller:")
+        {
+            let clean = v.trim();
+            if !clean.is_empty() && clean != "null" {
+                disabled_caller = Some(clean.to_string());
             }
         } else if t.contains("granted=true")
             && let Some((perm, _)) = t.split_once(':')
@@ -661,6 +677,11 @@ pub fn parse_dumpsys_package(
     uses_optional_libraries.sort();
     uses_static_libraries.sort();
 
+    let deep_sleeping = user_enabled_state == Some(4)
+        || disabled_caller
+            .as_deref()
+            .is_some_and(|c| c.eq_ignore_ascii_case("auto_disabler"));
+
     PackageDetails {
         package_id: package_id.clone(),
         version_name,
@@ -678,6 +699,8 @@ pub fn parse_dumpsys_package(
         is_updated_system_flag,
         user_installed,
         user_enabled_state,
+        disabled_caller,
+        deep_sleeping,
         granted_permissions,
         declared_permissions,
         install_permissions,
@@ -695,6 +718,39 @@ pub fn parse_dumpsys_package(
         shared_user_id,
         overlay_target,
     }
+}
+
+/// Returns `true` when `dumpsys package <pkg>` reports the package is in Android's
+/// `COMPONENT_ENABLED_STATE_DISABLED_UNTIL_USED` (`enabled=4`) or disabled by Samsung's
+/// Deep Sleep `auto_disabler` for `user_id`.
+pub fn is_deep_sleeping_in_dumpsys(dumpsys_raw: &str, user_id: u32) -> bool {
+    let user_prefix = format!("User {user_id}:");
+    let mut in_hidden_section = false;
+    let mut in_target_user = false;
+    for line in dumpsys_raw.lines() {
+        let t = line.trim();
+        if t.starts_with("Hidden system packages:") {
+            in_hidden_section = true;
+            continue;
+        }
+        if in_hidden_section {
+            continue;
+        }
+        if t.starts_with(&user_prefix) {
+            in_target_user = true;
+            if t.split_whitespace().any(|tok| tok == "enabled=4") {
+                return true;
+            }
+        } else if t.starts_with("User ") && t.contains(':') {
+            in_target_user = false;
+        } else if in_target_user
+            && let Some(caller) = t.strip_prefix("lastDisabledCaller:")
+            && caller.trim().eq_ignore_ascii_case("auto_disabler")
+        {
+            return true;
+        }
+    }
+    false
 }
 
 fn parse_perm_flags(rest: &str) -> Vec<String> {
@@ -831,5 +887,23 @@ Packages:
             d.uses_static_libraries,
             vec!["com.google.android.trichromelibrary".to_string()]
         );
+    }
+
+    #[test]
+    fn detects_samsung_deep_sleeping_app_from_dumpsys() {
+        let dumpsys = "\
+Packages:
+  Package [com.rsupport.rs.activity.rsupport.aas2] (abcd):
+    codePath=/data/app/~~abc==/com.rsupport.rs.activity.rsupport.aas2--xyz==
+    User 0: ceDataInode=11529 installed=true hidden=false stopped=true enabled=4
+      lastDisabledCaller: auto_disabler
+";
+        let pid = PackageId::parse("com.rsupport.rs.activity.rsupport.aas2").unwrap();
+        let d = parse_dumpsys_package(&pid, 0, dumpsys, vec![]);
+        assert_eq!(d.user_enabled_state, Some(4));
+        assert_eq!(d.disabled_caller.as_deref(), Some("auto_disabler"));
+        assert!(d.deep_sleeping);
+        assert!(is_deep_sleeping_in_dumpsys(dumpsys, 0));
+        assert!(!is_deep_sleeping_in_dumpsys(dumpsys, 10));
     }
 }

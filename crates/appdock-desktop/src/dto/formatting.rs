@@ -9,7 +9,7 @@ use std::collections::HashMap;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StepFailureExplanation {
-    /// One of `"oemBlocked"`, `"stateChanged"`, `"connectionLost"`, or `"failed"`.
+    /// One of `"oemBlocked"`, `"deepSleeping"`, `"stateChanged"`, `"connectionLost"`, or `"failed"`.
     pub category: &'static str,
     pub en: String,
     pub vi: String,
@@ -129,12 +129,30 @@ pub fn classify_and_explain_step_failure(
             vi: "Android đang ưu tiên ứng dụng này nên không cho hạn chế chạy nền.".into(),
         };
     }
+    if raw.contains("DEEP_SLEEPING_APP") {
+        return StepFailureExplanation {
+            category: "deepSleeping",
+            en: "This app is in Deep Sleep mode (auto-disabled by your phone to save battery). Open it directly on your phone to wake it up, or remove it from Deep Sleeping Apps in Battery settings."
+                .into(),
+            vi: "Ứng dụng đang ở chế độ Nghỉ sâu (điện thoại tự cho ngủ để tiết kiệm pin). Hãy mở trực tiếp ứng dụng trên điện thoại để đánh thức, hoặc gỡ khỏi mục Ứng dụng nghỉ sâu trong Cài đặt Pin."
+                .into(),
+        };
+    }
     if raw.contains("SecurityException")
         || lower.contains("permission denied")
         || lower.contains("insufficient shell permissions")
         || lower.contains("cannot disable")
         || lower.contains("not allowed to change")
     {
+        if action == Some("enable") {
+            return StepFailureExplanation {
+                category: "oemBlocked",
+                en: "Android blocked re-enabling this app from a computer. Open App Settings on your phone to enable it directly."
+                    .into(),
+                vi: "Android chặn bật lại ứng dụng này từ máy tính. Hãy mở Cài đặt ứng dụng trên điện thoại để bật trực tiếp."
+                    .into(),
+            };
+        }
         return StepFailureExplanation {
             category: "oemBlocked",
             en: "Your phone's manufacturer blocks modifying this protected system app from a computer."
@@ -670,6 +688,30 @@ mod tests {
         );
         assert_eq!(drift.category, "stateChanged");
         assert!(!drift.vi.contains("TOCTOU"));
+    }
+
+    #[test]
+    fn deep_sleeping_and_enable_security_exception_explain_accurately() {
+        let deep = classify_and_explain_step_failure(
+            Some("DEEP_SLEEPING_APP (enabled=4 / auto_disabler): Insufficient shell permissions"),
+            StepExecutionOutcome::Failed,
+            Some("enable"),
+        );
+        assert_eq!(deep.category, "deepSleeping");
+        assert!(deep.vi.contains("Nghỉ sâu"));
+        assert!(!deep.vi.contains("ứng dụng hệ thống"));
+        assert!(deep.en.contains("Deep Sleep"));
+
+        let enable_sec = classify_and_explain_step_failure(
+            Some(
+                "Insufficient shell permissions / OEM policy denied action: java.lang.SecurityException: Shell cannot change component state",
+            ),
+            StepExecutionOutcome::Failed,
+            Some("enable"),
+        );
+        assert_eq!(enable_sec.category, "oemBlocked");
+        assert!(!enable_sec.vi.contains("ứng dụng hệ thống"));
+        assert!(enable_sec.vi.contains("Cài đặt ứng dụng"));
     }
 
     #[test]

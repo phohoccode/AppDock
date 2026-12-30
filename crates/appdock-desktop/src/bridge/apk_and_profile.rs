@@ -1,12 +1,13 @@
 //! APK installation & export, app launch/force-stop/app-info, and curated/custom profile workflows.
 
 use super::DesktopActor;
+use super::icon_store::LABEL_PREFERRED_LOCALE;
 use crate::dto::{
-    ActiveTaskDto, ApkInstallStatusDto, DryRunReportDto, DryRunRequestInput, ExportApkInput,
-    ExportProfileInput, NoticeDto, PackageStoppedDto, ProfileEvalDto, notice_from_export,
-    parse_export_format,
+    ActiveTaskDto, ApkInstallStatusDto, ApkPreInstallCheckDto, DryRunReportDto, DryRunRequestInput,
+    ExportApkInput, ExportProfileInput, NoticeDto, PackageStoppedDto, ProfileEvalDto,
+    notice_from_export, parse_export_format,
 };
-use appdock_android::PackageId;
+use appdock_android::{PackageId, PackageInstallState, inspect_package_details};
 use appdock_core::{
     ApkExporter, ApkInstallOptions, ApkInstallOutcome, ApkInstaller, ProfileEngine,
     force_stop_package, launch_package, open_app_info_settings, resolve_curated_profile_candidates,
@@ -83,6 +84,94 @@ impl DesktopActor {
                 ),
             ),
         }
+    }
+
+    pub(super) async fn cmd_inspect_apk_for_install(
+        &mut self,
+        paths: &[PathBuf],
+    ) -> Result<ApkPreInstallCheckDto, String> {
+        let paths_owned = paths.to_vec();
+        let info = tokio::task::spawn_blocking(move || {
+            ApkInstaller::inspect_inputs(&paths_owned, LABEL_PREFERRED_LOCALE)
+        })
+        .await
+        .map_err(|e| format!("APK inspection task failed: {e}"))?
+        .map_err(|e| e.to_string())?;
+
+        let raw_paths: Vec<String> = paths
+            .iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect();
+
+        let existing = info.package_id.as_deref().and_then(|pid| {
+            self.last_packages
+                .iter()
+                .find(|p| {
+                    p.package_id.as_str() == pid
+                        && p.state != PackageInstallState::UninstalledForUser
+                })
+                .cloned()
+        });
+
+        let already_installed = existing.is_some();
+        let installed_state = existing.as_ref().map(|p| match p.state {
+            PackageInstallState::Enabled => "enabled",
+            PackageInstallState::Disabled => "disabled",
+            PackageInstallState::UninstalledForUser => "uninstalled",
+        });
+        let installed_label = existing
+            .as_ref()
+            .map(|p| self.resolve_display_name(p.package_id.as_str()));
+
+        let mut installed_version_code: Option<u64> = None;
+        let mut installed_version_name: Option<String> = None;
+
+        if let (Some(pkg), Some(dev), Some(uid)) = (
+            existing.as_ref(),
+            self.selected_device.clone(),
+            self.selected_user_id,
+        ) && let Ok(details) = inspect_package_details(
+            self.transport.as_ref(),
+            &dev.transport_serial,
+            &pkg.package_id,
+            uid,
+            dev.sdk_int,
+            self.view_cancel.clone(),
+        )
+        .await
+        {
+            installed_version_code = details.version_code.and_then(|v| u64::try_from(v).ok());
+            installed_version_name = details.version_name;
+        }
+
+        let comparison = if !already_installed {
+            "new_install"
+        } else if let (Some(apk_vc), Some(inst_vc)) = (info.version_code, installed_version_code) {
+            match apk_vc.cmp(&inst_vc) {
+                std::cmp::Ordering::Greater => "upgrade",
+                std::cmp::Ordering::Equal => "reinstall",
+                std::cmp::Ordering::Less => "downgrade",
+            }
+        } else {
+            "already_installed_unknown_version"
+        };
+
+        Ok(ApkPreInstallCheckDto {
+            paths: raw_paths,
+            source_label: info.source_label,
+            split_count: info.split_count,
+            total_bytes: info.total_bytes,
+            package_id: info.package_id,
+            app_label: info.app_label,
+            apk_version_code: info.version_code,
+            apk_version_name: info.version_name,
+            already_installed,
+            installed_label,
+            installed_state,
+            installed_version_code,
+            installed_version_name,
+            comparison,
+        })
     }
 
     pub(super) async fn cmd_install_apks(

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Copy, Minus, Plus, RefreshCw, Square, X } from 'lucide-react';
 import { desktopApi } from '../api/tauri';
+import { startApkInstallFlow } from '../lib/apkInstallFlow';
 import { t } from '../lib/i18n';
 import { useAppStore } from '../store/useAppStore';
 import { AppleButton, AppleIconButton, PillBadge } from './AppleControls';
@@ -164,11 +165,7 @@ export function TitleBar() {
     try {
       const files = await desktopApi.pickApkFiles();
       if (!files || files.length === 0) return;
-      await desktopApi.installApks({
-        paths: files,
-        allowDowngrade: false,
-        grantRuntimePermissions: false,
-      });
+      await startApkInstallFlow(files);
     } catch (e) {
       pushToast({ level: 'error', en: String(e), vi: String(e) });
     }

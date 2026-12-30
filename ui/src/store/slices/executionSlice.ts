@@ -2,6 +2,7 @@ import type {
   ActionItemInput,
   ActiveTaskDto,
   ApkInstallStatusDto,
+  ApkPreInstallCheckDto,
   CatalogInfoDto,
   DryRunReportDto,
   HistoryOperationDto,
@@ -31,6 +32,7 @@ export function initialExecutionState() {
       detail: null,
     } as ApkInstallStatusDto,
     apkInstallCancelRequested: false,
+    pendingApkInstall: null as ApkPreInstallCheckDto | null,
     activeTask: null as ActiveTaskDto | null,
 
     historyOperations: [] as HistoryOperationDto[],
@@ -55,6 +57,7 @@ export const createExecutionSlice: AppSliceCreator<ExecutionSlice> = (set) => ({
   setCancelRequested: (cancelRequested) =>
     set((s) => ({ batchProgress: { ...s.batchProgress, cancelRequested } })),
   setApkInstallCancelRequested: (apkInstallCancelRequested) => set({ apkInstallCancelRequested }),
+  setPendingApkInstall: (pendingApkInstall) => set({ pendingApkInstall }),
   setUadBannerDismissed: (uadBannerDismissed) => set({ uadBannerDismissed }),
   setActiveUndoProposal: (activeUndoProposal) => set({ activeUndoProposal }),
 
@@ -185,7 +188,10 @@ export const createExecutionSlice: AppSliceCreator<ExecutionSlice> = (set) => ({
       };
 
       const allFailuresOemBlocked =
-        failuresRaw.length > 0 && failuresRaw.every((fail) => fail.category === 'oemBlocked');
+        failuresRaw.length > 0 &&
+        failuresRaw.every(
+          (fail) => fail.category === 'oemBlocked' || fail.category === 'deepSleeping',
+        );
 
       const outcome: ActionCompletionState['outcome'] =
         f.status === 'completed'

@@ -6,6 +6,7 @@ import {
   ExternalLink,
   Loader2,
   Lock,
+  Moon,
   MoreHorizontal,
   Play,
   RotateCcw,
@@ -95,6 +96,33 @@ export function OverviewTab({
                       {row.lockReason}
                     </p>
                   )}
+                </div>
+              </div>
+            )}
+
+            {/* Samsung / Android Deep Sleep (DISABLED_UNTIL_USED) Advisory */}
+            {row.state === 'disabled' && details?.deepSleeping && (
+              <div className="rounded-[var(--radius-panel)] bg-[var(--caution-bg)] border border-[color-mix(in_srgb,var(--caution-text)_28%,transparent)] px-3.5 py-2.5 flex items-start gap-2.5">
+                <Moon size={14} className="text-[var(--caution-text)] shrink-0 mt-0.5" />
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <div className="type-subheadline font-semibold text-[var(--caution-text)]">
+                    {t(lang, 'In Deep Sleep Mode', 'Đang ở chế độ Nghỉ sâu')}
+                  </div>
+                  <p className="type-footnote text-[var(--text-primary)] leading-snug">
+                    {t(
+                      lang,
+                      'Your phone automatically put this app into Deep Sleep to save battery, so Android blocks enabling it from a computer. Open it directly on your phone to wake it up, or remove it from Deep Sleeping Apps in Battery settings.',
+                      'Điện thoại tự đưa ứng dụng này vào chế độ Nghỉ sâu để tiết kiệm pin nên Android chặn bật lại từ máy tính. Hãy mở trực tiếp trên điện thoại để đánh thức, hoặc gỡ khỏi mục Ứng dụng nghỉ sâu trong Cài đặt Pin.',
+                    )}
+                  </p>
+                  <AppleButton
+                    variant="secondary"
+                    size="compact"
+                    icon={<ExternalLink size={12} />}
+                    onClick={() => void desktopApi.openAppInfo(row.packageId)}
+                  >
+                    {t(lang, 'Open App Settings on phone', 'Mở cài đặt app trên điện thoại')}
+                  </AppleButton>
                 </div>
               </div>
             )}

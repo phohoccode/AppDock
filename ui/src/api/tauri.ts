@@ -4,6 +4,7 @@ import { open } from '@tauri-apps/plugin-dialog';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import type {
   ActionItemInput,
+  ApkPreInstallCheckDto,
   BatchRestrictReportDto,
   BisectViewDto,
   CatalogStatusDto,
@@ -69,6 +70,8 @@ export const desktopApi = {
   buildUndo: (opId: string) => invoke<UndoProposalDto>('build_undo', { opId }),
   refreshHistory: () => invoke<void>('refresh_history'),
 
+  inspectApkForInstall: (paths: string[]) =>
+    invoke<ApkPreInstallCheckDto>('inspect_apk_for_install', { paths }),
   installApks: (input: InstallApksInput) => invoke<void>('install_apks', { input }),
   exportPackageApk: (input: { packageId: string; destDir: string; splitFolder: boolean }) =>
     invoke<void>('export_package_apk', { input }),

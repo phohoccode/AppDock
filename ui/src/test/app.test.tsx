@@ -605,6 +605,48 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     );
   });
 
+  it('shows pre-install confirmation modal when APK is already installed and passes allowDowngrade on downgrade', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(desktopApi, 'pickApkFiles').mockResolvedValue(['C:\\tmp\\termux.xapk']);
+    const inspectSpy = vi.spyOn(desktopApi, 'inspectApkForInstall').mockResolvedValue({
+      paths: ['C:\\tmp\\termux.xapk'],
+      sourceLabel: 'termux.xapk',
+      splitCount: 5,
+      totalBytes: 42 * 1024 * 1024,
+      packageId: 'com.termux',
+      appLabel: 'Termux',
+      apkVersionCode: 100,
+      apkVersionName: '0.117',
+      alreadyInstalled: true,
+      installedLabel: 'Termux',
+      installedState: 'enabled',
+      installedVersionCode: 118,
+      installedVersionName: '0.118.1',
+      comparison: 'downgrade',
+    });
+    const installSpy = vi.spyOn(desktopApi, 'installApks').mockResolvedValue();
+
+    render(<App />);
+
+    await user.click(screen.getByRole('button', { name: /Install APK/i }));
+    await waitFor(() => expect(inspectSpy).toHaveBeenCalledWith(['C:\\tmp\\termux.xapk']));
+    expect(installSpy).not.toHaveBeenCalled();
+
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/Older version than installed/i)).toBeInTheDocument();
+    expect(within(dialog).getByText(/v0\.118\.1 \(118\)/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/v0\.117 \(100\)/)).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole('button', { name: /Try downgrade/i }));
+    await waitFor(() => {
+      expect(installSpy).toHaveBeenCalledWith({
+        paths: ['C:\\tmp\\termux.xapk'],
+        allowDowngrade: true,
+        grantRuntimePermissions: false,
+      });
+    });
+  });
+
   it('exposes mDNS Wi-Fi scan cleanly in SettingsPage', async () => {
     const user = userEvent.setup();
     const mdnsSpy = vi.spyOn(desktopApi, 'discoverWirelessDevices').mockResolvedValue([
@@ -2777,5 +2819,44 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     expect(useAppStore.getState().soundEnabled).toBe(false);
     const saved = JSON.parse(window.localStorage.getItem('appdock.ui.prefs.v2') ?? '{}');
     expect(saved.soundEnabled).toBe(false);
+  });
+
+  it('displays Deep Sleep badge and Open App Settings action for auto-disabled Samsung apps', async () => {
+    const user = userEvent.setup();
+    const openInfoSpy = vi.spyOn(desktopApi, 'openAppInfo').mockResolvedValue();
+
+    render(<App />);
+
+    act(() => {
+      useAppStore.getState().onBatchFinished({
+        opId: 'op-deep-sleep',
+        status: 'partialFailure',
+        succeeded: 0,
+        failed: 1,
+        total: 1,
+        completedItems: [],
+        failures: [
+          {
+            packageId: 'com.rsupport.rs.activity.rsupport.aas2',
+            friendlyName: 'Smart Tutor',
+            action: 'enable',
+            outcome: 'failed',
+            category: 'deepSleeping',
+            reasonEn:
+              'This app is in Deep Sleep mode (auto-disabled by your phone to save battery). Open it directly on your phone to wake it up.',
+            reasonVi:
+              'Ứng dụng đang ở chế độ Nghỉ sâu (điện thoại tự cho ngủ để tiết kiệm pin).',
+            technicalDetail:
+              'DEEP_SLEEPING_APP (enabled=4 / auto_disabler): java.lang.SecurityException: Shell cannot change component state',
+          },
+        ],
+      });
+    });
+
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Deep Sleep')).toBeInTheDocument();
+    const openBtn = within(dialog).getByRole('button', { name: /Open App Settings/i });
+    await user.click(openBtn);
+    expect(openInfoSpy).toHaveBeenCalledWith('com.rsupport.rs.activity.rsupport.aas2');
   });
 });

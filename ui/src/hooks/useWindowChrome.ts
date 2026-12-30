@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { desktopApi } from '../api/tauri';
+import { startApkInstallFlow } from '../lib/apkInstallFlow';
 import { useAppStore } from '../store/useAppStore';
 
 const SUPPORTED_APK_EXT = /\.(apk|apks|xapk|apkm)$/i;
@@ -99,19 +100,13 @@ export function useWindowChrome(): boolean {
             });
             return;
           }
-          void desktopApi
-            .installApks({
-              paths: validPaths,
-              allowDowngrade: false,
-              grantRuntimePermissions: false,
-            })
-            .catch((e) => {
-              useAppStore.getState().pushToast({
-                level: 'error',
-                en: String(e),
-                vi: String(e),
-              });
+          void startApkInstallFlow(validPaths).catch((e) => {
+            useAppStore.getState().pushToast({
+              level: 'error',
+              en: String(e),
+              vi: String(e),
             });
+          });
         });
         if (cancelled) uDragDrop();
         else unlisteners.push(uDragDrop);

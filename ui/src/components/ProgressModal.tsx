@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Check,
+  ExternalLink,
   Loader2,
   PackageCheck,
   RefreshCw,
@@ -343,12 +344,28 @@ export function ProgressModal({
                                 <div
                                   className={`text-[12px] leading-snug mt-0.5 ${
                                     item.failureCategory === 'oemBlocked' ||
+                                    item.failureCategory === 'deepSleeping' ||
                                     item.failureCategory === 'stateChanged'
                                       ? 'text-[var(--text-secondary)]'
                                       : 'text-[var(--danger)]'
                                   }`}
                                 >
                                   {item.errorReason}
+                                  {(item.failureCategory === 'deepSleeping' ||
+                                    (item.failureCategory === 'oemBlocked' &&
+                                      item.action === 'enable')) &&
+                                    item.packageId && (
+                                      <div className="mt-1.5">
+                                        <AppleButton
+                                          variant="secondary"
+                                          size="compact"
+                                          icon={<ExternalLink size={11.5} />}
+                                          onClick={() => void desktopApi.openAppInfo(item.packageId)}
+                                        >
+                                          {t(lang, 'Open App Settings', 'Mở cài đặt app')}
+                                        </AppleButton>
+                                      </div>
+                                    )}
                                 </div>
                               ) : item.packageId !== item.friendlyName || item.detail ? (
                                 <div className="font-mono-code text-[11.5px] text-[var(--text-muted)] truncate">
@@ -375,16 +392,19 @@ export function ProgressModal({
                                 label={
                                   item.status === 'blocked'
                                     ? t(lang, 'Protected', 'Được bảo vệ')
-                                    : item.failureCategory === 'oemBlocked'
-                                      ? t(lang, 'Blocked by phone', 'Hãng khóa')
-                                      : item.failureCategory === 'stateChanged'
-                                        ? t(lang, 'Changed', 'Đã thay đổi')
-                                        : item.failureCategory === 'connectionLost'
-                                          ? t(lang, 'Unverified', 'Chưa xác nhận')
-                                          : t(lang, 'Failed', 'Không thành công')
+                                    : item.failureCategory === 'deepSleeping'
+                                      ? t(lang, 'Deep Sleep', 'Nghỉ sâu')
+                                      : item.failureCategory === 'oemBlocked'
+                                        ? t(lang, 'Blocked by phone', 'Hãng khóa')
+                                        : item.failureCategory === 'stateChanged'
+                                          ? t(lang, 'Changed', 'Đã thay đổi')
+                                          : item.failureCategory === 'connectionLost'
+                                            ? t(lang, 'Unverified', 'Chưa xác nhận')
+                                            : t(lang, 'Failed', 'Không thành công')
                                 }
                                 tone={
                                   item.status === 'blocked' ||
+                                  item.failureCategory === 'deepSleeping' ||
                                   item.failureCategory === 'oemBlocked' ||
                                   item.failureCategory === 'connectionLost'
                                     ? 'warning'

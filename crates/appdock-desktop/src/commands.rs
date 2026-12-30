@@ -8,8 +8,8 @@
 
 use crate::bridge::{BackendCmd, DesktopController};
 use crate::dto::{
-    CatalogStatusDto, DryRunReportDto, DryRunRequestInput, ExecutePlanInput, ExportApkInput,
-    InstallApksInput, UndoProposalDto, WirelessServiceDto,
+    ApkPreInstallCheckDto, CatalogStatusDto, DryRunReportDto, DryRunRequestInput, ExecutePlanInput,
+    ExportApkInput, InstallApksInput, UndoProposalDto, WirelessServiceDto,
 };
 use appdock_android::PackageId;
 use std::path::PathBuf;
@@ -94,6 +94,18 @@ pub async fn build_undo(
 #[tauri::command]
 pub fn refresh_history(ctrl: State<'_, DesktopController>) -> Result<(), String> {
     ctrl.send(BackendCmd::RefreshHistory)
+}
+
+#[tauri::command]
+pub async fn inspect_apk_for_install(
+    ctrl: State<'_, DesktopController>,
+    paths: Vec<String>,
+) -> Result<ApkPreInstallCheckDto, String> {
+    if paths.is_empty() {
+        return Err("No APK files selected.".into());
+    }
+    ctrl.inspect_apk_for_install(paths.into_iter().map(PathBuf::from).collect())
+        .await
 }
 
 #[tauri::command]

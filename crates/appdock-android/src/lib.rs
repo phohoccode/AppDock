@@ -17,7 +17,7 @@ pub mod user;
 
 pub use details::{
     AppOpEntry, PackageDetails, RuntimePermissionState, StandbyBucket, inspect_package_details,
-    parse_appops_output, parse_dumpsys_package, parse_standby_bucket,
+    is_deep_sleeping_in_dumpsys, parse_appops_output, parse_dumpsys_package, parse_standby_bucket,
 };
 pub use device::{
     DeviceCapabilities, DeviceFingerprint, DeviceFormFactor, LogicalDevice, RomFamily,

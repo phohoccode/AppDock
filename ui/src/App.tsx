@@ -15,6 +15,7 @@ import { INSTANT_TRANSITION, SPRING_GENTLE, SPRING_SNAPPY } from './lib/motion';
 import { useAppStore } from './store/useAppStore';
 import type { ActionItemInput } from './types/ipc';
 import { AppleButton } from './components/AppleControls';
+import { ApkInstallConfirmModal } from './components/ApkInstallConfirmModal';
 import { ControlReviewModal } from './components/ControlReviewModal';
 import { ProgressModal } from './components/ProgressModal';
 import { QrPairingModal } from './components/QrPairingModal';
@@ -235,6 +236,7 @@ export function App() {
 
         <RecoverySheet onRequestDryRun={handleRequestDryRun} />
         <ReviewChangesModal onRequestDryRun={handleRequestDryRun} />
+        <ApkInstallConfirmModal />
         <ControlReviewModal />
         <TweakReviewModal />
         <QrPairingModal />

@@ -141,11 +141,7 @@ pub fn classify_oem_command_error(stdout: &str, stderr: &str, exit_code: i32) ->
         );
     }
     if combined.contains("SecurityException") || combined.contains("Permission denied") {
-        let brief = trimmed
-            .lines()
-            .map(str::trim)
-            .find(|l| !l.is_empty() && !l.starts_with("at "))
-            .unwrap_or("SecurityException");
+        let brief = extract_exception_summary(trimmed, "SecurityException");
         return Some(format!(
             "Insufficient shell permissions / OEM policy denied action: {brief}"
         ));
@@ -155,17 +151,43 @@ pub fn classify_oem_command_error(stdout: &str, stderr: &str, exit_code: i32) ->
         || combined.contains("Error:")
         || exit_code != 0
     {
-        let brief = trimmed
-            .lines()
-            .map(str::trim)
-            .find(|l| !l.is_empty() && !l.starts_with("at "))
-            .unwrap_or(trimmed);
+        let brief = extract_exception_summary(trimmed, trimmed);
         return Some(format!(
             "ADB command failed (exit_code={exit_code}): {brief}"
         ));
     }
 
     None
+}
+
+/// Extracts the most informative exception summary line from Android `pm`/`cmd` output.
+///
+/// Android often prints a wrapper line like `Exception occurred while executing 'enable':`
+/// followed by `java.lang.SecurityException: ...` on the next line. Prefer the concrete
+/// exception line so technical diagnostics are never truncated at a trailing colon.
+fn extract_exception_summary(trimmed: &str, fallback: &str) -> String {
+    let meaningful: Vec<&str> = trimmed
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with("at "))
+        .collect();
+
+    if let Some(exc_line) = meaningful.iter().copied().find(|l| {
+        l.contains("SecurityException")
+            || l.contains("IllegalArgumentException")
+            || l.contains("IllegalStateException")
+            || l.contains("RemoteException")
+            || l.contains("Permission denied")
+    }) {
+        return exc_line.to_string();
+    }
+
+    match meaningful.as_slice() {
+        [] => fallback.to_string(),
+        [only] => (*only).to_string(),
+        [first, second, ..] if first.ends_with(':') => format!("{first} {second}"),
+        [first, ..] => (*first).to_string(),
+    }
 }
 
 /// Verifies the live hardware serial (`ro.serialno` / `ro.boot.serialno`) on `transport_serial`
@@ -942,5 +964,18 @@ package:com.foo.bar
                 }
             );
         }
+    }
+
+    #[test]
+    fn classify_oem_error_preserves_multiline_security_exception_reason() {
+        let stderr = "Exception occurred while executing 'enable':\n\
+java.lang.SecurityException: Shell cannot change component state for com.rsupport.rs.activity.rsupport.aas2/null to 1\n\
+    at com.android.server.pm.PackageManagerService.setEnabledSetting(PackageManagerService.java:100)\n";
+        let err = classify_oem_command_error("", stderr, 255).unwrap_or_default();
+        assert!(
+            err.contains("java.lang.SecurityException: Shell cannot change component state"),
+            "unexpected error summary: {err}"
+        );
+        assert!(!err.ends_with("'enable':"));
     }
 }

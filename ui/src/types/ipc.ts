@@ -540,6 +540,8 @@ export interface PackageDetailsDto {
   standbyBucket?: StandbyBucketDto | null;
   storageBytes?: PackageStorageBytesDto | null;
   clearCacheSupported?: boolean;
+  deepSleeping?: boolean;
+  disabledCaller?: string | null;
   risk?: AppRiskReportDto | null;
   tameLevel?: string | null;
   dependencies?: PackageDependencyReportDto | null;
@@ -623,7 +625,12 @@ export interface BatchStepCompletedDto {
   action: string;
 }
 
-export type FailureCategory = 'oemBlocked' | 'stateChanged' | 'connectionLost' | 'failed';
+export type FailureCategory =
+  | 'oemBlocked'
+  | 'deepSleeping'
+  | 'stateChanged'
+  | 'connectionLost'
+  | 'failed';
 
 export interface BatchStepFailureDto {
   packageId: string;
@@ -670,6 +677,30 @@ export interface InstallApksInput {
   paths: string[];
   allowDowngrade: boolean;
   grantRuntimePermissions: boolean;
+}
+
+export type ApkVersionComparison =
+  | 'new_install'
+  | 'upgrade'
+  | 'reinstall'
+  | 'downgrade'
+  | 'already_installed_unknown_version';
+
+export interface ApkPreInstallCheckDto {
+  paths: string[];
+  sourceLabel: string;
+  splitCount: number;
+  totalBytes: number;
+  packageId: string | null;
+  appLabel: string | null;
+  apkVersionCode: number | null;
+  apkVersionName: string | null;
+  alreadyInstalled: boolean;
+  installedLabel: string | null;
+  installedState: 'enabled' | 'disabled' | 'uninstalled' | null;
+  installedVersionCode: number | null;
+  installedVersionName: string | null;
+  comparison: ApkVersionComparison;
 }
 
 export interface ActionItemInput {

@@ -16,13 +16,13 @@ mod wireless;
 pub use icon_store::{IconStore, is_valid_icon_cache_key};
 
 use crate::dto::{
-    BatchRestrictInput, BatchRestrictReportDto, BisectViewDto, CatalogStatusDto,
-    ControlPlanRequestInput, DeviceLagAuditDto, DryRunReportDto, DryRunRequestInput,
-    ExecuteControlPlanInput, ExecutePlanInput, ExportApkInput, ExportProfileInput,
-    PostOtaReapplyDryRunDto, PreOtaBackupDryRunDto, ProfileEvalDto, QrPairingSessionDto,
-    RiskSignalsDto, SnapshotDiffDto, SnapshotDto, StorageOverviewDto, TameBatchReportDto,
-    TamePackagesInput, TamePreviewDto, UndoProposalDto, UntameBatchReportDto, UntamePackagesInput,
-    WirelessServiceDto, humanize_package_id,
+    ApkPreInstallCheckDto, BatchRestrictInput, BatchRestrictReportDto, BisectViewDto,
+    CatalogStatusDto, ControlPlanRequestInput, DeviceLagAuditDto, DryRunReportDto,
+    DryRunRequestInput, ExecuteControlPlanInput, ExecutePlanInput, ExportApkInput,
+    ExportProfileInput, PostOtaReapplyDryRunDto, PreOtaBackupDryRunDto, ProfileEvalDto,
+    QrPairingSessionDto, RiskSignalsDto, SnapshotDiffDto, SnapshotDto, StorageOverviewDto,
+    TameBatchReportDto, TamePackagesInput, TamePreviewDto, UndoProposalDto, UntameBatchReportDto,
+    UntamePackagesInput, WirelessServiceDto, humanize_package_id,
 };
 use appdock_adb::{AdbClient, AdbTransport, discover_wireless_services};
 use appdock_android::{
@@ -96,6 +96,10 @@ pub enum BackendCmd {
         reply: oneshot::Sender<Result<UndoProposalDto, String>>,
     },
     RefreshHistory,
+    InspectApkForInstall {
+        paths: Vec<PathBuf>,
+        reply: oneshot::Sender<Result<ApkPreInstallCheckDto, String>>,
+    },
     InstallApks {
         paths: Vec<PathBuf>,
         allow_downgrade: bool,
@@ -511,6 +515,16 @@ impl DesktopController {
         self.send(BackendCmd::ExecutePlan { input, reply: tx })?;
         rx.await
             .map_err(|_| "Backend closed before execution finished".to_string())?
+    }
+
+    pub async fn inspect_apk_for_install(
+        &self,
+        paths: Vec<PathBuf>,
+    ) -> Result<ApkPreInstallCheckDto, String> {
+        let (tx, rx) = oneshot::channel();
+        self.send(BackendCmd::InspectApkForInstall { paths, reply: tx })?;
+        rx.await
+            .map_err(|_| "Backend closed before APK inspection finished".to_string())?
     }
 
     pub async fn diff_snapshot(&self, snapshot_id: String) -> Result<SnapshotDiffDto, String> {
@@ -1130,6 +1144,9 @@ impl DesktopActor {
                 let _ = reply.send(self.cmd_build_undo(&op_id));
             }
             BackendCmd::RefreshHistory => self.cmd_refresh_history(),
+            BackendCmd::InspectApkForInstall { paths, reply } => {
+                let _ = reply.send(self.cmd_inspect_apk_for_install(&paths).await);
+            }
             BackendCmd::InstallApks {
                 paths,
                 allow_downgrade,

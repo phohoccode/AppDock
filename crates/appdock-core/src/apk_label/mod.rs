@@ -8,7 +8,8 @@ mod string_pool;
 
 use arsc::{resolve_arsc_all_strings, resolve_arsc_string};
 use axml::{
-    parse_adaptive_icon_foreground, parse_manifest_application_label, parse_manifest_icon_refs,
+    RawManifestPackageInfo, parse_adaptive_icon_foreground, parse_manifest_application_label,
+    parse_manifest_icon_refs, parse_manifest_package_info,
 };
 use std::io::{Read, Seek};
 #[cfg(test)]
@@ -33,9 +34,14 @@ pub(super) const RES_TABLE_TYPE_TYPE: u16 = 0x0201;
 pub(super) const ATTR_ANDROID_LABEL_RES_ID: u32 = 0x0101_0001;
 pub(super) const ATTR_ANDROID_ICON_RES_ID: u32 = 0x0101_0002;
 pub(super) const ATTR_ANDROID_DRAWABLE_RES_ID: u32 = 0x0101_0199;
+pub(super) const ATTR_ANDROID_VERSION_CODE_RES_ID: u32 = 0x0101_021b;
+pub(super) const ATTR_ANDROID_VERSION_NAME_RES_ID: u32 = 0x0101_021c;
 pub(super) const ATTR_ANDROID_ROUND_ICON_RES_ID: u32 = 0x0101_052c;
+pub(super) const ATTR_ANDROID_VERSION_CODE_MAJOR_RES_ID: u32 = 0x0101_0576;
 pub(super) const TYPE_REFERENCE: u8 = 0x01;
 pub(super) const TYPE_STRING: u8 = 0x03;
+pub(super) const TYPE_INT_DEC: u8 = 0x10;
+pub(super) const TYPE_INT_HEX: u8 = 0x11;
 
 pub(super) const FLAG_COMPLEX: u16 = 0x0001;
 pub(super) const TYPE_FLAG_SPARSE: u8 = 0x01;
@@ -45,6 +51,75 @@ pub(super) const TYPE_FLAG_OFFSET16: u8 = 0x02;
 pub enum ManifestLabel {
     Inline(String),
     ResourceId(u32),
+}
+
+/// Package identity & version metadata extracted from binary `AndroidManifest.xml`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ManifestPackageInfo {
+    pub package_id: String,
+    pub version_code: Option<u64>,
+    pub version_name: Option<String>,
+    pub split_name: Option<String>,
+}
+
+/// Parses `<manifest package="..." android:versionCode="..." android:versionName="...">`
+/// from raw binary `AndroidManifest.xml` (and optional `resources.arsc` when `versionName`
+/// references a string resource).
+pub fn parse_manifest_package_info_from_bytes(
+    manifest_bytes: &[u8],
+    arsc_bytes: Option<&[u8]>,
+    preferred_lang: &str,
+) -> Option<ManifestPackageInfo> {
+    if manifest_bytes.len() as u64 > MAX_MANIFEST_BYTES {
+        return None;
+    }
+    let RawManifestPackageInfo {
+        package_id,
+        version_code,
+        version_name,
+        split_name,
+    } = parse_manifest_package_info(manifest_bytes)?;
+    let resolved_version_name = match version_name {
+        Some(ManifestLabel::Inline(s)) => sanitize_label(&s),
+        Some(ManifestLabel::ResourceId(res_id)) => arsc_bytes
+            .filter(|a| (a.len() as u64) <= MAX_ARSC_BYTES)
+            .and_then(|arsc| resolve_arsc_string(arsc, res_id, preferred_lang, 0))
+            .and_then(|s| sanitize_label(&s)),
+        None => None,
+    };
+    Some(ManifestPackageInfo {
+        package_id,
+        version_code,
+        version_name: resolved_version_name,
+        split_name,
+    })
+}
+
+/// Extracts `<manifest>` package info AND optional human-readable `android:label`
+/// from an open APK `ZipArchive` in a single pass.
+pub fn extract_manifest_package_info_from_archive<R: Read + Seek>(
+    archive: &mut ZipArchive<R>,
+    preferred_lang: &str,
+) -> Option<(ManifestPackageInfo, Option<String>)> {
+    let manifest_bytes = read_bounded_entry(archive, "AndroidManifest.xml", MAX_MANIFEST_BYTES)?;
+    let raw = parse_manifest_package_info(&manifest_bytes)?;
+    let label_ref = parse_manifest_label_ref(&manifest_bytes);
+    let needs_arsc = matches!(raw.version_name, Some(ManifestLabel::ResourceId(_)))
+        || matches!(label_ref, Some(ManifestLabel::ResourceId(_)));
+    let arsc_bytes = if needs_arsc {
+        read_bounded_entry(archive, "resources.arsc", MAX_ARSC_BYTES)
+    } else {
+        None
+    };
+
+    let info = parse_manifest_package_info_from_bytes(
+        &manifest_bytes,
+        arsc_bytes.as_deref(),
+        preferred_lang,
+    )?;
+    let app_label =
+        extract_app_label_from_bytes(&manifest_bytes, arsc_bytes.as_deref(), preferred_lang);
+    Some((info, app_label))
 }
 
 /// Parses the `<application android:label>` (with `<activity>` fallback) reference from raw

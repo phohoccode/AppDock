@@ -129,6 +129,7 @@ pub fn run() {
             commands::reconcile_journal,
             commands::build_undo,
             commands::refresh_history,
+            commands::inspect_apk_for_install,
             commands::install_apks,
             commands::export_package_apk,
             commands::launch_package,

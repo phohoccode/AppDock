@@ -484,6 +484,25 @@ pub struct InstallApksInput {
     pub grant_runtime_permissions: bool,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApkPreInstallCheckDto {
+    pub paths: Vec<String>,
+    pub source_label: String,
+    pub split_count: usize,
+    pub total_bytes: u64,
+    pub package_id: Option<String>,
+    pub app_label: Option<String>,
+    pub apk_version_code: Option<u64>,
+    pub apk_version_name: Option<String>,
+    pub already_installed: bool,
+    pub installed_label: Option<String>,
+    pub installed_state: Option<&'static str>,
+    pub installed_version_code: Option<u64>,
+    pub installed_version_name: Option<String>,
+    pub comparison: &'static str,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EnableTcpipInput {
