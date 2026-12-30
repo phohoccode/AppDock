@@ -1,53 +1,23 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import {
-  Ban,
-  ChevronRight,
-  Copy,
-  Download,
-  ExternalLink,
-  LayoutGrid,
-  Loader2,
-  Lock,
-  MoreHorizontal,
-  Play,
-  RotateCcw,
-  ShieldAlert,
-  ShieldBan,
-  Square,
-  Trash2,
-  X,
-} from 'lucide-react';
+import { Copy, Download, LayoutGrid, Trash2, X } from 'lucide-react';
 import { motion } from 'motion/react';
 import { desktopApi } from '../api/tauri';
 import {
-  confidenceLabel,
   formatBytes,
   originLabel,
   rowTierLabel,
   rowTierTooltip,
   t,
 } from '../lib/i18n';
-import {
-  formatInstallerName,
-  formatShortTimestamp,
-  recoveryCapabilityText,
-} from '../lib/installers';
+import { formatInstallerName } from '../lib/installers';
 import { INSTANT_TRANSITION, SPRING_SHEET } from '../lib/motion';
-import {
-  PERMISSION_GROUPS,
-  classifyPermissionGroup,
-  formatPermission,
-} from '../lib/permissions';
 import { useAppStore } from '../store/useAppStore';
 import type { ActionItemInput, ControlAction } from '../types/ipc';
 import { AppIcon } from './AppIcon';
-import {
-  AppleButton,
-  AppleDisclosure,
-  AppleIconButton,
-  PillBadge,
-} from './AppleControls';
+import { AppleButton, AppleIconButton, PillBadge } from './AppleControls';
 import { ContextMenu, type ContextMenuItem } from './ContextMenu';
+import { ControlsTab } from './inspector/ControlsTab';
+import { OverviewTab } from './inspector/OverviewTab';
 import { rowBadgeTone } from './PackageTable';
 
 export function PackageInspector({
@@ -63,21 +33,33 @@ export function PackageInspector({
 }) {
   const lang = useAppStore((s) => s.lang);
   const activeDevice = useAppStore((s) => s.activeDevice);
-  const rows = useAppStore((s) => s.rows);
   const focusedPackage = useAppStore((s) => s.focusedPackage);
+  const row = useAppStore((s) =>
+    s.focusedPackage ? (s.rows.find((r) => r.packageId === s.focusedPackage) ?? null) : null,
+  );
   const setInspectorOpen = useAppStore((s) => s.setInspectorOpen);
-  const detailsCache = useAppStore((s) => s.detailsCache);
-  const detailsErrors = useAppStore((s) => s.detailsErrors);
-  const inspectingPackages = useAppStore((s) => s.inspectingPackages);
+  const details = useAppStore((s) =>
+    s.focusedPackage ? s.detailsCache[s.focusedPackage] : undefined,
+  );
+  const detailsError = useAppStore((s) =>
+    s.focusedPackage ? s.detailsErrors[s.focusedPackage] : undefined,
+  );
+  const isInspecting = useAppStore((s) =>
+    Boolean(s.focusedPackage && s.inspectingPackages[s.focusedPackage]),
+  );
   const markInspecting = useAppStore((s) => s.markInspecting);
   const clearDetailsError = useAppStore((s) => s.clearDetailsError);
-  const iconStates = useAppStore((s) => s.iconStates);
+  const iconInfo = useAppStore((s) =>
+    s.focusedPackage ? s.iconStates[s.focusedPackage] : undefined,
+  );
   const clearIconStateFor = useAppStore((s) => s.clearIconStateFor);
   const batchRunning = useAppStore((s) => s.batchProgress.running);
   const loadingPackages = useAppStore((s) => s.loadingPackages);
   const dryRunLoading = useAppStore((s) => s.dryRunLoading);
   const safetyMode = useAppStore((s) => s.safetyMode);
-  const restrictedPackages = useAppStore((s) => s.restrictedPackages);
+  const isRestricted = useAppStore((s) =>
+    Boolean(s.focusedPackage && s.restrictedPackages[s.focusedPackage]),
+  );
   const recordRestrictBackgroundResult = useAppStore((s) => s.recordRestrictBackgroundResult);
   const setControlPlanPreview = useAppStore((s) => s.setControlPlanPreview);
   const reduced = useAppStore((s) => s.reducedEffects);
@@ -107,16 +89,10 @@ export function PackageInspector({
     }
   };
 
-  const row = rows.find((r) => r.packageId === focusedPackage) ?? null;
-
   // Auto-inspect focused package (stops retrying automatically on error)
   useEffect(() => {
     if (!activeDevice || !focusedPackage) return;
-    if (
-      detailsCache[focusedPackage] ||
-      inspectingPackages[focusedPackage] ||
-      detailsErrors[focusedPackage]
-    ) {
+    if (details || isInspecting || detailsError) {
       return;
     }
     markInspecting(focusedPackage);
@@ -127,7 +103,7 @@ export function PackageInspector({
         error: String(e),
       });
     });
-  }, [activeDevice, focusedPackage, detailsCache, inspectingPackages, detailsErrors, markInspecting]);
+  }, [activeDevice, focusedPackage, details, isInspecting, detailsError, markInspecting]);
 
   useEffect(() => {
     setTechOpen(false);
@@ -249,10 +225,6 @@ export function PackageInspector({
     );
   }
 
-  const iconInfo = iconStates[row.packageId];
-  const details = detailsCache[row.packageId];
-  const detailsError = detailsErrors[row.packageId];
-  const isInspecting = Boolean(inspectingPackages[row.packageId]);
   const summary = lang === 'vi' ? row.summaryVi : row.summaryEn;
   const impact = lang === 'vi' ? row.impactVi : row.impactEn;
   const friendlyInstaller = formatInstallerName(details?.installerPackage, lang);
@@ -421,510 +393,58 @@ export function PackageInspector({
       {/* Scrollable Inspector Body */}
       <div className="flex-1 min-h-0 overflow-y-auto px-4 py-4">
         {subTab === 'controls' && (
-          <div className="flex flex-col gap-4">
-            {/* Risk Summary */}
-            {details?.risk && (
-              <section className="pb-3 border-b border-[var(--border)]">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 text-[14px] font-semibold text-[var(--text-primary)]">
-                    <ShieldAlert
-                      size={14}
-                      className={
-                        details.risk.level === 'low'
-                          ? 'text-[var(--success)]'
-                          : 'text-[var(--warning)]'
-                      }
-                    />
-                    <span>{t(lang, 'Privacy & Risk Summary', 'Mức độ riêng tư & rủi ro')}</span>
-                  </div>
-                  <PillBadge
-                    label={
-                      details.risk.level === 'high'
-                        ? t(lang, 'High', 'Cao')
-                        : details.risk.level === 'elevated'
-                          ? t(lang, 'Attention', 'Cần chú ý')
-                          : details.risk.level === 'moderate'
-                            ? t(lang, 'Moderate', 'Trung bình')
-                            : t(lang, 'Low', 'Thấp')
-                    }
-                    tone={
-                      details.risk.level === 'high'
-                        ? 'danger'
-                        : details.risk.level === 'elevated'
-                          ? 'warning'
-                          : details.risk.level === 'low'
-                            ? 'success'
-                            : 'neutral'
-                    }
-                  />
-                </div>
-                {details.risk.findings.length === 0 ? (
-                  <p className="mt-1.5 type-footnote text-[var(--text-muted)]">
-                    {t(
-                      lang,
-                      'No notable privacy or pop-up ad signals detected.',
-                      'Không phát hiện dấu hiệu quyền nhạy cảm hoặc quảng cáo nổi.',
-                    )}
-                  </p>
-                ) : (
-                  <ul className="mt-2 flex flex-col gap-2 text-[13px]">
-                    {details.risk.findings.map((f) => (
-                      <li key={f.code} className="leading-snug">
-                        <div className="font-semibold text-[var(--text-primary)]">
-                          {lang === 'vi' ? f.titleVi : f.titleEn}
-                        </div>
-                        <div className="text-[var(--text-muted)]">
-                          {lang === 'vi' ? f.evidenceVi : f.evidenceEn}
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </section>
-            )}
-
-            {/* Storage & Background Control */}
-            <section className="pb-3 border-b border-[var(--border)] flex flex-col gap-2.5">
-              <h3 className="type-caption uppercase tracking-wide text-[var(--text-muted)]">
-                {t(lang, 'Storage & Background', 'Dữ liệu & Chạy ngầm')}
-              </h3>
-              <div className="inspector-kv-list">
-                <InspectorKvRow
-                  label={t(lang, 'APK File Size', 'Tệp APK')}
-                  value={apkBytes != null ? formatBytes(apkBytes) : '-'}
-                />
-                {totalStorage != null && (
-                  <InspectorKvRow
-                    label={t(lang, 'Total Storage', 'Tổng dung lượng')}
-                    value={formatBytes(totalStorage)}
-                  />
-                )}
-                {st?.dataBytes != null && (
-                  <InspectorKvRow
-                    label={t(lang, 'User Data', 'Dữ liệu người dùng')}
-                    value={formatBytes(st.dataBytes)}
-                  />
-                )}
-                {st?.cacheBytes != null && (
-                  <InspectorKvRow
-                    label={t(lang, 'Cache', 'Bộ nhớ tạm')}
-                    value={formatBytes(st.cacheBytes)}
-                  />
-                )}
-                {details && (
-                  <InspectorKvRow
-                    label={t(lang, 'Background', 'Chạy ngầm')}
-                    value={(() => {
-                      const op = details.appOps?.find((o) => o.op === 'RUN_ANY_IN_BACKGROUND');
-                      const appOpBlocked = op && (op.effectiveMode === 'ignore' || op.effectiveMode === 'deny');
-                      const sb = details.standbyBucket;
-                      if (appOpBlocked || restrictedPackages[row.packageId]) {
-                        return t(lang, 'Restricted in background', 'Đang bị chặn chạy nền');
-                      }
-                      if (sb === 'restricted') {
-                        return t(lang, 'Limited in background', 'Hạn chế chạy nền');
-                      }
-                      if (sb === 'exempted') {
-                        return t(lang, 'System priority', 'Được máy ưu tiên chạy nền');
-                      }
-                      return t(lang, 'Allowed in background', 'Đang cho phép chạy nền');
-                    })()}
-                  />
-                )}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-1.5">
-                {row.state === 'enabled' && (
-                  <AppleButton
-                    variant="secondary"
-                    size="compact"
-                    disabled={lockedOrBusy}
-                    icon={
-                      restricting ? (
-                        <Loader2 size={12.5} className="animate-spin text-[var(--accent)]" />
-                      ) : (
-                        <ShieldBan size={12.5} className="text-[var(--warning)]" />
-                      )
-                    }
-                    onClick={() => void handleRestrictBackground()}
-                  >
-                    {t(lang, 'Restrict Background', 'Chặn chạy ngầm')}
-                  </AppleButton>
-                )}
-                <AppleButton
-                  variant="secondary"
-                  size="compact"
-                  disabled={controlBusy || busy || !details?.clearCacheSupported || row.safetyLocked}
-                  title={
-                    details?.clearCacheSupported === false
-                      ? t(
-                          lang,
-                          'Unsupported on Android below 13.',
-                          'Android dưới 13 không hỗ trợ xóa riêng bộ nhớ tạm.',
-                        )
-                      : undefined
-                  }
-                  onClick={() => void requestControl({ kind: 'clearCache' })}
-                >
-                  {details?.clearCacheSupported === false
-                    ? t(lang, 'Cache Clear Unsupported', 'Không hỗ trợ xóa tạm')
-                    : t(lang, 'Clear Cache', 'Xóa bộ nhớ tạm')}
-                </AppleButton>
-                <AppleButton
-                  variant="danger"
-                  size="compact"
-                  disabled={controlBusy || busy || row.safetyLocked}
-                  onClick={() => void requestControl({ kind: 'clearData' })}
-                >
-                  {t(lang, 'Clear Data...', 'Xóa dữ liệu...')}
-                </AppleButton>
-              </div>
-            </section>
-
-            {/* App Permissions */}
-            <section>
-              <h3 className="type-caption uppercase tracking-wide text-[var(--text-muted)] mb-2">
-                {t(lang, 'App Permissions', 'Quyền truy cập')} (
-                {details?.runtimePermissions?.length ?? 0})
-              </h3>
-              {!details ? (
-                <div className="flex items-center gap-2 type-footnote text-[var(--text-muted)] py-2">
-                  <Loader2 size={14} className="animate-spin text-[var(--accent)]" />
-                  <span>{t(lang, 'Loading permissions...', 'Đang tải danh sách quyền...')}</span>
-                </div>
-              ) : (details.runtimePermissions?.length ?? 0) === 0 ? (
-                <p className="type-footnote text-[var(--text-muted)]">
-                  {t(
-                    lang,
-                    'This app does not request any sensitive permissions you need to manage.',
-                    'Ứng dụng này không yêu cầu quyền nhạy cảm nào để bật/tắt.',
-                  )}
-                </p>
-              ) : (
-                <div className="inspector-kv-list">
-                  {(details.runtimePermissions ?? []).map((rt) => {
-                    const formatted = formatPermission(rt.name, lang);
-                    const grp = PERMISSION_GROUPS[classifyPermissionGroup(rt.name)];
-                    return (
-                      <div key={rt.name} className="inspector-kv-row !items-center" title={rt.name}>
-                        <div className="min-w-0 flex-1">
-                          <div className="text-[13.5px] font-medium text-[var(--text-primary)] truncate">
-                            {formatted.label}
-                          </div>
-                          <div className="text-[12px] text-[var(--text-muted)]">
-                            {lang === 'vi' ? grp.labelVi : grp.labelEn}
-                            {rt.isFixed ? ` · ${t(lang, 'System Fixed', 'Hệ thống khóa')}` : ''}
-                          </div>
-                        </div>
-                        <AppleButton
-                          variant={rt.granted ? 'toggle' : 'secondary'}
-                          size="compact"
-                          active={rt.granted}
-                          disabled={controlBusy || busy || rt.isFixed || row.safetyLocked}
-                          onClick={() =>
-                            void requestControl(
-                              rt.granted
-                                ? { kind: 'revokeRuntimePermission', permission: rt.name }
-                                : { kind: 'grantRuntimePermission', permission: rt.name },
-                            )
-                          }
-                        >
-                          {rt.granted ? t(lang, 'On', 'Bật') : t(lang, 'Off', 'Tắt')}
-                        </AppleButton>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
-          </div>
+          <ControlsTab
+            lang={lang}
+            row={row}
+            details={details}
+            isRestricted={isRestricted}
+            restricting={restricting}
+            controlBusy={controlBusy}
+            busy={busy}
+            lockedOrBusy={lockedOrBusy}
+            apkBytes={apkBytes}
+            totalStorage={totalStorage}
+            onRestrictBackground={handleRestrictBackground}
+            onRequestControl={requestControl}
+          />
         )}
 
         {subTab === 'overview' && (
-          <div className="flex flex-col gap-4">
-            {/* Protected Banner */}
-            {row.safetyLocked && (
-              <div className="rounded-[var(--radius-panel)] bg-[var(--danger-soft)] border border-[color-mix(in_srgb,var(--danger)_30%,transparent)] px-3.5 py-2.5 flex items-start gap-2.5">
-                <Lock size={14} className="text-[var(--danger)] shrink-0 mt-0.5" />
-                <div className="min-w-0">
-                  <div className="type-subheadline font-semibold text-[var(--danger)]">
-                    {t(lang, 'Essential System App', 'Ứng dụng quan trọng của máy')}
-                  </div>
-                  {row.lockReason && (
-                    <p className="type-footnote text-[var(--text-primary)] mt-0.5 leading-snug">
-                      {row.lockReason}
-                    </p>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {/* Primary Action + Secondary Utilities */}
-            <section aria-label={t(lang, 'App actions', 'Thao tác ứng dụng')} className="flex flex-col gap-2">
-              <div className="flex items-center gap-2">
-                {row.state === 'enabled' && (
-                  <AppleButton
-                    variant="primary"
-                    disabled={lockedOrBusy}
-                    icon={<Ban size={14} />}
-                    onClick={() => onRequestDryRun([{ packageId: row.packageId, action: 'disable' }])}
-                    className="flex-1"
-                  >
-                    {t(lang, 'Disable', 'Tắt ứng dụng')}
-                  </AppleButton>
-                )}
-                {row.state === 'disabled' && (
-                  <AppleButton
-                    variant="primary"
-                    disabled={busy}
-                    icon={<Play size={14} />}
-                    onClick={() => onRequestDryRun([{ packageId: row.packageId, action: 'enable' }])}
-                    className="flex-1"
-                  >
-                    {t(lang, 'Enable', 'Bật lại')}
-                  </AppleButton>
-                )}
-                {row.state === 'uninstalledForUser' && row.origin !== 'user' && (
-                  <AppleButton
-                    variant="primary"
-                    disabled={busy}
-                    icon={<RotateCcw size={14} />}
-                    onClick={() => onRequestDryRun([{ packageId: row.packageId, action: 'restore' }])}
-                    className="flex-1"
-                  >
-                    {t(lang, 'Restore App', 'Khôi phục ứng dụng')}
-                  </AppleButton>
-                )}
-
-                {moreActionItems.length > 0 && (
-                  <AppleButton
-                    ref={moreBtnRef}
-                    variant="secondary"
-                    aria-haspopup="menu"
-                    aria-expanded={Boolean(moreMenuPos)}
-                    aria-label={t(lang, 'More Actions', 'Thêm thao tác')}
-                    title={t(lang, 'Uninstall or Clear Data', 'Gỡ bỏ hoặc Xóa dữ liệu')}
-                    icon={<MoreHorizontal size={16} className="text-[var(--text-muted)]" />}
-                    onClick={openMoreMenu}
-                    className="w-[var(--control-h-md)] px-0 shrink-0"
-                  />
-                )}
-              </div>
-
-              {row.state !== 'uninstalledForUser' && (
-                <div className="grid grid-cols-2 gap-1.5">
-                  {row.state === 'enabled' && (
-                    <>
-                      <AppleButton
-                        variant="secondary"
-                        disabled={loadingPackages || batchRunning}
-                        icon={<Play size={13} className="text-[var(--text-muted)]" />}
-                        onClick={() => void desktopApi.launchPackage(row.packageId)}
-                        className="w-full"
-                      >
-                        {t(lang, 'Open', 'Mở')}
-                      </AppleButton>
-                      <AppleButton
-                        variant="secondary"
-                        disabled={loadingPackages || batchRunning}
-                        icon={<Square size={12} className="text-[var(--text-muted)]" />}
-                        title={t(lang, 'Force stop app', 'Buộc dừng ứng dụng')}
-                        onClick={() => void desktopApi.forceStopPackage(row.packageId)}
-                        className="w-full"
-                      >
-                        {t(lang, 'Force Stop', 'Buộc dừng')}
-                      </AppleButton>
-                    </>
-                  )}
-                  <AppleButton
-                    variant="secondary"
-                    disabled={loadingPackages || batchRunning}
-                    icon={<Download size={13} className="text-[var(--text-muted)]" />}
-                    title={t(
-                      lang,
-                      'Saves install files only (.apk/.apks). Does not include app data.',
-                      'Chỉ lưu tệp cài đặt (.apk/.apks), không bao gồm dữ liệu ứng dụng.',
-                    )}
-                    onClick={() => void handleExportApk()}
-                    className="w-full"
-                  >
-                    {t(lang, 'Export APK', 'Xuất APK')}
-                  </AppleButton>
-                  <AppleButton
-                    variant="secondary"
-                    disabled={loadingPackages || batchRunning}
-                    icon={<ExternalLink size={13} className="text-[var(--text-muted)]" />}
-                    title={t(
-                      lang,
-                      'Open Android App Info screen on the phone',
-                      'Mở trang Thông tin ứng dụng ngay trên điện thoại',
-                    )}
-                    onClick={() => void desktopApi.openAppInfo(row.packageId)}
-                    className="w-full"
-                  >
-                    {t(lang, 'App Info', 'Cài đặt máy')}
-                  </AppleButton>
-                </div>
-              )}
-            </section>
-
-            {/* Safety & Classification Group */}
-            <section className="pt-3 border-t border-[var(--hairline)]">
-              <h3 className="type-section-label mb-1.5">
-                {t(lang, 'Safety & Classification', 'Đánh giá & An toàn')}
-              </h3>
-              {summary && (
-                <p className="type-body text-[var(--text-primary)] whitespace-pre-line mb-2">
-                  {summary}
-                </p>
-              )}
-              {impact && (
-                <p className="type-footnote text-[var(--text-muted)] leading-relaxed mb-2">
-                  {impact}
-                </p>
-              )}
-              <div className="inspector-kv-list">
-                <InspectorKvRow
-                  label={t(lang, 'Source', 'Nguồn thông tin')}
-                  value={lang === 'vi' ? row.sourceLabelVi : row.sourceLabelEn}
-                />
-                {row.confidence && (
-                  <InspectorKvRow
-                    label={t(lang, 'Trust Level', 'Mức tin cậy')}
-                    value={confidenceLabel(row.confidence, lang)}
-                  />
-                )}
-              </div>
-              <p className="mt-2 pt-2 border-t border-[var(--hairline)] type-footnote text-[var(--text-muted)] leading-relaxed">
-                {recoveryCapabilityText(row.origin, row.state, row.safetyLocked, lang)}
-              </p>
-            </section>
-
-            {/* Application Information Group */}
-            <section className="pt-3 border-t border-[var(--hairline)]">
-              <h3 className="type-section-label mb-1.5">
-                {t(lang, 'Application Information', 'Thông tin ứng dụng')}
-              </h3>
-
-              <div className="inspector-kv-list">
-                <InspectorKvRow
-                  label={t(lang, 'Type', 'Loại')}
-                  value={originLabel(row.origin, lang)}
-                />
-                <InspectorKvRow
-                  label={t(lang, 'APK Size', 'Tệp APK')}
-                  value={apkBytes != null ? formatBytes(apkBytes) : '—'}
-                  mono
-                />
-                {details ? (
-                  <>
-                    <InspectorKvRow
-                      label={t(lang, 'Version', 'Phiên bản')}
-                      value={
-                        details.versionName
-                          ? details.versionCode != null
-                            ? `${details.versionName} (${details.versionCode})`
-                            : details.versionName
-                          : '—'
-                      }
-                      mono
-                    />
-                    <InspectorKvRow
-                      label={t(lang, 'Install Source', 'Nguồn cài đặt')}
-                      value={friendlyInstaller ? friendlyInstaller.name : '-'}
-                      title={friendlyInstaller?.raw}
-                    />
-                    {details.firstInstallTime && (
-                      <InspectorKvRow
-                        label={t(lang, 'Installed', 'Ngày cài')}
-                        value={formatShortTimestamp(details.firstInstallTime, lang)}
-                        title={details.firstInstallTime}
-                      />
-                    )}
-                    {details.lastUpdateTime && (
-                      <InspectorKvRow
-                        label={t(lang, 'Updated', 'Cập nhật')}
-                        value={formatShortTimestamp(details.lastUpdateTime, lang)}
-                        title={details.lastUpdateTime}
-                      />
-                    )}
-                  </>
-                ) : isInspecting ? (
-                  <div className="py-2 flex items-center gap-2 type-footnote text-[var(--text-muted)]">
-                    <Loader2 size={14} className="animate-spin text-[var(--accent)]" />
-                    <span>{t(lang, 'Loading info...', 'Đang tải thông tin...')}</span>
-                  </div>
-                ) : detailsError ? (
-                  <div className="mt-1.5 rounded-[var(--radius-inner)] bg-[var(--danger-soft)] border border-[color-mix(in_srgb,var(--danger)_30%,transparent)] px-3 py-2 flex flex-col gap-1.5">
-                    <span className="type-footnote text-[var(--danger)] break-words">
-                      {t(lang, 'Could not load package details.', 'Không thể tải thông tin chi tiết.')}
-                    </span>
-                    <div>
-                      <AppleButton
-                        variant="secondary"
-                        size="compact"
-                        icon={<RotateCcw size={12} className="text-[var(--text-muted)]" />}
-                        onClick={() => {
-                          clearDetailsError(row.packageId);
-                          markInspecting(row.packageId);
-                          void desktopApi.inspectPackage(row.packageId).catch((e) => {
-                            useAppStore.getState().onPackageDetailsError({
-                              viewGen: useAppStore.getState().activeViewGen,
-                              packageId: row.packageId,
-                              error: String(e),
-                            });
-                          });
-                        }}
-                      >
-                        {t(lang, 'Retry', 'Thử lại')}
-                      </AppleButton>
-                    </div>
-                  </div>
-                ) : null}
-              </div>
-
-              {details && (
-                <button
-                  type="button"
-                  onClick={() => setSubTab('controls')}
-                  className="mt-2.5 w-full py-2 px-1 border-t border-[var(--border)] hover:text-[var(--accent)] flex items-center justify-between text-[13.5px] font-medium text-[var(--text-primary)] cursor-pointer transition-colors"
-                >
-                  <span>
-                    {t(lang, 'Permissions & Data', 'Quyền truy cập & Dữ liệu')} (
-                    {details.grantedPermissions.length})
-                  </span>
-                  <ChevronRight size={14} className="text-[var(--text-muted)]" />
-                </button>
-              )}
-            </section>
-
-            {/* Technical Details Disclosure */}
-            <section className="pt-3 border-t border-[var(--border)]">
-              <AppleDisclosure
-                title={t(lang, 'Technical Details', 'Chi tiết kỹ thuật')}
-                open={techOpen}
-                onToggle={() => setTechOpen((v) => !v)}
-              >
-                <div className="inspector-kv-list pl-2">
-                  <InspectorKvRow label="Package ID" value={row.packageId} mono wrapValue />
-                  {details?.targetSdk != null && (
-                    <InspectorKvRow
-                      label="Android SDK"
-                      value={`Target ${details.targetSdk}${
-                        details.minSdk != null ? ` · Min ${details.minSdk}` : ''
-                      }`}
-                    />
-                  )}
-                  <InspectorKvRow
-                    label={t(lang, 'APK Path', 'Đường dẫn APK')}
-                    value={row.baseApkPath || '-'}
-                    mono
-                    wrapValue
-                  />
-                </div>
-              </AppleDisclosure>
-            </section>
-          </div>
+          <OverviewTab
+            lang={lang}
+            row={row}
+            details={details}
+            detailsError={detailsError}
+            isInspecting={isInspecting}
+            busy={busy}
+            lockedOrBusy={lockedOrBusy}
+            loadingPackages={loadingPackages}
+            batchRunning={batchRunning}
+            summary={summary}
+            impact={impact}
+            friendlyInstaller={friendlyInstaller}
+            apkBytes={apkBytes}
+            techOpen={techOpen}
+            setTechOpen={setTechOpen}
+            setSubTab={setSubTab}
+            moreBtnRef={moreBtnRef}
+            moreActionItems={moreActionItems}
+            moreMenuPos={moreMenuPos}
+            onOpenMoreMenu={openMoreMenu}
+            onExportApk={handleExportApk}
+            onRequestDryRun={onRequestDryRun}
+            onRetryInspect={() => {
+              clearDetailsError(row.packageId);
+              markInspecting(row.packageId);
+              void desktopApi.inspectPackage(row.packageId).catch((e) => {
+                useAppStore.getState().onPackageDetailsError({
+                  viewGen: useAppStore.getState().activeViewGen,
+                  packageId: row.packageId,
+                  error: String(e),
+                });
+              });
+            }}
+          />
         )}
       </div>
 
@@ -938,33 +458,5 @@ export function PackageInspector({
         onClose={() => setMoreMenuPos(null)}
       />
     </motion.aside>
-  );
-}
-
-function InspectorKvRow({
-  label,
-  value,
-  mono,
-  title,
-  wrapValue,
-}: {
-  label: string;
-  value: string;
-  mono?: boolean;
-  title?: string;
-  wrapValue?: boolean;
-}) {
-  return (
-    <div className="inspector-kv-row">
-      <span className="text-[var(--text-muted)] font-medium shrink-0">{label}</span>
-      <span
-        title={title ?? value}
-        className={`text-[var(--text-primary)] tabular-nums text-right min-w-0 ${
-          mono ? 'font-mono-code text-[12.5px]' : ''
-        } ${wrapValue ? 'break-words' : 'truncate'}`}
-      >
-        {value}
-      </span>
-    </div>
   );
 }

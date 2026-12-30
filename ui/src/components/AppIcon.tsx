@@ -91,6 +91,9 @@ function getSmartSquircle(pkg: string, origin?: PackageOrigin) {
   return { Icon: null, idx: hash % 6 };
 }
 
+const MAX_ICON_RETRIES = 2;
+const ICON_RETRY_DELAYS_MS = [250, 750];
+
 export function AppIcon({
   packageId,
   friendlyName,
@@ -99,24 +102,48 @@ export function AppIcon({
   size = 30,
 }: AppIconProps) {
   const [imgFailed, setImgFailed] = useState(false);
+  const [retryCount, setRetryCount] = useState(0);
+  const [retrying, setRetrying] = useState(false);
 
-  // Reset fallback flag whenever cacheKey changes (e.g. reload or app update)
+  // Reset fallback and retry state whenever cacheKey changes (e.g. reload or app update)
   useEffect(() => {
     setImgFailed(false);
+    setRetryCount(0);
+    setRetrying(false);
   }, [cacheKey]);
+
+  // Bounded backoff retry so transient HTTP 503 backpressure recovers automatically
+  useEffect(() => {
+    if (!retrying || !cacheKey) return;
+    const delay = ICON_RETRY_DELAYS_MS[Math.min(retryCount, ICON_RETRY_DELAYS_MS.length - 1)];
+    const timer = setTimeout(() => {
+      setRetryCount((n) => n + 1);
+      setRetrying(false);
+    }, delay);
+    return () => clearTimeout(timer);
+  }, [retrying, retryCount, cacheKey]);
+
   // Apple HIG continuous squircle proportion (~22.5% of icon dimension)
   const radius = Math.min(12, Math.max(6, Math.round(size * 0.225)));
 
-  if (cacheKey && !imgFailed) {
+  if (cacheKey && !imgFailed && !retrying) {
+    const baseUrl = iconUrlForKey(cacheKey);
+    const src = retryCount > 0 ? `${baseUrl}?r=${retryCount}` : baseUrl;
     return (
       <img
-        src={iconUrlForKey(cacheKey)}
+        src={src}
         alt=""
         width={size}
         height={size}
         loading="lazy"
         decoding="async"
-        onError={() => setImgFailed(true)}
+        onError={() => {
+          if (retryCount < MAX_ICON_RETRIES) {
+            setRetrying(true);
+          } else {
+            setImgFailed(true);
+          }
+        }}
         style={{ width: size, height: size, borderRadius: radius }}
         className="shrink-0 object-cover border border-[var(--border)] bg-[var(--bg-card)]"
       />

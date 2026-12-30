@@ -1,7 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback } from 'react';
 import { Loader2, PackagePlus, RefreshCw, Tag } from 'lucide-react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
-import { desktopApi, isTauriRuntime } from './api/tauri';
+import { desktopApi } from './api/tauri';
+import { useDesktopEvents } from './hooks/useDesktopEvents';
+import { useGlobalShortcuts } from './hooks/useGlobalShortcuts';
+import { useWindowChrome } from './hooks/useWindowChrome';
 import {
   APP_VERSION,
   APPDOCK_RELEASES_URL,
@@ -10,30 +13,7 @@ import {
 } from './lib/i18n';
 import { INSTANT_TRANSITION, SPRING_GENTLE, SPRING_SNAPPY } from './lib/motion';
 import { useAppStore } from './store/useAppStore';
-import type {
-  ActionItemInput,
-  ActiveTaskDto,
-  AdTrapEventDto,
-  ApkInstallStatusDto,
-  BatchFinishedDto,
-  BatchProgressDto,
-  CatalogStatusDto,
-  CoverageDto,
-  DeviceSelectedDto,
-  DevicesUpdatedDto,
-  HistoryLoadedDto,
-  IconEventDto,
-  NoticeDto,
-  OtaDriftDto,
-  PackageDeltaDto,
-  PackageDetailsDto,
-  PackageDetailsErrorDto,
-  PackageRowDto,
-  PackageStoppedDto,
-  PackagesLoadedDto,
-  QrPairingStatusDto,
-  ServerInfoDto,
-} from './types/ipc';
+import type { ActionItemInput } from './types/ipc';
 import { AppleButton } from './components/AppleControls';
 import { ControlReviewModal } from './components/ControlReviewModal';
 import { ProgressModal } from './components/ProgressModal';
@@ -48,24 +28,9 @@ import { AppsPage } from './pages/AppsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { SystemPage } from './pages/SystemPage';
 
-const SUPPORTED_APK_EXT = /\.(apk|apks|xapk|apkm)$/i;
-
-function isEditableElement(el: EventTarget | null): boolean {
-  if (!(el instanceof HTMLElement)) return false;
-  const tag = el.tagName;
-  return (
-    tag === 'INPUT' ||
-    tag === 'TEXTAREA' ||
-    tag === 'SELECT' ||
-    el.isContentEditable
-  );
-}
-
 export function App() {
   const lang = useAppStore((s) => s.lang);
-  const theme = useAppStore((s) => s.theme);
   const reducedEffects = useAppStore((s) => s.reducedEffects);
-  const windowFocused = useAppStore((s) => s.windowFocused);
   const activeTab = useAppStore((s) => s.activeTab);
   const unresolvedCount = useAppStore((s) => s.unresolvedJournalCount);
   const dryRunLoading = useAppStore((s) => s.dryRunLoading);
@@ -76,254 +41,10 @@ export function App() {
   const selectedCount = useAppStore((s) => Object.keys(s.selectedPackages).length);
   const updateResult = useAppStore((s) => s.updateCheckResult);
   const pushToast = useAppStore((s) => s.pushToast);
-  const [dragOverApk, setDragOverApk] = useState(false);
 
-  // Resolve System / Light / Dark theme + reduced-effects + inactive window state
-  useEffect(() => {
-    const root = document.documentElement;
-    const mq =
-      typeof window.matchMedia === 'function'
-        ? window.matchMedia('(prefers-color-scheme: dark)')
-        : null;
-
-    const applyTheme = () => {
-      const isDark = theme === 'dark' || (theme === 'system' && Boolean(mq?.matches));
-      root.classList.toggle('dark', isDark);
-      root.classList.toggle('reduced-effects', reducedEffects);
-      root.classList.toggle('window-inactive', !windowFocused);
-    };
-
-    applyTheme();
-    if (theme === 'system' && mq) {
-      const onChange = () => applyTheme();
-      mq.addEventListener('change', onChange);
-      return () => mq.removeEventListener('change', onChange);
-    }
-    return undefined;
-  }, [theme, reducedEffects, windowFocused]);
-
-  // Native window focus & maximize state tracking (cleaned up on unmount)
-  useEffect(() => {
-    let cancelled = false;
-    const unlisteners: Array<() => void> = [];
-
-    const setupWindowListeners = async () => {
-      try {
-        const initialMax = await desktopApi.window.isMaximized();
-        if (!cancelled) useAppStore.getState().setWindowMaximized(initialMax);
-
-        const uFocus = await desktopApi.window.onFocusChanged((focused) => {
-          useAppStore.getState().setWindowFocused(focused);
-        });
-        if (cancelled) uFocus();
-        else unlisteners.push(uFocus);
-
-        const uResize = await desktopApi.window.onResized(() => {
-          void desktopApi.window.isMaximized().then((m) => {
-            if (!cancelled) useAppStore.getState().setWindowMaximized(m);
-          });
-        });
-        if (cancelled) uResize();
-        else unlisteners.push(uResize);
-
-        const uDragDrop = await desktopApi.window.onDragDropEvent((ev) => {
-          if (cancelled) return;
-          if (ev.type === 'enter' || ev.type === 'over') {
-            setDragOverApk(true);
-            return;
-          }
-          setDragOverApk(false);
-          if (ev.type !== 'drop') return;
-
-          const validPaths = (ev.paths ?? []).filter((p) => SUPPORTED_APK_EXT.test(p));
-          const store = useAppStore.getState();
-          if (validPaths.length === 0) {
-            store.pushToast({
-              level: 'info',
-              en: 'Drop .apk, .apks, .xapk, or .apkm files to install onto your device.',
-              vi: 'Kéo thả tệp .apk, .apks, .xapk hoặc .apkm để cài lên điện thoại.',
-            });
-            return;
-          }
-          if (!store.activeDevice) {
-            store.pushToast({
-              level: 'error',
-              en: 'Connect an Android device before installing APK packages.',
-              vi: 'Vui lòng kết nối điện thoại Android trước khi cài gói APK.',
-            });
-            return;
-          }
-          if (store.apkInstall.running || store.batchProgress.running || store.loadingPackages) {
-            store.pushToast({
-              level: 'info',
-              en: 'Another operation is currently running. Please wait until it finishes.',
-              vi: 'Đang có thao tác khác chạy. Vui lòng đợi hoàn tất rồi thử lại.',
-            });
-            return;
-          }
-          void desktopApi
-            .installApks({
-              paths: validPaths,
-              allowDowngrade: false,
-              grantRuntimePermissions: false,
-            })
-            .catch((e) => {
-              useAppStore.getState().pushToast({
-                level: 'error',
-                en: String(e),
-                vi: String(e),
-              });
-            });
-        });
-        if (cancelled) uDragDrop();
-        else unlisteners.push(uDragDrop);
-      } catch {
-        // Ignore gracefully in non-Tauri test environments
-      }
-    };
-
-    void setupWindowListeners();
-    return () => {
-      cancelled = true;
-      for (const u of unlisteners) u();
-    };
-  }, []);
-
-  // Global desktop keyboard shortcuts (respects modals, inputs, and busy state)
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      const state = useAppStore.getState();
-      const modalOpen =
-        Boolean(state.dryRunReport) ||
-        Boolean(state.controlPlanPreview) ||
-        Boolean(state.tweakPlanPreview) ||
-        Boolean(state.activeUtilitySheet) ||
-        Boolean(state.actionCompletion) ||
-        state.qrPairingOpen ||
-        state.batchProgress.running ||
-        state.apkInstall.running;
-      if (modalOpen) return;
-
-      const mod = e.ctrlKey || e.metaKey;
-      if (!mod || e.altKey) return;
-
-      const key = e.key.toLowerCase();
-
-      // Ctrl+K / Ctrl+F always focus the unified Omni-Command Bar in TitleBar
-      if (key === 'k' || key === 'f') {
-        e.preventDefault();
-        window.dispatchEvent(new CustomEvent('appdock:focus-search'));
-        return;
-      }
-
-      // Skip all other shortcuts when typing inside inputs/textareas/contenteditable
-      if (isEditableElement(e.target)) return;
-
-      if (key === '1') {
-        e.preventDefault();
-        state.setActiveTab('apps');
-      } else if (key === '2') {
-        e.preventDefault();
-        state.setActiveTab('system');
-      } else if (key === '3') {
-        e.preventDefault();
-        state.setActiveTab('settings');
-      } else if (key === 'h') {
-        e.preventDefault();
-        state.setActiveUtilitySheet('recovery');
-        void desktopApi.refreshHistory();
-      } else if (key === 'i') {
-        e.preventDefault();
-        if (state.activeTab === 'apps') {
-          state.setInspectorOpen(!state.inspectorOpen);
-        }
-      } else if (key === '\\') {
-        e.preventDefault();
-        state.setSidebarCollapsed(!state.sidebarCollapsed);
-      } else if (key === 'r') {
-        e.preventDefault();
-        if (!state.loadingPackages && !state.batchProgress.running) {
-          if (state.activeDevice) state.setLoadingPackages(true);
-          void desktopApi.refreshDevices().catch(() => {
-            useAppStore.getState().setLoadingPackages(false);
-          });
-        }
-      }
-    };
-
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
-
-  // Subscribe once to all Rust Core push events
-  useEffect(() => {
-    if (!isTauriRuntime()) return;
-    let cancelled = false;
-    const unlisteners: Array<() => void> = [];
-
-    const setup = async () => {
-      const s = useAppStore.getState();
-      const register = async <T,>(ev: string, fn: (p: T) => void) => {
-        const unlisten = await desktopApi.listenEvent<T>(ev, fn);
-        if (cancelled) unlisten();
-        else unlisteners.push(unlisten);
-      };
-
-      await Promise.all([
-        register<ServerInfoDto>('appdock://server-ready', (p) => s.onServerReady(p)),
-        register<DevicesUpdatedDto>('appdock://devices-updated', (p) => s.onDevicesUpdated(p)),
-        register('appdock://device-disconnected', () => s.onDeviceDisconnected()),
-        register<DeviceSelectedDto>('appdock://device-selected', (p) => s.onDeviceSelected(p)),
-        register<PackagesLoadedDto>('appdock://packages-loaded', (p) => s.onPackagesLoaded(p)),
-        register<{ viewGen: number; rows: PackageRowDto[]; coverage: CoverageDto }>(
-          'appdock://packages-reclassified',
-          (p) => s.onPackagesReclassified(p),
-        ),
-        register<PackageDeltaDto>('appdock://package-delta', (p) => s.onPackageDelta(p)),
-        register<PackageStoppedDto>('appdock://package-stopped', (p) => s.onPackageStopped(p)),
-        register<{ viewGen: number; details: PackageDetailsDto }>(
-          'appdock://package-details',
-          (p) => s.onPackageDetails(p),
-        ),
-        register<PackageDetailsErrorDto>(
-          'appdock://package-details-error',
-          (p) => s.onPackageDetailsError(p),
-        ),
-        register<IconEventDto>('appdock://icon-event', (p) => s.onIconEvent(p)),
-        register('appdock://icon-cache-cleared', () => s.onIconCacheCleared()),
-        register<BatchProgressDto>('appdock://batch-progress', (p) => s.onBatchProgress(p)),
-        register<BatchFinishedDto>('appdock://batch-finished', (p) => s.onBatchFinished(p)),
-        register<ApkInstallStatusDto>('appdock://apk-install', (p) => s.onApkInstall(p)),
-        register<ActiveTaskDto>('appdock://task-busy', (p) => s.onTaskBusy(p)),
-        register<HistoryLoadedDto>('appdock://history-loaded', (p) => s.onHistoryLoaded(p)),
-        register<{ unresolvedCount?: number }>('appdock://journal-reconciled', (p) =>
-          s.onJournalReconciled(p),
-        ),
-        register<CatalogStatusDto>('appdock://catalog-status', (p) => s.onCatalogStatus(p)),
-        register<AdTrapEventDto>('appdock://ad-trap-event', (p) => s.onAdTrapEvent(p)),
-        register<OtaDriftDto>('appdock://ota-drift', (p) => s.onOtaDrift(p)),
-        register<QrPairingStatusDto>('appdock://qr-pairing-status', (p) => s.onQrPairingStatus(p)),
-        register<NoticeDto>('appdock://notice', (p) => s.pushToast(p)),
-      ]);
-
-      if (!cancelled) {
-        void desktopApi.getCatalogStatus().then((c) => useAppStore.getState().onCatalogStatus(c));
-        void desktopApi.refreshDevices();
-        void desktopApi
-          .checkAppUpdate()
-          .then((res) => {
-            if (!cancelled) useAppStore.getState().setUpdateCheckResult(res);
-          })
-          .catch(() => undefined);
-      }
-    };
-
-    void setup();
-    return () => {
-      cancelled = true;
-      for (const u of unlisteners) u();
-    };
-  }, []);
+  const dragOverApk = useWindowChrome();
+  useGlobalShortcuts();
+  useDesktopEvents();
 
   const handleRequestDryRun = useCallback(async (items: ActionItemInput[]) => {
     const store = useAppStore.getState();
