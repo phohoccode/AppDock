@@ -5,6 +5,7 @@ import { App } from '../App';
 import { createInitialStoreState, useAppStore } from '../store/useAppStore';
 import { desktopApi } from '../api/tauri';
 import {
+  APP_VERSION,
   formatBatteryHealth,
   formatBatteryStatus,
   formatControlLabel,
@@ -1636,7 +1637,9 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     render(<App />);
 
     const ghBtn = screen.getByRole('button', { name: /© phohoccode/i });
-    const verBtn = screen.getByRole('button', { name: /v1\.0\.0/i });
+    const verBtn = screen.getByRole('button', {
+      name: new RegExp(`v${APP_VERSION.replace(/\./g, '\\.')}`, 'i'),
+    });
     expect(ghBtn).toBeInTheDocument();
     expect(verBtn).toBeInTheDocument();
 

@@ -77,14 +77,10 @@ export function DeviceSelectorMenu({
               setUserMenuOpen(false);
               setCmdOpen(false);
             }}
-            className="inline-flex items-center gap-2 h-[var(--control-h-md)] px-3 rounded-full bg-[var(--bg-canvas)] border border-[var(--border)] shadow-[var(--shadow-control)] hover:border-[var(--border-strong)] text-[12.5px] font-medium text-[var(--text-primary)] max-w-[264px] cursor-pointer transition-colors duration-100"
+            className={`inline-flex items-center gap-2 h-[var(--control-h-md)] px-3 rounded-full bg-[var(--bg-canvas)] border border-[var(--border)] shadow-[var(--shadow-control)] hover:border-[var(--border-strong)] text-[12.5px] font-medium max-w-[264px] cursor-pointer transition-colors duration-100 ${
+              activeDevice ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'
+            }`}
           >
-            <span
-              aria-hidden="true"
-              className={`w-[6.5px] h-[6.5px] rounded-full shrink-0 ${
-                activeDevice ? 'bg-[var(--success)]' : 'bg-[var(--text-tertiary)]'
-              }`}
-            />
             {activeDevice ? (
               <>
                 {renderDeviceGlyph(activeDevice.formFactor, activeDevice.isTvEnvironment, 13)}

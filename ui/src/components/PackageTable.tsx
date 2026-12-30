@@ -556,15 +556,9 @@ const PackageTableRow = memo(function PackageTableRow({
   const detApkSize = useAppStore((s) => s.detailsCache[row.packageId]?.totalApkSizeBytes);
   const apkBytes = detApkSize ?? iconInfo?.sizeBytes ?? row.apkSizeBytes ?? null;
 
-  const statusDotCls =
-    row.state === 'enabled'
-      ? 'bg-[var(--success)]'
-      : row.state === 'disabled'
-        ? 'bg-[var(--text-tertiary)]'
-        : 'bg-[var(--danger)]';
   const statusTextCls =
     row.state === 'enabled'
-      ? 'text-[var(--text-secondary)]'
+      ? 'text-[var(--success)]'
       : row.state === 'disabled'
         ? 'text-[var(--text-muted)]'
         : 'text-[var(--danger)]';
@@ -671,12 +665,8 @@ const PackageTableRow = memo(function PackageTableRow({
         </div>
       )}
 
-      {/* Semantic Status Dot + Label */}
-      <div className="px-2 flex items-center gap-1.5 min-w-0">
-        <span
-          aria-hidden="true"
-          className={`w-[5.5px] h-[5.5px] rounded-full shrink-0 ${statusDotCls}`}
-        />
+      {/* Semantic Status Label (colored ink, no dots) */}
+      <div className="px-2 flex items-center min-w-0">
         <span className={`text-[12px] font-medium truncate ${statusTextCls}`}>
           {stateLabel(row.state, lang)}
         </span>

@@ -78,6 +78,91 @@ ANIM_D=0.5
     }
 
     #[test]
+    fn parses_extended_samsung_health_soc_display_os_and_security_fields() {
+        let raw = "\
+===BAT===
+Current Battery Service state:
+  AC powered: true
+  USB powered: false
+  Charge counter: 4344270
+  status: 2
+  health: 2
+  level: 95
+  voltage: 4328
+  temperature: 357
+  technology: Li-ion
+  current now: 950
+  battery FirstUseDate: [20230303]
+  mSavedBatteryAsoc: [86]
+  mSavedBatteryUsage: [92017]
+[EventLogBuffer]
+  level: 10
+===MEM===
+MemTotal:        7440000 kB
+MemAvailable:    3560000 kB
+===DF===
+Filesystem     1K-blocks     Used Available Use% Mounted on
+/dev/block/dm  109150000 27260000  81890000  25% /data
+===PROP===
+PATCH=2025-10-01
+ABI=arm64-v8a
+HW=qcom
+SOC_MFG=QTI
+SOC_MODEL=SM8450
+PLATFORM=taro
+CORES=8
+BUILD_ID=BP2A.250605.031.A3.S908EXXUCGYJ1
+CODENAME=b0q
+ONEUI=80000
+KERNEL=5.10.236-android12-9-31998796-abS908EXXUCGYJ1
+UPTIME=7395.05 39774.79
+VBOOT=green
+CRYPTO=encrypted
+TREBLE=true
+AB_UPD=false
+TZ=Asia/Ho_Chi_Minh
+===NET===
+16: wlan0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500
+    inet 192.168.2.119/24 brd 192.168.2.255 scope global dynamic wlan0
+===WM===
+Physical size: 1440x3088
+Physical density: 600
+===DISP===
+  DisplayDeviceInfo{1440 x 3088, modeId 3, renderFrameRate 60.000004, supportedRefreshRates [120.00001, 96.00001, 60.000004]}
+    mActiveRenderFrameRate=60.000004
+===SET===
+DNS_MODE=opportunistic
+";
+        let h = parse_device_health_output(raw);
+        assert_eq!(h.battery_level, Some(95));
+        assert_eq!(h.battery_plug_type.as_deref(), Some("AC"));
+        assert_eq!(h.battery_technology.as_deref(), Some("Li-ion"));
+        assert_eq!(h.battery_current_ma, Some(950));
+        assert_eq!(h.battery_charge_counter_uah, Some(4_344_270));
+        assert_eq!(h.battery_capacity_pct, Some(86));
+        assert_eq!(h.battery_cycle_count, Some(920));
+        assert_eq!(h.battery_first_use_date.as_deref(), Some("2023-03-03"));
+        assert_eq!(h.soc_manufacturer.as_deref(), Some("QTI"));
+        assert_eq!(h.soc_model.as_deref(), Some("SM8450"));
+        assert_eq!(h.cpu_cores, Some(8));
+        assert_eq!(h.oem_ui_version.as_deref(), Some("One UI 8.0"));
+        assert_eq!(
+            h.build_id.as_deref(),
+            Some("BP2A.250605.031.A3.S908EXXUCGYJ1")
+        );
+        assert_eq!(h.device_codename.as_deref(), Some("b0q"));
+        assert_eq!(h.uptime_secs, Some(7395));
+        assert_eq!(h.verified_boot_state.as_deref(), Some("green"));
+        assert_eq!(h.crypto_state.as_deref(), Some("encrypted"));
+        assert_eq!(h.treble_enabled, Some(true));
+        assert_eq!(h.ab_update, Some(false));
+        assert_eq!(h.wifi_ip.as_deref(), Some("192.168.2.119"));
+        assert_eq!(h.timezone.as_deref(), Some("Asia/Ho_Chi_Minh"));
+        assert!((h.display_refresh_hz.unwrap() - 60.0).abs() < 0.01);
+        assert!((h.display_max_refresh_hz.unwrap() - 120.0).abs() < 0.01);
+    }
+
+    #[test]
     fn parses_foreground_activity_and_popup_overlay_windows() {
         let raw = "\
 ===ACT===
