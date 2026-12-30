@@ -14,6 +14,7 @@ import {
   PanelLeftOpen,
   PanelRightClose,
   PanelRightOpen,
+  RotateCcw,
   ShieldAlert,
   Smartphone,
   X,
@@ -41,7 +42,7 @@ import {
   AppleCheckbox,
   AppleIconButton,
 } from '../components/AppleControls';
-import { FilterPopover } from '../components/FilterPopover';
+import { countActiveFilters, FilterPopover } from '../components/FilterPopover';
 import { PackageInspector } from '../components/PackageInspector';
 import { PackageTable } from '../components/PackageTable';
 import { SelectionBar } from '../components/SelectionBar';
@@ -356,6 +357,8 @@ export function AppsPage({
   );
 
   const noExtraFilters = originFilter === 'all' && statusFilter === 'all' && soloTier === null;
+  const hasActiveFilters =
+    categoryFilter !== 'all' || countActiveFilters({ originFilter, statusFilter, tierFilters }) > 0;
 
   const facetItemCls = (active: boolean) =>
     `w-full h-[30px] px-3 rounded-full flex items-center justify-between gap-2 text-[12.5px] cursor-pointer transition-colors duration-100 ${
@@ -376,8 +379,23 @@ export function AppsPage({
         >
           {/* Group 1: Quick Views (tablist preserved for keyboard & a11y parity) */}
           <div className="flex flex-col gap-0.5">
-            <div className="px-2 pb-1 text-[10.5px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]">
-              {t(lang, 'Quick Views', 'Lối tắt nhanh')}
+            <div className="px-2 pb-1 flex items-center justify-between gap-1">
+              <span className="text-[10.5px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]">
+                {t(lang, 'Quick Views', 'Lối tắt nhanh')}
+              </span>
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetFilters();
+                    setCategoryFilter('all');
+                  }}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent-text)] hover:underline cursor-pointer shrink-0"
+                >
+                  <RotateCcw size={10.5} />
+                  <span>{t(lang, 'Reset', 'Đặt lại')}</span>
+                </button>
+              )}
             </div>
             <div
               role="tablist"
@@ -532,10 +550,12 @@ export function AppsPage({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            <FilterPopover
-              disabledCount={counts.disabled}
-              removedCount={counts.uninstalledForUser}
-            />
+            {!showFacetPane && (
+              <FilterPopover
+                disabledCount={counts.disabled}
+                removedCount={counts.uninstalledForUser}
+              />
+            )}
 
             <AppleIconButton
               active={inspectorOpen}

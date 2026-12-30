@@ -24,8 +24,8 @@ pub use client::{AdbClient, AdbTransport};
 pub use error::{AdbError, AdbResult};
 pub use limits::AdbLimits;
 pub use protocol::{
-    AdbConnectionKind, AdbDeviceEntry, AdbDeviceState, DeviceFeatures, ShellOutput,
-    parse_devices_l, parse_features,
+    AdbConnectionKind, AdbDeviceEntry, AdbDeviceState, DeviceFeatures, ShellBytesOutput,
+    ShellOutput, parse_devices_l, parse_features,
 };
 pub use server::{
     AdbServerInfo, AdbServerOwnership, DEFAULT_ADB_HOST, DEFAULT_ADB_PORT,

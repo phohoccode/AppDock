@@ -28,6 +28,11 @@ pub use apk_install::{
     ApkInstallOptions, ApkInstallOutcome, ApkInstallReport, ApkInstaller, StagedInstallBundle,
     ValidatedApkSplit,
 };
+pub use apk_label::{
+    APK_LABEL_PARSER_VERSION, MAX_ADAPTIVE_XML_BYTES, MAX_ARSC_BYTES, MAX_MANIFEST_BYTES,
+    ManifestLabel, extract_app_icon_candidates_from_bytes, extract_app_label_from_bytes,
+    parse_manifest_label_ref, resolve_adaptive_icon_rasters_from_bytes,
+};
 pub use app_update::{
     APPDOCK_RELEASES_API_URL, APPDOCK_RELEASES_PAGE_URL, UpdateCheckResult, evaluate_release_json,
     parse_release_response_bytes, parse_semver_triplet,
@@ -57,9 +62,11 @@ pub use executor::{
 pub use icons::{
     AUTO_ICON_MAX_APK_USB_BYTES, AUTO_ICON_MAX_APK_WIFI_BYTES, DecodedAppIcon, ExtractedApkVisuals,
     ICON_CACHE_MAX_BYTES, ICON_CACHE_MAX_ENTRIES, ICON_NORMALIZED_PX, MANUAL_ICON_MAX_APK_BYTES,
-    compute_icon_cache_key, compute_icon_cache_key_scoped, extract_icon_and_label_from_apk_file,
-    extract_icon_from_apk_file, extract_icon_from_split_apk_file, load_cached_app_label,
-    load_cached_icon_png, load_cached_icon_png_bytes, verify_cached_icon_png_file,
+    MAX_SINGLE_ICON_BYTES, compute_icon_cache_key, compute_icon_cache_key_scoped,
+    compute_label_cache_key_scoped, decode_and_normalize_icon_bytes,
+    extract_icon_and_label_from_apk_file, extract_icon_from_apk_file,
+    extract_icon_from_split_apk_file, load_cached_app_label, load_cached_icon_png,
+    load_cached_icon_png_bytes, verify_cached_icon_png_file,
 };
 pub use ota_guard::{OtaDriftItem, detect_ota_drift};
 pub use planner::{DryRunOutput, DryRunPlanner, DryRunReport, DryRunStepPreview};

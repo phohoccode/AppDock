@@ -6,9 +6,10 @@
 use crate::error::{AdbError, AdbResult};
 use crate::limits::AdbLimits;
 use crate::protocol::{
-    AdbDeviceEntry, DeviceFeatures, LEGACY_EXIT_SENTINEL, ShellOutput, parse_devices_l,
-    parse_features, parse_legacy_shell_output, read_adb_length_prefixed, read_bounded_to_end,
-    read_shell_v2_stream, run_with_timeout_and_cancel, send_command,
+    AdbDeviceEntry, DeviceFeatures, LEGACY_EXIT_SENTINEL, SHELL_BYTES_MAX_STDERR_BYTES,
+    ShellBytesOutput, ShellOutput, parse_devices_l, parse_features, parse_legacy_shell_output,
+    read_adb_length_prefixed, read_bounded_to_end, read_shell_v2_bytes_from, read_shell_v2_stream,
+    run_with_timeout_and_cancel, send_command,
 };
 use crate::server::{
     AdbServerInfo, AdbServerOwnership, MIN_SUPPORTED_ADB_PROTOCOL_VERSION, discover_adb_binary,
@@ -39,6 +40,21 @@ pub trait AdbTransport: Send + Sync {
         timeout: Option<Duration>,
         cancel: CancellationToken,
     ) -> AdbResult<ShellOutput>;
+    /// Executes a binary-safe remote command via ADB `shell,v2,raw:` with explicit stdout byte cap.
+    /// Default implementation returns unsupported so existing test mocks remain unaffected.
+    async fn shell_bytes(
+        &self,
+        _serial: &str,
+        cmd: &str,
+        _max_stdout_bytes: usize,
+        _timeout: Option<Duration>,
+        _cancel: CancellationToken,
+    ) -> AdbResult<ShellBytesOutput> {
+        Err(AdbError::CommandFailed {
+            command: cmd.to_string(),
+            reason: "shell_bytes is not implemented for this transport".to_string(),
+        })
+    }
     async fn sync_stat(&self, serial: &str, remote_path: &str) -> AdbResult<Option<RemoteStat>>;
     async fn sync_send_file(
         &self,
@@ -260,6 +276,39 @@ impl AdbClient {
         )
         .await?;
         Ok(stream)
+    }
+
+    /// Runs `cmd` via ADB `shell,v2,raw:` and returns raw binary `stdout` bytes with separate
+    /// `stdout` and `stderr` bounds. Never falls back to legacy PTY `shell:` so binary streams
+    /// are never corrupted by `\r\n` translation.
+    pub async fn shell_bytes(
+        &self,
+        serial: &str,
+        cmd: &str,
+        max_stdout_bytes: usize,
+        timeout: Option<Duration>,
+        cancel: &CancellationToken,
+    ) -> AdbResult<ShellBytesOutput> {
+        let mut stream = self.open_transport(serial, cancel).await?;
+        send_command(
+            &mut stream,
+            &format!("shell,v2,raw:{cmd}"),
+            &self.limits,
+            cancel,
+        )
+        .await?;
+        run_with_timeout_and_cancel(
+            read_shell_v2_bytes_from(
+                &mut stream,
+                max_stdout_bytes,
+                SHELL_BYTES_MAX_STDERR_BYTES,
+                cmd,
+            ),
+            timeout.unwrap_or(self.limits.default_shell_timeout),
+            cancel,
+            cmd,
+        )
+        .await
     }
 
     /// Runs `cmd` via ADB `shell,v2,raw:` (separate stdout/stderr and exact exit code).
@@ -520,6 +569,17 @@ impl AdbTransport for AdbClient {
         cancel: CancellationToken,
     ) -> AdbResult<ShellOutput> {
         Self::shell(self, serial, cmd, timeout, cancel).await
+    }
+
+    async fn shell_bytes(
+        &self,
+        serial: &str,
+        cmd: &str,
+        max_stdout_bytes: usize,
+        timeout: Option<Duration>,
+        cancel: CancellationToken,
+    ) -> AdbResult<ShellBytesOutput> {
+        Self::shell_bytes(self, serial, cmd, max_stdout_bytes, timeout, &cancel).await
     }
 
     async fn sync_stat(&self, serial: &str, remote_path: &str) -> AdbResult<Option<RemoteStat>> {

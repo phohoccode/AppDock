@@ -9,7 +9,7 @@ use crate::limits::AdbLimits;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::time::Duration;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio_util::sync::CancellationToken;
 
@@ -18,6 +18,11 @@ pub const SHELL_V2_ID_STDOUT: u8 = 1;
 pub const SHELL_V2_ID_STDERR: u8 = 2;
 pub const SHELL_V2_ID_EXIT: u8 = 3;
 pub const SHELL_V2_ID_CLOSE_STDIN: u8 = 4;
+
+/// Hard per-frame packet cap for ADB `shell,v2` frames (prevents oversized single-frame allocation).
+pub const SHELL_V2_MAX_PACKET_BYTES: usize = 1024 * 1024;
+/// Default stderr byte cap for binary `shell_bytes` calls (`64 KiB`).
+pub const SHELL_BYTES_MAX_STDERR_BYTES: usize = 64 * 1024;
 
 pub const LEGACY_EXIT_SENTINEL: &str = "__APPDOCK_RC__:";
 
@@ -70,6 +75,20 @@ pub struct ShellOutput {
 }
 
 impl ShellOutput {
+    pub fn is_success(&self) -> bool {
+        self.exit_code == 0
+    }
+}
+
+/// Binary-safe result of running a remote command via ADB `shell,v2,raw:`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShellBytesOutput {
+    pub stdout: Vec<u8>,
+    pub stderr: String,
+    pub exit_code: i32,
+}
+
+impl ShellBytesOutput {
     pub fn is_success(&self) -> bool {
         self.exit_code == 0
     }
@@ -202,16 +221,18 @@ pub(crate) async fn read_adb_length_prefixed(
     Ok(String::from_utf8_lossy(&buf).into_owned())
 }
 
-/// Reads an ADB `shell,v2` framed stream until `ID_EXIT` or clean EOF.
-pub(crate) async fn read_shell_v2_stream(
-    stream: &mut TcpStream,
-    max_bytes: usize,
+/// Reads an ADB `shell,v2` framed stream into raw binary `stdout` + bounded `stderr`,
+/// enforcing per-frame and cumulative byte caps **before** allocating packet buffers.
+pub(crate) async fn read_shell_v2_bytes_from<R: AsyncRead + Unpin>(
+    stream: &mut R,
+    max_stdout_bytes: usize,
+    max_stderr_bytes: usize,
     context: &str,
-) -> AdbResult<ShellOutput> {
+) -> AdbResult<ShellBytesOutput> {
     let mut stdout = Vec::new();
     let mut stderr = Vec::new();
+    let mut packet_buf = Vec::new();
     let mut exit_code: Option<i32> = None;
-    let mut total_bytes: usize = 0;
 
     loop {
         let mut header = [0u8; 5];
@@ -229,35 +250,70 @@ pub(crate) async fn read_shell_v2_stream(
         let packet_id = header[0];
         let payload_len = u32::from_le_bytes([header[1], header[2], header[3], header[4]]) as usize;
 
-        if total_bytes.saturating_add(payload_len) > max_bytes {
+        // Enforce strict packet-level and stream-level limits BEFORE allocating any memory.
+        if payload_len > SHELL_V2_MAX_PACKET_BYTES {
             return Err(AdbError::PayloadLimitExceeded {
-                context: format!("shell,v2 '{context}'"),
-                limit_bytes: max_bytes as u64,
+                context: format!("shell,v2 packet '{context}'"),
+                limit_bytes: SHELL_V2_MAX_PACKET_BYTES as u64,
             });
         }
+        match packet_id {
+            SHELL_V2_ID_STDOUT => {
+                if stdout.len().saturating_add(payload_len) > max_stdout_bytes {
+                    return Err(AdbError::PayloadLimitExceeded {
+                        context: format!("shell,v2 stdout '{context}'"),
+                        limit_bytes: max_stdout_bytes as u64,
+                    });
+                }
+            }
+            SHELL_V2_ID_STDERR => {
+                if stderr.len().saturating_add(payload_len) > max_stderr_bytes {
+                    return Err(AdbError::PayloadLimitExceeded {
+                        context: format!("shell,v2 stderr '{context}'"),
+                        limit_bytes: max_stderr_bytes as u64,
+                    });
+                }
+            }
+            SHELL_V2_ID_EXIT => {
+                if payload_len > 16 {
+                    return Err(AdbError::PayloadLimitExceeded {
+                        context: format!("shell,v2 exit '{context}'"),
+                        limit_bytes: 16,
+                    });
+                }
+            }
+            _ => {
+                if payload_len > 64 * 1024 {
+                    return Err(AdbError::PayloadLimitExceeded {
+                        context: format!("shell,v2 control '{context}'"),
+                        limit_bytes: 64 * 1024,
+                    });
+                }
+            }
+        }
 
-        let mut payload = vec![0u8; payload_len];
         if payload_len > 0 {
+            packet_buf.resize(payload_len, 0);
             stream
-                .read_exact(&mut payload)
+                .read_exact(&mut packet_buf)
                 .await
                 .map_err(|source| AdbError::Io {
                     context: format!("read shell,v2 frame payload for '{context}'"),
                     source,
                 })?;
+        } else {
+            packet_buf.clear();
         }
 
         match packet_id {
             SHELL_V2_ID_STDOUT => {
-                total_bytes = total_bytes.saturating_add(payload.len());
-                stdout.extend_from_slice(&payload);
+                stdout.extend_from_slice(&packet_buf);
             }
             SHELL_V2_ID_STDERR => {
-                total_bytes = total_bytes.saturating_add(payload.len());
-                stderr.extend_from_slice(&payload);
+                stderr.extend_from_slice(&packet_buf);
             }
             SHELL_V2_ID_EXIT => {
-                let code = payload.first().copied().map_or(1, i32::from);
+                let code = packet_buf.first().copied().map_or(1, i32::from);
                 exit_code = Some(code);
                 break;
             }
@@ -275,10 +331,24 @@ pub(crate) async fn read_shell_v2_stream(
         });
     };
 
-    Ok(ShellOutput {
-        stdout: String::from_utf8_lossy(&stdout).into_owned(),
+    Ok(ShellBytesOutput {
+        stdout,
         stderr: String::from_utf8_lossy(&stderr).into_owned(),
         exit_code,
+    })
+}
+
+/// Reads an ADB `shell,v2` framed stream until `ID_EXIT` or clean EOF.
+pub(crate) async fn read_shell_v2_stream(
+    stream: &mut TcpStream,
+    max_bytes: usize,
+    context: &str,
+) -> AdbResult<ShellOutput> {
+    let raw = read_shell_v2_bytes_from(stream, max_bytes, max_bytes, context).await?;
+    Ok(ShellOutput {
+        stdout: String::from_utf8_lossy(&raw.stdout).into_owned(),
+        stderr: raw.stderr,
+        exit_code: raw.exit_code,
         used_v2: true,
     })
 }
@@ -458,5 +528,50 @@ OFFLINE123             offline transport_id:5
         assert_eq!(out.stdout, "line1\nline2");
         assert_eq!(out.exit_code, 42);
         assert!(!out.used_v2);
+    }
+
+    #[tokio::test]
+    #[allow(clippy::expect_used)]
+    async fn shell_v2_bytes_preserves_binary_and_enforces_prealloc_limits() {
+        fn push_frame(dst: &mut Vec<u8>, id: u8, payload: &[u8]) {
+            dst.push(id);
+            dst.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+            dst.extend_from_slice(payload);
+        }
+
+        // Binary payload with NUL, high bytes, CR, LF must pass through untouched
+        let mut wire = Vec::new();
+        let binary_chunk = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x00, 0xFF];
+        push_frame(&mut wire, SHELL_V2_ID_STDOUT, &binary_chunk);
+        push_frame(&mut wire, SHELL_V2_ID_STDERR, b"warn");
+        push_frame(&mut wire, SHELL_V2_ID_EXIT, &[0]);
+
+        let mut cursor = &wire[..];
+        let out = read_shell_v2_bytes_from(&mut cursor, 1024, 64, "test")
+            .await
+            .expect("binary frame should decode");
+        assert_eq!(out.stdout, binary_chunk);
+        assert_eq!(out.stderr, "warn");
+        assert_eq!(out.exit_code, 0);
+
+        // Oversized single-packet header (claiming 2 GiB) MUST be rejected before allocation!
+        let mut malicious = Vec::new();
+        malicious.push(SHELL_V2_ID_STDOUT);
+        malicious.extend_from_slice(&(u32::MAX / 2).to_le_bytes());
+        let mut cur_mal = &malicious[..];
+        let err = read_shell_v2_bytes_from(&mut cur_mal, 4096, 64, "malicious")
+            .await
+            .expect_err("oversized packet header must fail before allocation");
+        assert!(matches!(err, AdbError::PayloadLimitExceeded { .. }));
+
+        // Stderr limit enforced independently of stdout limit
+        let mut big_err = Vec::new();
+        push_frame(&mut big_err, SHELL_V2_ID_STDERR, &[b'e'; 100]);
+        push_frame(&mut big_err, SHELL_V2_ID_EXIT, &[1]);
+        let mut cur_err = &big_err[..];
+        let err = read_shell_v2_bytes_from(&mut cur_err, 4096, 32, "stderr-cap")
+            .await
+            .expect_err("stderr exceeding cap must fail");
+        assert!(matches!(err, AdbError::PayloadLimitExceeded { .. }));
     }
 }

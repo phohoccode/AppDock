@@ -15,9 +15,12 @@ use std::io::{Read, Seek};
 use string_pool::UTF8_FLAG;
 use zip::ZipArchive;
 
-const MAX_MANIFEST_BYTES: u64 = 2 * 1024 * 1024;
-const MAX_ARSC_BYTES: u64 = 32 * 1024 * 1024;
-const MAX_ADAPTIVE_XML_BYTES: u64 = 512 * 1024;
+pub const MAX_MANIFEST_BYTES: u64 = 2 * 1024 * 1024;
+pub const MAX_ARSC_BYTES: u64 = 32 * 1024 * 1024;
+pub const MAX_ADAPTIVE_XML_BYTES: u64 = 512 * 1024;
+/// Monotonic parser revision included in label cache keys and SQLite locale tags.
+/// Bump whenever AXML/ARSC extraction semantics change to invalidate stale cached labels.
+pub const APK_LABEL_PARSER_VERSION: u32 = 3;
 
 pub(super) const RES_STRING_POOL_TYPE: u16 = 0x0001;
 pub(super) const RES_TABLE_TYPE: u16 = 0x0002;
@@ -39,9 +42,138 @@ pub(super) const TYPE_FLAG_SPARSE: u8 = 0x01;
 pub(super) const TYPE_FLAG_OFFSET16: u8 = 0x02;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum ManifestLabel {
+pub enum ManifestLabel {
     Inline(String),
     ResourceId(u32),
+}
+
+/// Parses the `<application android:label>` (with `<activity>` fallback) reference from raw
+/// binary `AndroidManifest.xml` bytes without requiring `resources.arsc`.
+pub fn parse_manifest_label_ref(manifest_bytes: &[u8]) -> Option<ManifestLabel> {
+    if manifest_bytes.len() as u64 > MAX_MANIFEST_BYTES {
+        return None;
+    }
+    parse_manifest_application_label(manifest_bytes)
+}
+
+/// Extracts the real Android `android:label` from raw binary `AndroidManifest.xml` and optional
+/// `resources.arsc` slices.
+pub fn extract_app_label_from_bytes(
+    manifest_bytes: &[u8],
+    arsc_bytes: Option<&[u8]>,
+    preferred_lang: &str,
+) -> Option<String> {
+    let label = parse_manifest_label_ref(manifest_bytes)?;
+    match label {
+        ManifestLabel::Inline(s) => sanitize_label(&s),
+        ManifestLabel::ResourceId(res_id) => {
+            let arsc = arsc_bytes?;
+            if arsc.len() as u64 > MAX_ARSC_BYTES {
+                return None;
+            }
+            resolve_arsc_string(arsc, res_id, preferred_lang, 0).and_then(|s| sanitize_label(&s))
+        }
+    }
+}
+
+/// Extracts ordered `(raster_icon_paths, adaptive_xml_paths)` declared by `android:roundIcon`
+/// and `android:icon` in raw `AndroidManifest.xml` + optional `resources.arsc` bytes.
+pub fn extract_app_icon_candidates_from_bytes(
+    manifest_bytes: &[u8],
+    arsc_bytes: Option<&[u8]>,
+) -> (Vec<String>, Vec<String>) {
+    if manifest_bytes.len() as u64 > MAX_MANIFEST_BYTES {
+        return (Vec::new(), Vec::new());
+    }
+    let icon_refs = parse_manifest_icon_refs(manifest_bytes);
+    if icon_refs.is_empty() {
+        return (Vec::new(), Vec::new());
+    }
+
+    let arsc_ok = arsc_bytes.filter(|a| (a.len() as u64) <= MAX_ARSC_BYTES);
+    let mut raster_candidates: Vec<(i32, String)> = Vec::new();
+    let mut xml_candidates: Vec<(i32, String)> = Vec::new();
+
+    for (base_bonus, item) in icon_refs {
+        match item {
+            ManifestLabel::Inline(path) => {
+                classify_icon_path(
+                    base_bonus + 100,
+                    path,
+                    &mut raster_candidates,
+                    &mut xml_candidates,
+                );
+            }
+            ManifestLabel::ResourceId(res_id) => {
+                if let Some(arsc) = arsc_ok {
+                    for (density_score, path) in resolve_arsc_all_strings(arsc, res_id, 0) {
+                        classify_icon_path(
+                            base_bonus + density_score,
+                            path,
+                            &mut raster_candidates,
+                            &mut xml_candidates,
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    raster_candidates.sort_by_key(|(s, _)| std::cmp::Reverse(*s));
+    xml_candidates.sort_by_key(|(s, _)| std::cmp::Reverse(*s));
+
+    let mut rasters = Vec::new();
+    for (_, path) in raster_candidates {
+        if !rasters.contains(&path) {
+            rasters.push(path);
+        }
+    }
+    let mut xmls = Vec::new();
+    for (_, path) in xml_candidates {
+        if !xmls.contains(&path) {
+            xmls.push(path);
+        }
+    }
+    (rasters, xmls)
+}
+
+/// Resolves raster icon paths (`.png`/`.webp`) from an `<adaptive-icon>` binary XML's
+/// `<foreground android:drawable="..."/>` against `resources.arsc`.
+pub fn resolve_adaptive_icon_rasters_from_bytes(
+    adaptive_xml_bytes: &[u8],
+    arsc_bytes: &[u8],
+) -> Vec<String> {
+    if adaptive_xml_bytes.len() as u64 > MAX_ADAPTIVE_XML_BYTES
+        || arsc_bytes.len() as u64 > MAX_ARSC_BYTES
+    {
+        return Vec::new();
+    }
+    let Some(fg_ref) = parse_adaptive_icon_foreground(adaptive_xml_bytes) else {
+        return Vec::new();
+    };
+    let mut scored: Vec<(i32, String)> = Vec::new();
+    match fg_ref {
+        ManifestLabel::Inline(p) => {
+            if is_raster_path(&p) {
+                scored.push((100, p));
+            }
+        }
+        ManifestLabel::ResourceId(fg_id) => {
+            for (density_score, p) in resolve_arsc_all_strings(arsc_bytes, fg_id, 0) {
+                if is_raster_path(&p) {
+                    scored.push((density_score, p));
+                }
+            }
+        }
+    }
+    scored.sort_by_key(|(s, _)| std::cmp::Reverse(*s));
+    let mut out = Vec::new();
+    for (_, path) in scored {
+        if !out.contains(&path) {
+            out.push(path);
+        }
+    }
+    out
 }
 
 /// Extracts the real Android `android:label` from an open APK `ZipArchive`.
@@ -53,13 +185,11 @@ pub fn extract_app_label_from_archive<R: Read + Seek>(
     preferred_lang: &str,
 ) -> Option<String> {
     let manifest_bytes = read_bounded_entry(archive, "AndroidManifest.xml", MAX_MANIFEST_BYTES)?;
-    let label = parse_manifest_application_label(&manifest_bytes)?;
-    match label {
+    match parse_manifest_label_ref(&manifest_bytes)? {
         ManifestLabel::Inline(s) => sanitize_label(&s),
-        ManifestLabel::ResourceId(res_id) => {
+        ManifestLabel::ResourceId(_) => {
             let arsc_bytes = read_bounded_entry(archive, "resources.arsc", MAX_ARSC_BYTES)?;
-            resolve_arsc_string(&arsc_bytes, res_id, preferred_lang, 0)
-                .and_then(|s| sanitize_label(&s))
+            extract_app_label_from_bytes(&manifest_bytes, Some(&arsc_bytes), preferred_lang)
         }
     }
 }
@@ -78,77 +208,25 @@ pub fn extract_app_icon_paths_from_archive<R: Read + Seek>(
     else {
         return Vec::new();
     };
-    let icon_refs = parse_manifest_icon_refs(&manifest_bytes);
-    if icon_refs.is_empty() {
-        return Vec::new();
-    }
-
     let arsc_bytes = read_bounded_entry(archive, "resources.arsc", MAX_ARSC_BYTES);
-    let mut raster_candidates: Vec<(i32, String)> = Vec::new();
-    let mut xml_candidates: Vec<(i32, String)> = Vec::new();
+    let (mut rasters, xmls) =
+        extract_app_icon_candidates_from_bytes(&manifest_bytes, arsc_bytes.as_deref());
 
-    for (base_bonus, item) in icon_refs {
-        match item {
-            ManifestLabel::Inline(path) => {
-                classify_icon_path(
-                    base_bonus + 100,
-                    path,
-                    &mut raster_candidates,
-                    &mut xml_candidates,
-                );
-            }
-            ManifestLabel::ResourceId(res_id) => {
-                if let Some(ref arsc) = arsc_bytes {
-                    let resolved = resolve_arsc_all_strings(arsc, res_id, 0);
-                    for (density_score, path) in resolved {
-                        classify_icon_path(
-                            base_bonus + density_score,
-                            path,
-                            &mut raster_candidates,
-                            &mut xml_candidates,
-                        );
-                    }
-                }
-            }
-        }
-    }
-
-    // If an <adaptive-icon> XML was referenced, check its <foreground android:drawable="..."/>
-    // for raster PNG/WebP drawables in resources.arsc.
     if let Some(ref arsc) = arsc_bytes {
-        xml_candidates.sort_by_key(|(s, _)| std::cmp::Reverse(*s));
-        for (xml_bonus, xml_path) in xml_candidates.into_iter().take(4) {
+        for xml_path in xmls.into_iter().take(4) {
             let Some(xml_bytes) = read_bounded_entry(archive, &xml_path, MAX_ADAPTIVE_XML_BYTES)
             else {
                 continue;
             };
-            if let Some(fg_ref) = parse_adaptive_icon_foreground(&xml_bytes) {
-                match fg_ref {
-                    ManifestLabel::Inline(p) => {
-                        if is_raster_path(&p) {
-                            raster_candidates.push((xml_bonus - 25, p));
-                        }
-                    }
-                    ManifestLabel::ResourceId(fg_id) => {
-                        for (density_score, p) in resolve_arsc_all_strings(arsc, fg_id, 0) {
-                            if is_raster_path(&p) {
-                                raster_candidates.push((xml_bonus - 25 + density_score, p));
-                            }
-                        }
-                    }
+            for path in resolve_adaptive_icon_rasters_from_bytes(&xml_bytes, arsc) {
+                if !rasters.contains(&path) {
+                    rasters.push(path);
                 }
             }
         }
     }
 
-    raster_candidates.sort_by_key(|(s, _)| std::cmp::Reverse(*s));
-    let mut out = Vec::new();
-    for (_, path) in raster_candidates {
-        if !out.contains(&path) {
-            out.push(path);
-        }
-    }
-    out
+    rasters
 }
 
 fn is_raster_path(path: &str) -> bool {
@@ -419,5 +497,24 @@ mod tests {
     fn safely_rejects_malformed_axml_and_arsc() {
         let mut zip = make_apk_zip(b"not-valid-axml", Some(b"broken-arsc"));
         assert!(extract_app_label_from_archive(&mut zip, "vi").is_none());
+    }
+
+    #[test]
+    fn extracts_label_from_raw_bytes_without_zip_container() {
+        let res_id = 0x7f02_0000;
+        let axml = build_synthetic_axml(TYPE_REFERENCE, res_id, None);
+        let default_tc = build_type_chunk(0x02, [0, 0], 0, false);
+        let vi_tc = build_type_chunk(0x02, *b"vi", 1, true);
+        let arsc = build_synthetic_arsc(&["Soloop Cut", "Soloop Cut"], &[default_tc, vi_tc]);
+
+        assert_eq!(
+            parse_manifest_label_ref(&axml),
+            Some(ManifestLabel::ResourceId(res_id))
+        );
+        assert_eq!(
+            extract_app_label_from_bytes(&axml, Some(&arsc), "vi").as_deref(),
+            Some("Soloop Cut")
+        );
+        assert_eq!(extract_app_label_from_bytes(&axml, None, "vi"), None);
     }
 }

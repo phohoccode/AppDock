@@ -569,16 +569,6 @@ const PackageTableRow = memo(function PackageTableRow({
         ? 'text-[var(--text-muted)]'
         : 'text-[var(--danger)]';
   const badgeTone = rowBadgeTone(row);
-  const safetyDotCls =
-    badgeTone === 'success'
-      ? 'bg-[var(--recommended)]'
-      : badgeTone === 'danger'
-        ? 'bg-[var(--protected)]'
-        : badgeTone === 'accent'
-          ? 'bg-[var(--accent-bright)]'
-          : badgeTone === 'warning' || badgeTone === 'expert'
-            ? 'bg-[var(--warning)]'
-            : 'bg-[var(--text-tertiary)]';
   const safetyTextCls =
     badgeTone === 'success'
       ? 'text-[var(--recommended)]'
@@ -692,7 +682,7 @@ const PackageTableRow = memo(function PackageTableRow({
         </span>
       </div>
 
-      {/* Quiet Precision Safety Indicator (dot + semantic ink; zero noisy badge wall) */}
+      {/* Quiet Precision Safety Indicator (semantic ink only, no dots) */}
       <div className="px-2 flex items-center min-w-0">
         {row.safetyLocked ? (
           <PillBadge
@@ -703,13 +693,9 @@ const PackageTableRow = memo(function PackageTableRow({
         ) : (
           <span
             title={rowTierTooltip(row, lang)}
-            className={`inline-flex items-center gap-1.5 text-[12px] font-medium truncate ${safetyTextCls}`}
+            className={`text-[12px] font-medium truncate ${safetyTextCls}`}
           >
-            <span
-              aria-hidden="true"
-              className={`w-[5.5px] h-[5.5px] rounded-full shrink-0 ${safetyDotCls}`}
-            />
-            <span className="truncate">{rowTierLabel(row, lang)}</span>
+            {rowTierLabel(row, lang)}
           </span>
         )}
       </div>

@@ -1,6 +1,6 @@
 //! Device hotplug tracking, selection, profile switching, package scanning, and package inspection.
 
-use super::icon_store::MAX_BACKGROUND_WARMUP_ICONS;
+use super::icon_store::{MAX_BACKGROUND_WARMUP_ICONS, VISUAL_CACHE_LOCALE_TAG};
 use super::{BackendCmd, DesktopActor};
 use crate::dto::{
     CountsDto, CoverageDto, DeviceDto, DeviceSelectedDto, DevicesUpdatedDto, DynamicProtectionDto,
@@ -332,10 +332,10 @@ impl DesktopActor {
         let mut instant_icon_events: Vec<IconEventDto> = Vec::new();
         let mut hydrated_icon_pkgs: std::collections::HashSet<String> =
             std::collections::HashSet::new();
-        if let Ok(db_visuals) = self
-            .store
-            .load_cached_visuals_for_device(&dev.physical_serial)
-        {
+        if let Ok(db_visuals) = self.store.load_cached_visuals_for_device_scoped(
+            &dev.physical_serial,
+            Some(VISUAL_CACHE_LOCALE_TAG),
+        ) {
             for pkg in &scan.packages {
                 let Some((cached_path, lbl_opt, key_opt, size_opt)) =
                     db_visuals.get(pkg.package_id.as_str())
@@ -371,7 +371,8 @@ impl DesktopActor {
 
         let mut rows = Vec::with_capacity(scan.packages.len());
         let mut cls_only = Vec::with_capacity(scan.packages.len());
-        let mut warmup_targets: Vec<(PackageId, String)> = Vec::new();
+        let mut warmup_missing_label: Vec<(PackageId, String)> = Vec::new();
+        let mut warmup_missing_icon_only: Vec<(PackageId, String)> = Vec::new();
         for pkg in &scan.packages {
             let cls = self
                 .classify
@@ -385,15 +386,24 @@ impl DesktopActor {
             ));
             cls_only.push(cls);
 
-            // Queue low-priority background warmup ONLY for Home Screen / User apps missing a cached icon
-            // (runs on separate 1-permit warmup semaphore so visible UI rows are never starved!).
+            // Queue low-priority background warmup ONLY for Home Screen / User apps,
+            // prioritizing apps missing a real cached label ahead of icon-only backfills
+            // (still strictly bounded by MAX_BACKGROUND_WARMUP_ICONS = 80 and yielding to visible rows).
             if (pkg.has_launcher || pkg.origin == PackageOrigin::User)
                 && !pkg.base_apk_path.is_empty()
-                && !hydrated_icon_pkgs.contains(pkg.package_id.as_str())
             {
-                warmup_targets.push((pkg.package_id.clone(), pkg.base_apk_path.clone()));
+                let has_label = cached_lbl.is_some();
+                let has_icon = hydrated_icon_pkgs.contains(pkg.package_id.as_str());
+                if !has_label {
+                    warmup_missing_label.push((pkg.package_id.clone(), pkg.base_apk_path.clone()));
+                } else if !has_icon {
+                    warmup_missing_icon_only
+                        .push((pkg.package_id.clone(), pkg.base_apk_path.clone()));
+                }
             }
         }
+        let mut warmup_targets = warmup_missing_label;
+        warmup_targets.extend(warmup_missing_icon_only);
         let coverage = ClassificationEngine::summarize_coverage(&cls_only, dev.rom_family);
 
         self.emit(

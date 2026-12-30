@@ -26,7 +26,9 @@ pub const AUTO_ICON_MAX_APK_USB_BYTES: u64 = 60 * 1024 * 1024;
 pub const MANUAL_ICON_MAX_APK_BYTES: u64 = 180 * 1024 * 1024;
 
 const MAX_ZIP_ENTRIES_SCAN: usize = 12_000;
-const MAX_SINGLE_ICON_BYTES: u64 = 4 * 1024 * 1024;
+pub const MAX_SINGLE_ICON_BYTES: u64 = 4 * 1024 * 1024;
+const MAX_ICON_DIMENSION_PX: u32 = 2048;
+const MIN_ICON_DIMENSION_PX: u32 = 24;
 const MIN_VALID_PNG_BYTES: u64 = 45; // 8B sig + 25B IHDR + 12B IEND
 const PNG_SIGNATURE: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
 const PNG_IEND_CHUNK: &[u8; 12] = b"\x00\x00\x00\x00IEND\xae\x42\x60\x82";
@@ -94,6 +96,43 @@ pub fn compute_icon_cache_key_scoped(
         hasher.update(b"|v");
         hasher.update(apk_version.as_bytes());
     }
+    let digest = hasher.finalize();
+    let mut hex = String::with_capacity(24);
+    for b in &digest[..12] {
+        use std::fmt::Write as _;
+        let _ = write!(hex, "{b:02x}");
+    }
+    hex
+}
+
+/// Computes a deterministic label cache key bound to
+/// `(physical_serial, user_id, package_id, apk_size, apk_mtime, locale, parser_version)`
+/// so cached labels automatically invalidate on APK update, locale change, or parser upgrade.
+#[allow(clippy::too_many_arguments)]
+pub fn compute_label_cache_key_scoped(
+    physical_serial: &str,
+    user_id: u32,
+    package_id: &str,
+    apk_size: u64,
+    apk_mtime: i64,
+    locale: &str,
+    parser_version: u32,
+) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(b"label_v");
+    hasher.update(parser_version.to_le_bytes());
+    hasher.update(b"|");
+    hasher.update(physical_serial.as_bytes());
+    hasher.update(b"|u");
+    hasher.update(user_id.to_le_bytes());
+    hasher.update(b"|");
+    hasher.update(package_id.as_bytes());
+    hasher.update(b"|");
+    hasher.update(apk_size.to_le_bytes());
+    hasher.update(b"|");
+    hasher.update(apk_mtime.to_le_bytes());
+    hasher.update(b"|loc=");
+    hasher.update(locale.as_bytes());
     let digest = hasher.finalize();
     let mut hex = String::with_capacity(24);
     for b in &digest[..12] {
@@ -224,6 +263,33 @@ pub fn extract_icon_from_apk_file(apk_path: &Path) -> Option<DecodedAppIcon> {
     extract_icon_from_archive_with_paths(&mut archive, &resolved_paths)
 }
 
+/// Decodes a raw PNG/WebP icon payload with strict pre-decode dimension & byte checks
+/// (rejecting decompression bombs before pixel allocation) and normalizes to `64×64` RGBA8 PNG.
+pub fn decode_and_normalize_icon_bytes(raw: &[u8]) -> Option<DecodedAppIcon> {
+    if raw.is_empty() || (raw.len() as u64) > MAX_SINGLE_ICON_BYTES {
+        return None;
+    }
+    let reader = image::ImageReader::new(std::io::Cursor::new(raw))
+        .with_guessed_format()
+        .ok()?;
+    let (w, h) = reader.into_dimensions().ok()?;
+    if !(MIN_ICON_DIMENSION_PX..=MAX_ICON_DIMENSION_PX).contains(&w)
+        || !(MIN_ICON_DIMENSION_PX..=MAX_ICON_DIMENSION_PX).contains(&h)
+    {
+        return None;
+    }
+    let ratio = (w as f32) / (h as f32);
+    if !(0.85..=1.18).contains(&ratio) {
+        return None;
+    }
+    let img = image::ImageReader::new(std::io::Cursor::new(raw))
+        .with_guessed_format()
+        .ok()?
+        .decode()
+        .ok()?;
+    normalize_icon(&img)
+}
+
 fn decode_zip_entry_icon<R: Read + std::io::Seek>(
     archive: &mut ZipArchive<R>,
     name: &str,
@@ -241,16 +307,7 @@ fn decode_zip_entry_icon<R: Read + std::io::Seek>(
     {
         return None;
     }
-    let img = image::load_from_memory(&raw).ok()?;
-    let (w, h) = (img.width(), img.height());
-    if w < 24 || h < 24 || w > 2048 || h > 2048 {
-        return None;
-    }
-    let ratio = (w as f32) / (h as f32);
-    if !(0.85..=1.18).contains(&ratio) {
-        return None;
-    }
-    normalize_icon(&img)
+    decode_and_normalize_icon_bytes(&raw)
 }
 
 fn extract_icon_from_archive_with_paths<R: Read + std::io::Seek>(
@@ -299,16 +356,8 @@ fn extract_icon_from_archive_with_paths<R: Read + std::io::Seek>(
         {
             continue;
         }
-        let Ok(img) = image::load_from_memory(&raw) else {
-            continue;
-        };
-        let (w, h) = (img.width(), img.height());
-        if w < 24 || h < 24 || w > 2048 || h > 2048 {
-            continue;
-        }
-        let ratio = (w as f32) / (h as f32);
-        if (0.85..=1.18).contains(&ratio) {
-            return normalize_icon(&img);
+        if let Some(icon) = decode_and_normalize_icon_bytes(&raw) {
+            return Some(icon);
         }
     }
 
@@ -521,5 +570,95 @@ mod tests {
         let missing_path = dir.path().join("missing.png");
         assert!(!verify_cached_icon_png_file(&missing_path));
         assert!(load_cached_icon_png_bytes(&missing_path).is_none());
+    }
+
+    #[test]
+    fn label_cache_key_invalidates_on_apk_locale_and_parser_version() {
+        let base = compute_label_cache_key_scoped(
+            "SER1",
+            0,
+            "com.oplus.videoeditor",
+            141_024_760,
+            100,
+            "vi",
+            3,
+        );
+        let diff_size = compute_label_cache_key_scoped(
+            "SER1",
+            0,
+            "com.oplus.videoeditor",
+            141_024_761,
+            100,
+            "vi",
+            3,
+        );
+        let diff_mtime = compute_label_cache_key_scoped(
+            "SER1",
+            0,
+            "com.oplus.videoeditor",
+            141_024_760,
+            101,
+            "vi",
+            3,
+        );
+        let diff_locale = compute_label_cache_key_scoped(
+            "SER1",
+            0,
+            "com.oplus.videoeditor",
+            141_024_760,
+            100,
+            "en",
+            3,
+        );
+        let diff_ver = compute_label_cache_key_scoped(
+            "SER1",
+            0,
+            "com.oplus.videoeditor",
+            141_024_760,
+            100,
+            "vi",
+            4,
+        );
+        assert_ne!(base, diff_size);
+        assert_ne!(base, diff_mtime);
+        assert_ne!(base, diff_locale);
+        assert_ne!(base, diff_ver);
+    }
+
+    #[test]
+    fn decode_and_normalize_enforces_dimensions_and_aspect_ratio() {
+        let ok_img = image::RgbaImage::from_pixel(96, 96, image::Rgba([255, 200, 0, 255]));
+        let mut ok_png = Vec::new();
+        image::DynamicImage::ImageRgba8(ok_img)
+            .write_to(
+                &mut std::io::Cursor::new(&mut ok_png),
+                image::ImageFormat::Png,
+            )
+            .unwrap();
+        let dec = decode_and_normalize_icon_bytes(&ok_png).expect("96x96 PNG should decode");
+        assert_eq!(dec.width, ICON_NORMALIZED_PX);
+        assert_eq!(dec.height, ICON_NORMALIZED_PX);
+
+        // Banner aspect ratio (120x32) must be rejected
+        let banner = image::RgbaImage::from_pixel(120, 32, image::Rgba([1, 2, 3, 255]));
+        let mut banner_png = Vec::new();
+        image::DynamicImage::ImageRgba8(banner)
+            .write_to(
+                &mut std::io::Cursor::new(&mut banner_png),
+                image::ImageFormat::Png,
+            )
+            .unwrap();
+        assert!(decode_and_normalize_icon_bytes(&banner_png).is_none());
+
+        // Too small (16x16) must be rejected
+        let tiny = image::RgbaImage::from_pixel(16, 16, image::Rgba([1, 2, 3, 255]));
+        let mut tiny_png = Vec::new();
+        image::DynamicImage::ImageRgba8(tiny)
+            .write_to(
+                &mut std::io::Cursor::new(&mut tiny_png),
+                image::ImageFormat::Png,
+            )
+            .unwrap();
+        assert!(decode_and_normalize_icon_bytes(&tiny_png).is_none());
     }
 }

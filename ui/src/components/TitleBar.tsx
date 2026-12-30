@@ -76,8 +76,18 @@ export function TitleBar() {
       cmdInputRef.current?.select();
       setCmdOpen(true);
     };
+    const onCloseCommandPalette = () => {
+      setCmdOpen(false);
+      if (document.activeElement === cmdInputRef.current) {
+        cmdInputRef.current?.blur();
+      }
+    };
     window.addEventListener('appdock:focus-search', onFocusSearch);
-    return () => window.removeEventListener('appdock:focus-search', onFocusSearch);
+    window.addEventListener('appdock:close-command-palette', onCloseCommandPalette);
+    return () => {
+      window.removeEventListener('appdock:focus-search', onFocusSearch);
+      window.removeEventListener('appdock:close-command-palette', onCloseCommandPalette);
+    };
   }, []);
 
   useEffect(() => {

@@ -177,6 +177,7 @@ export function CommandSearchBar({
         <input
           ref={cmdInputRef}
           type="text"
+          data-command-search-input="true"
           aria-label={t(lang, 'Search apps', 'Tìm ứng dụng')}
           placeholder={t(lang, 'Search apps...', 'Tìm ứng dụng hoặc gõ lệnh nhanh...')}
           value={searchQuery}

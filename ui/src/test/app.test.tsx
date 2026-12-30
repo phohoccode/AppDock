@@ -386,13 +386,31 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     fireEvent.keyDown(window, { key: 'i', ctrlKey: true });
     expect(useAppStore.getState().inspectorOpen).toBe(false);
 
-    // Ctrl+K focuses search input
+    // Ctrl+K focuses search input and opens Quick Commands
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
     const searchInput = screen.getByPlaceholderText('Search apps...');
     expect(document.activeElement).toBe(searchInput);
 
-    // While typing inside search input, Ctrl+3 must NOT navigate away
-    fireEvent.keyDown(searchInput, { key: '3', ctrlKey: true });
+    // Shortcuts listed in Quick Commands (Ctrl+2, Ctrl+3, Ctrl+I, Ctrl+H) MUST work while search input is focused,
+    // including on Vietnamese keyboard layouts where `e.key` is `â`/`ê` and `e.code` is `Digit2`/`Digit3`
+    fireEvent.keyDown(searchInput, { key: 'â', code: 'Digit2', ctrlKey: true });
+    expect(useAppStore.getState().activeTab).toBe('system');
+
+    fireEvent.keyDown(searchInput, { key: 'ê', code: 'Digit3', ctrlKey: true });
+    expect(useAppStore.getState().activeTab).toBe('settings');
+
+    // Inside regular form inputs (non-command-palette), Ctrl+1 must NOT navigate away
+    const formInput = document.createElement('input');
+    document.body.appendChild(formInput);
+    try {
+      formInput.focus();
+      fireEvent.keyDown(formInput, { key: '1', code: 'Digit1', ctrlKey: true });
+      expect(useAppStore.getState().activeTab).toBe('settings');
+    } finally {
+      formInput.remove();
+    }
+
+    fireEvent.keyDown(window, { key: '1', code: 'Digit1', ctrlKey: true });
     expect(useAppStore.getState().activeTab).toBe('apps');
 
     // When modal is open, global shortcuts must be ignored
@@ -1277,7 +1295,17 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     await user.click(screen.getByRole('button', { name: 'Hide Inspector' }));
     expect(useAppStore.getState().inspectorOpen).toBe(false);
 
-    // 4. Filter Popover exposes 3 clean groups, counts active filters, and resets cleanly
+    // 4. Filter Popover stays hidden while Facet Tree is open (no duplicate UI),
+    //    inline Reset button appears in Facet Tree when filters are active,
+    //    and Filter Popover appears as 3-group fallback when Facet Tree is collapsed
+    expect(screen.queryByRole('button', { name: /Filters/i })).not.toBeInTheDocument();
+    const facetAside = screen.getByRole('complementary', { name: /App Filters Tree/i });
+    await user.click(within(facetAside).getByRole('button', { name: /^Installed/i }));
+    const inlineResetBtn = within(facetAside).getByRole('button', { name: /^Reset$/i });
+    await user.click(inlineResetBtn);
+    expect(useAppStore.getState().originFilter).toBe('all');
+
+    await user.click(screen.getByRole('button', { name: /Collapse sidebar/i }));
     await user.click(screen.getByRole('button', { name: /Filters/i }));
     const pop = await screen.findByRole('dialog', { name: /Application Filters/i });
     expect(within(pop).getByText(/Application Type/i)).toBeInTheDocument();
@@ -1293,9 +1321,13 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
 
     await user.click(within(pop).getByRole('button', { name: /Reset Filters/i }));
     await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: /Expand sidebar/i }));
 
     // 5. Switching to Safe to Clean tab reveals contextual bottom bar; protected & unknown apps are NEVER selected
-    await user.click(tabs[2]);
+    const restoredTabs = within(
+      screen.getByRole('tablist', { name: /Primary app views/i }),
+    ).getAllByRole('tab');
+    await user.click(restoredTabs[2]);
     const safeRegion = await screen.findByRole('region', { name: /Safe to clean suggestions/i });
     await user.click(within(safeRegion).getByRole('button', { name: /Select All Safe/i }));
 
@@ -1382,12 +1414,15 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     // 2. TitleBar Omni-Command search shell & Apps Command Strip all share --control-h-md
     const searchInput = screen.getByRole('textbox', { name: 'Search apps' });
     const collapseBtn = screen.getByRole('button', { name: /Collapse sidebar/i });
-    const filterBtn = screen.getByRole('button', { name: /Filters/i });
     const inspectorToggleBtn = screen.getByRole('button', { name: /Hide Inspector/i });
     expect(searchInput.parentElement?.className).toContain('h-[var(--control-h-md)]');
-    for (const btn of [collapseBtn, filterBtn, inspectorToggleBtn]) {
+    for (const btn of [collapseBtn, inspectorToggleBtn]) {
       expect(btn.className).toContain('h-[var(--control-h-md)]');
     }
+    await user.click(collapseBtn);
+    const filterBtn = screen.getByRole('button', { name: /Filters/i });
+    expect(filterBtn.className).toContain('h-[var(--control-h-md)]');
+    await user.click(screen.getByRole('button', { name: /Expand sidebar/i }));
 
     // 3. SelectionBar: Clear + batch action buttons all share --control-h-md
     const selBar = screen.getByRole('region', { name: /Selected apps actions/i });

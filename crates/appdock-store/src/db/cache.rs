@@ -183,9 +183,22 @@ impl AppDockStore {
              ON CONFLICT(physical_serial, package_id) DO UPDATE SET
                  apk_paths_hash = excluded.apk_paths_hash,
                  locale = excluded.locale,
-                 label = COALESCE(excluded.label, package_cache.label),
-                 apk_size_bytes = COALESCE(excluded.apk_size_bytes, package_cache.apk_size_bytes),
-                 icon_cache_key = COALESCE(excluded.icon_cache_key, package_cache.icon_cache_key),
+                 label = CASE
+                     WHEN package_cache.apk_paths_hash = excluded.apk_paths_hash
+                      AND package_cache.locale = excluded.locale
+                     THEN COALESCE(excluded.label, package_cache.label)
+                     ELSE excluded.label
+                 END,
+                 apk_size_bytes = CASE
+                     WHEN package_cache.apk_paths_hash = excluded.apk_paths_hash
+                     THEN COALESCE(excluded.apk_size_bytes, package_cache.apk_size_bytes)
+                     ELSE excluded.apk_size_bytes
+                 END,
+                 icon_cache_key = CASE
+                     WHEN package_cache.apk_paths_hash = excluded.apk_paths_hash
+                     THEN COALESCE(excluded.icon_cache_key, package_cache.icon_cache_key)
+                     ELSE excluded.icon_cache_key
+                 END,
                  last_accessed_at = excluded.last_accessed_at",
             params![
                 physical_serial,
@@ -202,10 +215,13 @@ impl AppDockStore {
     }
 
     /// Loads cached `(base_apk_path, label, icon_cache_key, apk_size_bytes)` per package for a device.
+    /// When `expected_label_locale` is provided, cached labels are only returned if their stored
+    /// `locale` tag (e.g. `"vi:v3"`) matches exactly, ensuring invalidation on locale or parser upgrades.
     #[allow(clippy::type_complexity)]
-    pub fn load_cached_visuals_for_device(
+    pub fn load_cached_visuals_for_device_scoped(
         &self,
         physical_serial: &str,
+        expected_label_locale: Option<&str>,
     ) -> StoreResult<
         std::collections::HashMap<String, (String, Option<String>, Option<String>, Option<u64>)>,
     > {
@@ -230,9 +246,17 @@ impl AppDockStore {
         let mut map = std::collections::HashMap::new();
         for row in rows {
             let (pkg, apk_path, label, icon_key, size_u64, locale) = row?;
-            let clean_label = label.filter(|s| !s.is_empty());
-            let is_v2 = locale.as_deref().is_some_and(|l| l.ends_with(":v2"));
-            let clean_icon = if is_v2 {
+            let label_locale_ok =
+                expected_label_locale.is_none_or(|exp| locale.as_deref() == Some(exp));
+            let clean_label = if label_locale_ok {
+                label.filter(|s| !s.is_empty())
+            } else {
+                None
+            };
+            let is_supported_icon_ver = locale
+                .as_deref()
+                .is_some_and(|l| l.ends_with(":v2") || l.ends_with(":v3"));
+            let clean_icon = if is_supported_icon_ver {
                 icon_key.filter(|s| !s.is_empty())
             } else {
                 None
@@ -242,6 +266,17 @@ impl AppDockStore {
             }
         }
         Ok(map)
+    }
+
+    /// Loads cached `(base_apk_path, label, icon_cache_key, apk_size_bytes)` per package for a device.
+    #[allow(clippy::type_complexity)]
+    pub fn load_cached_visuals_for_device(
+        &self,
+        physical_serial: &str,
+    ) -> StoreResult<
+        std::collections::HashMap<String, (String, Option<String>, Option<String>, Option<u64>)>,
+    > {
+        self.load_cached_visuals_for_device_scoped(physical_serial, None)
     }
 
     /// Loads all cached `(package_id -> (base_apk_path, label))` pairs for a device in one fast SQL query.
