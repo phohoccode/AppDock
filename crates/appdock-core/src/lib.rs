@@ -59,7 +59,7 @@ pub use icons::{
     ICON_CACHE_MAX_BYTES, ICON_CACHE_MAX_ENTRIES, ICON_NORMALIZED_PX, MANUAL_ICON_MAX_APK_BYTES,
     compute_icon_cache_key, compute_icon_cache_key_scoped, extract_icon_and_label_from_apk_file,
     extract_icon_from_apk_file, extract_icon_from_split_apk_file, load_cached_app_label,
-    load_cached_icon_png, load_cached_icon_png_bytes,
+    load_cached_icon_png, load_cached_icon_png_bytes, verify_cached_icon_png_file,
 };
 pub use ota_guard::{OtaDriftItem, detect_ota_drift};
 pub use planner::{DryRunOutput, DryRunPlanner, DryRunReport, DryRunStepPreview};

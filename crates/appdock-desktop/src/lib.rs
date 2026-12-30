@@ -11,8 +11,20 @@ pub mod dto;
 
 use bridge::{DesktopController, EventSink};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use tauri::http::{Response, StatusCode};
 use tauri::{AppHandle, Emitter, Manager};
+use tokio::sync::Semaphore;
+
+const MAX_CONCURRENT_ICON_PROTOCOL_READS: usize = 16;
+const MAX_PENDING_ICON_PROTOCOL_READS: usize = 256;
+
+struct PendingProtocolGuard(Arc<AtomicUsize>);
+impl Drop for PendingProtocolGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
 
 struct TauriEventSink {
     app: AppHandle,
@@ -33,38 +45,70 @@ pub fn run() {
         )
         .init();
 
+    let protocol_sem = Arc::new(Semaphore::new(MAX_CONCURRENT_ICON_PROTOCOL_READS));
+    let pending_protocol_reads = Arc::new(AtomicUsize::new(0));
+
     let res = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .register_asynchronous_uri_scheme_protocol("appdock-icon", |ctx, request, responder| {
-            let icon_store = ctx
-                .app_handle()
-                .try_state::<DesktopController>()
-                .map(|c| c.icon_store());
-            let raw_path = request.uri().path().to_string();
-            std::thread::spawn(move || {
-                let resp = match icon_store {
-                    Some(store) => match store.read_png_bytes_strict(&raw_path) {
-                        Ok(bytes) => Response::builder()
-                            .status(StatusCode::OK)
-                            .header("Content-Type", "image/png")
-                            .header("Cache-Control", "public, max-age=86400, immutable")
-                            .body(bytes),
-                        Err(403) => Response::builder()
-                            .status(StatusCode::FORBIDDEN)
-                            .body(Vec::new()),
-                        Err(_) => Response::builder()
-                            .status(StatusCode::NOT_FOUND)
-                            .body(Vec::new()),
-                    },
-                    None => Response::builder()
+        .register_asynchronous_uri_scheme_protocol(
+            "appdock-icon",
+            move |ctx, request, responder| {
+                let icon_store = ctx
+                    .app_handle()
+                    .try_state::<DesktopController>()
+                    .map(|c| c.icon_store());
+                let raw_path = request.uri().path().to_string();
+
+                // Backpressure guard: reject excessive queued icon requests instead of unbounded spawning.
+                let prev = pending_protocol_reads.fetch_add(1, Ordering::AcqRel);
+                if prev >= MAX_PENDING_ICON_PROTOCOL_READS {
+                    pending_protocol_reads.fetch_sub(1, Ordering::AcqRel);
+                    if let Ok(r) = Response::builder()
                         .status(StatusCode::SERVICE_UNAVAILABLE)
-                        .body(Vec::new()),
-                };
-                if let Ok(r) = resp {
-                    responder.respond(r);
+                        .body(Vec::new())
+                    {
+                        responder.respond(r);
+                    }
+                    return;
                 }
-            });
-        })
+                let guard = PendingProtocolGuard(Arc::clone(&pending_protocol_reads));
+                let sem = Arc::clone(&protocol_sem);
+
+                tauri::async_runtime::spawn(async move {
+                    let _pending_guard = guard;
+                    let resp = match (icon_store, sem.acquire_owned().await) {
+                        (Some(store), Ok(_permit)) => {
+                            let read_res = tauri::async_runtime::spawn_blocking(move || {
+                                store.read_png_bytes_strict(&raw_path)
+                            })
+                            .await;
+                            match read_res {
+                                Ok(Ok(bytes)) => Response::builder()
+                                    .status(StatusCode::OK)
+                                    .header("Content-Type", "image/png")
+                                    .header("Cache-Control", "public, max-age=86400, immutable")
+                                    .body(bytes),
+                                Ok(Err(403)) => Response::builder()
+                                    .status(StatusCode::FORBIDDEN)
+                                    .body(Vec::new()),
+                                Ok(Err(_)) => Response::builder()
+                                    .status(StatusCode::NOT_FOUND)
+                                    .body(Vec::new()),
+                                Err(_) => Response::builder()
+                                    .status(StatusCode::SERVICE_UNAVAILABLE)
+                                    .body(Vec::new()),
+                            }
+                        }
+                        _ => Response::builder()
+                            .status(StatusCode::SERVICE_UNAVAILABLE)
+                            .body(Vec::new()),
+                    };
+                    if let Ok(r) = resp {
+                        responder.respond(r);
+                    }
+                });
+            },
+        )
         .setup(|app| {
             let sink: Arc<dyn EventSink> = Arc::new(TauriEventSink {
                 app: app.handle().clone(),
