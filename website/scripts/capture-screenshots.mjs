@@ -632,6 +632,7 @@ const TAURI_MOCK_SCRIPT = `
               ],
               runtimePermissions: [
                 { name: 'android.permission.POST_NOTIFICATIONS', granted: true, flags: [], isFixed: false },
+                { name: 'android.permission.ACCESS_COARSE_LOCATION', granted: true, flags: [], isFixed: false },
                 { name: 'android.permission.READ_PHONE_STATE', granted: false, flags: [], isFixed: false },
               ],
               appOps: [
@@ -697,6 +698,72 @@ const TAURI_MOCK_SCRIPT = `
           overlayWindows: [
             { packageId: 'com.heytap.pictorial', windowType: 'APPLICATION_OVERLAY', isVisible: true },
           ],
+        };
+      }
+      if (cmd === 'run_device_audit') {
+        return {
+          memTotalKb: 8_192_000,
+          memAvailableKb: 3_932_000,
+          activeServicesCount: 42,
+          totalReclaimableKb: 492_800,
+          bloatRamHogs: [
+            {
+              packageId: 'com.heytap.pictorial',
+              friendlyName: 'Lock Screen Magazine',
+              tier: 'recommended',
+              pssKb: 174_200,
+              hasBackgroundService: true,
+              recommendedAction: 'disable',
+              reasonEn: 'Preinstalled wallpaper carousel running continuously in background.',
+              reasonVi: 'Dịch vụ tạp chí màn hình khóa chạy nền liên tục.',
+            },
+            {
+              packageId: 'com.heytap.market',
+              friendlyName: 'App Market',
+              tier: 'recommended',
+              pssKb: 158_400,
+              hasBackgroundService: true,
+              recommendedAction: 'disable',
+              reasonEn: 'Preinstalled app store keeping background update & promo services active.',
+              reasonVi: 'Kho ứng dụng cài sẵn chạy ngầm dịch vụ cập nhật và quảng bá.',
+            },
+            {
+              packageId: 'com.facebook.system',
+              friendlyName: 'Meta App Installer',
+              tier: 'recommended',
+              pssKb: 96_200,
+              hasBackgroundService: true,
+              recommendedAction: 'disable',
+              reasonEn: 'Background installer helper preloaded on device.',
+              reasonVi: 'Dịch vụ cài đặt ngầm đi kèm sẵn trên máy.',
+            },
+          ],
+          adwareSuspects: [],
+          backgroundDrainers: [
+            {
+              packageId: 'com.oplus.crashbox',
+              friendlyName: 'CrashBox',
+              tier: 'recommended',
+              pssKb: 64_000,
+              hasBackgroundService: true,
+              recommendedAction: 'restrict',
+              reasonEn: 'Diagnostic log uploader waking in the background.',
+              reasonVi: 'Dịch vụ thu thập nhật ký chạy nền.',
+            },
+          ],
+          runningProcesses: [
+            { packageId: 'com.android.systemui', pid: 2699, pssKb: 268185, category: 'Persistent' },
+            { packageId: 'com.heytap.pictorial', pid: 14210, pssKb: 174200, category: 'Background' },
+            { packageId: 'com.android.chrome', pid: 16922, pssKb: 162400, category: 'Cached' },
+            { packageId: 'com.google.android.youtube', pid: 1821, pssKb: 148900, category: 'Cached' },
+          ],
+        };
+      }
+      if (cmd === 'get_oem_assistant_report') {
+        return {
+          romLabel: 'ColorOS 13',
+          formFactorLabel: 'Phone',
+          advisories: [],
         };
       }
       if (cmd === 'load_running_processes') {
@@ -909,6 +976,20 @@ async function main() {
       });
     };
 
+    // 1b. Permissions & Activity Limits (Dark Mode — ControlsTab in Inspector)
+    await clickByMatch('permissions & data', true);
+    await sleep(400);
+    await cdp.send('Runtime.evaluate', {
+      expression: `(() => {
+        const aside = document.querySelector('aside:last-of-type .overflow-y-auto, [aria-label*="Inspector"] .overflow-y-auto');
+        if (aside) aside.scrollTop = 135;
+      })()`,
+    });
+    await sleep(250);
+    await capture(cdp, 'controls-dark.png');
+    await clickByMatch('overview', true);
+    await sleep(300);
+
     // 2. Review Changes Modal (Dark Mode, tight 960x600 2x modal framing)
     await cdp.send('Emulation.setDeviceMetricsOverride', {
       width: 960,
@@ -944,9 +1025,15 @@ async function main() {
       mobile: false,
     });
 
-    // 4. System Tools (Dark Mode — Pop-up Ad Finder)
+    // 4. System Tools (Dark Mode — Speed & RAM + Pop-up Ad Finder)
     await clickByMatch('system');
     await sleep(500);
+    await clickByMatch('speed & ram');
+    await sleep(350);
+    await clickByMatch('diagnose phone', true);
+    await sleep(500);
+    await capture(cdp, 'speed-ram-dark.png');
+
     await clickByMatch('pop-up ad');
     await sleep(350);
     await clickByMatch('scan now', true);
@@ -981,6 +1068,10 @@ async function main() {
 
     await clickByMatch('system');
     await sleep(450);
+    await clickByMatch('speed & ram');
+    await sleep(400);
+    await capture(cdp, 'speed-ram-light.png');
+
     await clickByMatch('pop-up ad');
     await sleep(350);
     await capture(cdp, 'system-light.png');
@@ -988,6 +1079,19 @@ async function main() {
     await clickByMatch('apps');
     await sleep(450);
     await capture(cdp, 'apps-light.png');
+
+    await clickByMatch('permissions & data', true);
+    await sleep(400);
+    await cdp.send('Runtime.evaluate', {
+      expression: `(() => {
+        const aside = document.querySelector('aside:last-of-type .overflow-y-auto, [aria-label*="Inspector"] .overflow-y-auto');
+        if (aside) aside.scrollTop = 135;
+      })()`,
+    });
+    await sleep(250);
+    await capture(cdp, 'controls-light.png');
+    await clickByMatch('overview', true);
+    await sleep(300);
 
     await cdp.send('Emulation.setDeviceMetricsOverride', {
       width: 960,

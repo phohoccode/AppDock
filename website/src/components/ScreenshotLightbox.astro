@@ -2,6 +2,10 @@
 import { getImage } from 'astro:assets';
 import appsDark from '@/assets/screenshots/apps-dark.png';
 import appsLight from '@/assets/screenshots/apps-light.png';
+import speedRamDark from '@/assets/screenshots/speed-ram-dark.png';
+import speedRamLight from '@/assets/screenshots/speed-ram-light.png';
+import controlsDark from '@/assets/screenshots/controls-dark.png';
+import controlsLight from '@/assets/screenshots/controls-light.png';
 import systemDark from '@/assets/screenshots/system-dark.png';
 import systemLight from '@/assets/screenshots/system-light.png';
 import safetyReviewDark from '@/assets/screenshots/safety-review.png';
@@ -23,6 +27,10 @@ const isVi = locale === 'vi';
 const [
   appsDarkOpt,
   appsLightOpt,
+  speedDarkOpt,
+  speedLightOpt,
+  controlsDarkOpt,
+  controlsLightOpt,
   sysDarkOpt,
   sysLightOpt,
   safeDarkOpt,
@@ -34,6 +42,10 @@ const [
 ] = await Promise.all([
   getImage({ src: appsDark, format: 'webp', width: 1920, quality: 90 }),
   getImage({ src: appsLight, format: 'webp', width: 1920, quality: 90 }),
+  getImage({ src: speedRamDark, format: 'webp', width: 1920, quality: 90 }),
+  getImage({ src: speedRamLight, format: 'webp', width: 1920, quality: 90 }),
+  getImage({ src: controlsDark, format: 'webp', width: 1920, quality: 90 }),
+  getImage({ src: controlsLight, format: 'webp', width: 1920, quality: 90 }),
   getImage({ src: systemDark, format: 'webp', width: 1920, quality: 90 }),
   getImage({ src: systemLight, format: 'webp', width: 1920, quality: 90 }),
   getImage({ src: safetyReviewDark, format: 'webp', width: 1920, quality: 92 }),
@@ -54,7 +66,19 @@ const slides = [
     lightSrc: appsLightOpt.src,
   },
   {
-    title: tabMap.get('system')?.label ?? 'Ad Finder & Health',
+    title: tabMap.get('speed')?.label ?? 'Speed & RAM',
+    caption: tabMap.get('speed')?.caption ?? '',
+    darkSrc: speedDarkOpt.src,
+    lightSrc: speedLightOpt.src,
+  },
+  {
+    title: tabMap.get('controls')?.label ?? 'Activity Limits & Permissions',
+    caption: tabMap.get('controls')?.caption ?? '',
+    darkSrc: controlsDarkOpt.src,
+    lightSrc: controlsLightOpt.src,
+  },
+  {
+    title: tabMap.get('system')?.label ?? 'Pop-up Ad Finder',
     caption: tabMap.get('system')?.caption ?? '',
     darkSrc: sysDarkOpt.src,
     lightSrc: sysLightOpt.src,

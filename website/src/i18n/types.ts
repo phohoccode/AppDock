@@ -33,6 +33,8 @@ export interface SiteCopy {
     metaLine: string;
     screenshotAlt: string;
     zoomHint: string;
+    videoPlayLabel: string;
+    videoPauseLabel: string;
     trust: Array<{
       label: string;
       detail: string;
@@ -55,7 +57,7 @@ export interface SiteCopy {
     zoomLabel: string;
     closeZoomLabel: string;
     tabs: Array<{
-      id: 'system' | 'safety' | 'recovery' | 'settings';
+      id: 'speed' | 'controls' | 'system' | 'safety' | 'recovery' | 'settings';
       label: string;
       eyebrow: string;
       title: string;

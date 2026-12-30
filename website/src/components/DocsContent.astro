@@ -167,8 +167,8 @@ const toc = isVi
               <ul class="mt-3 space-y-2 text-[14px] leading-[1.6] text-[var(--text-muted)]">
                 <li>{isVi ? 'Khóa cố định các thành phần khởi động và dịch vụ cốt lõi của điện thoại & Android TV.' : 'Permanently locks startup services and core phone & Android TV components.'}</li>
                 <li>{isVi ? 'Tự kiểm tra màn hình chính, bàn phím, trình hiển thị web và quản lý máy đang dùng; tự khóa thao tác xóa nếu không kiểm tra được.' : 'Checks your active home screen, keyboard, web viewer, and work management; locks removal automatically if any check fails.'}</li>
-                <li>{isVi ? 'Giới hạn hoạt động (Nhẹ / Vừa / Tối đa) lưu đúng cấu hình gốc để khôi phục nguyên trạng; mục Cài đặt bị hạn chế (Android 13+) luôn tách riêng và có cảnh báo.' : 'Activity Limits (Gentle / Balanced / Aggressive) save exact pre-change baselines for restoration; Restricted Settings (Android 13+) is always standalone with a clear warning.'}</li>
-                <li>{isVi ? 'Luôn hiện bảng Xem lại thay đổi, hỗ trợ chụp điểm khôi phục Trước/Sau OTA và lưu lịch sử trên máy trước khi chạy.' : 'Always shows a Review Changes preview, supports Pre/Post-OTA checkpoints, and saves local undo history before running.'}</li>
+                <li>{isVi ? 'Giới hạn hoạt động (Nhẹ / Vừa / Tối đa) lưu lại trạng thái ban đầu để khôi phục nguyên trạng bất cứ lúc nào.' : 'Activity Limits (Gentle / Balanced / Max) keep each app’s original state so you can restore defaults anytime.'}</li>
+                <li>{isVi ? 'Luôn hiện bảng Xem lại thay đổi, hỗ trợ chụp điểm khôi phục Trước cập nhật (Pre-OTA) và lưu lịch sử hoàn tác trên máy.' : 'Always shows a Review Changes preview, supports Pre-OTA update checkpoints, and saves local undo history before running.'}</li>
               </ul>
             </div>
 
@@ -180,7 +180,7 @@ const toc = isVi
                 <li>{isVi ? 'Gỡ ứng dụng bạn tự cài sẽ xóa vĩnh viễn dữ liệu bên trong ứng dụng.' : 'Uninstalling an app you installed yourself permanently deletes its private data.'}</li>
                 <li>{isVi ? 'Xuất APK chỉ lưu tệp cài đặt, không sao lưu tin nhắn hay tài khoản đăng nhập.' : 'APK Export saves installer files only — it is not a full data backup.'}</li>
                 <li>{isVi ? 'Ứng dụng hệ thống đã tắt hoặc gỡ có thể bật lại bất cứ lúc nào trong Khôi phục (Ctrl+H).' : 'Built-in system apps that you disable or remove can be restored anytime via Recovery (Ctrl+H).'}</li>
-                <li>{isVi ? 'Luồng điện thoại đã được kiểm chứng trên phần cứng Samsung & OPPO; Android TV, Tablet và các thao tác Intelligent Management nâng cao hiện đã vượt qua kiểm thử tự động.' : 'Phone flows are verified on physical Samsung & OPPO hardware; Android TV, Tablet, and advanced Intelligent Management mutation flows are currently covered by automated test suites.'}</li>
+                <li>{isVi ? 'Một số hãng điện thoại khóa vài ứng dụng hệ thống nhất định — AppDock luôn thông báo rõ thay vì ép thay đổi.' : 'Some phone brands lock select built-in apps — AppDock reports the status clearly instead of forcing unsafe changes.'}</li>
               </ul>
             </div>
           </div>
@@ -259,19 +259,23 @@ appdock-cli export --serial <SERIAL> com.example.app --out ./exports`}</code></p
                   </td>
                 </tr>
                 <tr>
-                  <td class="py-3.5 px-4 font-mono-code text-[13px] text-[var(--text-secondary)]">Deep Sleep (enabled=4)</td>
+                  <td class="py-3.5 px-4 font-medium text-[var(--text-secondary)]">
+                    {isVi ? 'Ứng dụng ở chế độ Nghỉ sâu (Samsung)' : 'App in Deep Sleep (Samsung)'}
+                  </td>
                   <td class="py-3.5 px-4">
                     {isVi
-                      ? 'Ứng dụng bị Samsung tự cho nghỉ sâu (auto_disabler) nên Android chặn bật lại từ máy tính. Hãy bấm "Mở cài đặt app" trong AppDock hoặc mở trực tiếp ứng dụng trên điện thoại để đánh thức.'
-                      : 'Samsung auto-disabled the app for battery saving (auto_disabler), blocking ADB enable. Click "Open App Settings" in AppDock or launch the app directly on your phone to wake it up.'}
+                      ? 'Điện thoại Samsung tự đưa ứng dụng ít dùng vào chế độ nghỉ tiết kiệm pin nên Android không cho bật từ máy tính. Hãy bấm "Mở cài đặt app" trong AppDock hoặc mở trực tiếp ứng dụng trên điện thoại để đánh thức.'
+                      : 'Samsung automatically puts unused apps into Deep Sleep to save battery, preventing remote enabling. Click "Open App Settings" in AppDock or launch the app directly on your phone to wake it up.'}
                   </td>
                 </tr>
                 <tr>
-                  <td class="py-3.5 px-4 font-mono-code text-[13px] text-[var(--text-secondary)]">APK Downgrade Warning</td>
+                  <td class="py-3.5 px-4 font-medium text-[var(--text-secondary)]">
+                    {isVi ? 'Không cài được bản APK cũ hơn' : 'Older APK version blocked'}
+                  </td>
                   <td class="py-3.5 px-4">
                     {isVi
-                      ? 'Tệp .apk/.xapk cũ hơn bản đang cài. Android thường chặn hạ phiên bản với app thường; nếu thử hạ thất bại, bạn cần gỡ bản hiện tại trước (sẽ mất dữ liệu của app đó).'
-                      : 'The selected .apk/.xapk is older than the installed version. Android normally blocks downgrades; if "Try downgrade" fails, uninstall the current version first (removes its app data).'}
+                      ? 'Android thường chặn cài đè phiên bản cũ hơn bản đang có trên máy. Nếu thử hạ phiên bản không thành công, bạn cần gỡ bản hiện tại trước (lưu ý thao tác gỡ sẽ xóa dữ liệu của ứng dụng đó).'
+                      : 'Android normally blocks installing an older version over a newer one. If downgrading fails, uninstall the current version first (note that uninstalling deletes the app’s data).'}
                   </td>
                 </tr>
               </tbody>

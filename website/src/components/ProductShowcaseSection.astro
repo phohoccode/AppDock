@@ -1,5 +1,9 @@
 ---
 import type { ImageMetadata } from 'astro';
+import speedRamDark from '@/assets/screenshots/speed-ram-dark.png';
+import speedRamLight from '@/assets/screenshots/speed-ram-light.png';
+import controlsDark from '@/assets/screenshots/controls-dark.png';
+import controlsLight from '@/assets/screenshots/controls-light.png';
 import systemDark from '@/assets/screenshots/system-dark.png';
 import systemLight from '@/assets/screenshots/system-light.png';
 import safetyReviewDark from '@/assets/screenshots/safety-review.png';
@@ -20,6 +24,16 @@ const { copy } = Astro.props;
 type ShowcaseId = SiteCopy['showcase']['tabs'][number]['id'];
 
 const mediaById: Record<ShowcaseId, { dark: ImageMetadata; light: ImageMetadata; alt: string }> = {
+  speed: {
+    dark: speedRamDark,
+    light: speedRamLight,
+    alt: 'AppDock Speed and RAM screen showing preinstalled RAM hogs, reclaimable memory total, and top running processes',
+  },
+  controls: {
+    dark: controlsDark,
+    light: controlsLight,
+    alt: 'AppDock Permissions and Data side panel showing Activity Limits (Gentle, Balanced, Max), Clear Cache, Clear Data, and runtime permission toggles',
+  },
   system: {
     dark: systemDark,
     light: systemLight,
@@ -33,7 +47,7 @@ const mediaById: Record<ShowcaseId, { dark: ImageMetadata; light: ImageMetadata;
   recovery: {
     dark: recoveryDark,
     light: recoveryLight,
-    alt: 'AppDock Recovery and Undo sheet listing removed system apps with individual Restore and Restore All buttons',
+    alt: 'AppDock Recovery and Undo sheet listing removed system apps with individual Restore, Restore All, and System Update Prep (OTA) checkpoints',
   },
   settings: {
     dark: settingsDark,

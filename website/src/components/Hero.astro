@@ -61,15 +61,13 @@ const headlineLines = copy.headline.split('\n');
       </p>
     </div>
 
-    <!-- Real AppDock Desktop Screenshot (Single ThemePicture, High-Priority LCP, Opens Unified Lightbox) -->
+    <!-- Real AppDock Interactive Demo Video over Instant Poster Frame -->
     <div class="mt-10 sm:mt-14 max-w-[1200px] mx-auto">
-      <button
-        type="button"
-        id="hero-zoom-trigger"
-        aria-label={copy.zoomHint}
-        class="group relative block w-full text-left product-frame aspect-[16/10] cursor-zoom-in hero-enter focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--accent)]"
+      <div
+        class="group relative w-full product-frame aspect-[16/10] hero-enter"
         style="--reveal-delay: 280ms;"
       >
+        <!-- Instant High-Priority LCP Poster (also fallback when reduced motion is enabled) -->
         <ThemePicture
           dark={appsDark}
           light={appsLight}
@@ -80,10 +78,55 @@ const headlineLines = copy.headline.split('\n');
           decoding="sync"
           fetchpriority="high"
         />
-        <span class="pointer-events-none absolute bottom-3 right-3 px-2.5 py-1 rounded-[var(--radius-control)] border border-[var(--border-strong)] bg-[var(--surface)] text-[12px] font-medium text-[var(--text-secondary)] opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity">
-          {copy.zoomHint}
-        </span>
-      </button>
+
+        <!-- Real Desktop Walkthrough Recording (Dark & Light auto-synced, fades in seamlessly) -->
+        <video
+          id="hero-demo-video"
+          class="absolute inset-0 w-full h-full object-cover opacity-0 transition-opacity duration-300 pointer-events-none"
+          data-dark-src="/media/hero-demo-dark.mp4"
+          data-light-src="/media/hero-demo-light.mp4"
+          muted
+          loop
+          playsinline
+          preload="metadata"
+          aria-hidden="true"
+        ></video>
+
+        <!-- Clickable surface to open full-size screenshot gallery -->
+        <button
+          type="button"
+          id="hero-zoom-trigger"
+          aria-label={copy.zoomHint}
+          class="absolute inset-0 w-full h-full cursor-zoom-in bg-transparent border-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--accent)]"
+        ></button>
+
+        <!-- Compact Controls Overlay (Pause/Play + Enlarge) -->
+        <div class="absolute bottom-3 right-3 z-10 flex items-center gap-2">
+          <button
+            type="button"
+            id="hero-video-toggle"
+            data-play-label={copy.videoPlayLabel}
+            data-pause-label={copy.videoPauseLabel}
+            aria-label={copy.videoPauseLabel}
+            aria-pressed="false"
+            hidden
+            class="h-8 px-2.5 rounded-[var(--radius-control)] border border-[var(--border-strong)] bg-[var(--surface)]/92 backdrop-blur-sm text-[12px] font-medium text-[var(--text-secondary)] hover:text-[var(--text)] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+          >
+            <svg data-icon-pause width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <rect x="6" y="4" width="4" height="16" rx="1" />
+              <rect x="14" y="4" width="4" height="16" rx="1" />
+            </svg>
+            <svg data-icon-play width="12" height="12" viewBox="0 0 24 24" fill="currentColor" class="hidden" aria-hidden="true">
+              <polygon points="6 4 20 12 6 20 6 4" />
+            </svg>
+            <span data-toggle-text class="hidden sm:inline">{copy.videoPauseLabel}</span>
+          </button>
+
+          <span class="pointer-events-none h-8 px-2.5 rounded-[var(--radius-control)] border border-[var(--border-strong)] bg-[var(--surface)]/92 backdrop-blur-sm text-[12px] font-medium text-[var(--text-secondary)] inline-flex items-center opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
+            {copy.zoomHint}
+          </span>
+        </div>
+      </div>
 
       <!-- Compact 4-Item User Reassurance Strip -->
       <ul
@@ -113,5 +156,83 @@ const headlineLines = copy.headline.split('\n');
         window.__openAppDockLightbox(0);
       }
     });
+
+    const video = document.getElementById('hero-demo-video');
+    const toggleBtn = document.getElementById('hero-video-toggle');
+    if (!(video instanceof HTMLVideoElement) || !toggleBtn) return;
+
+    const reducedMotion =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reducedMotion) return;
+
+    const pauseIcon = toggleBtn.querySelector('[data-icon-pause]');
+    const playIcon = toggleBtn.querySelector('[data-icon-play]');
+    const textEl = toggleBtn.querySelector('[data-toggle-text]');
+    const playLabel = toggleBtn.getAttribute('data-play-label') || 'Play';
+    const pauseLabel = toggleBtn.getAttribute('data-pause-label') || 'Pause';
+
+    let userPaused = false;
+    let currentTheme = '';
+
+    const updateToggleUi = () => {
+      const paused = video.paused;
+      toggleBtn.setAttribute('aria-pressed', String(paused));
+      toggleBtn.setAttribute('aria-label', paused ? playLabel : pauseLabel);
+      if (textEl) textEl.textContent = paused ? playLabel : pauseLabel;
+      if (pauseIcon) pauseIcon.classList.toggle('hidden', paused);
+      if (playIcon) playIcon.classList.toggle('hidden', !paused);
+    };
+
+    const syncVideoSource = (preserveTime = false) => {
+      const isDark = document.documentElement.classList.contains('dark');
+      const nextTheme = isDark ? 'dark' : 'light';
+      if (nextTheme === currentTheme) return;
+      const resumeAt = preserveTime && Number.isFinite(video.currentTime) ? video.currentTime : 0;
+      currentTheme = nextTheme;
+      const src = isDark ? video.dataset.darkSrc : video.dataset.lightSrc;
+      if (!src) return;
+      video.src = src;
+      video.load();
+      if (resumeAt > 0.2) {
+        video.addEventListener(
+          'loadedmetadata',
+          () => {
+            try {
+              video.currentTime = Math.min(resumeAt, Math.max(0, video.duration - 0.1));
+            } catch {}
+          },
+          { once: true },
+        );
+      }
+      if (!userPaused) {
+        video.play().catch(() => {});
+      }
+    };
+
+    video.addEventListener('playing', () => {
+      video.classList.remove('opacity-0');
+      video.classList.add('opacity-100');
+      toggleBtn.removeAttribute('hidden');
+      updateToggleUi();
+    });
+    video.addEventListener('pause', updateToggleUi);
+
+    toggleBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (video.paused) {
+        userPaused = false;
+        video.play().catch(() => {});
+      } else {
+        userPaused = true;
+        video.pause();
+      }
+    });
+
+    syncVideoSource(false);
+
+    // Keep video theme in sync if the user switches Light <-> Dark in Navbar
+    const mo = new MutationObserver(() => syncVideoSource(true));
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
   })();
 </script>

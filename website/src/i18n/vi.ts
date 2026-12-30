@@ -36,7 +36,9 @@ export const vi: SiteCopy = {
     metaLine: 'Windows 10 / 11 (64-bit) · Điện thoại, Tablet & Android TV · USB hoặc Wi-Fi',
     screenshotAlt:
       'Màn hình chính AppDock hiển thị danh sách ứng dụng Android, nhãn Nên dọn và chi tiết từng ứng dụng',
-    zoomHint: 'Bấm vào ảnh để phóng to',
+    zoomHint: 'Bấm để xem ảnh phóng to',
+    videoPlayLabel: 'Phát video thao tác',
+    videoPauseLabel: 'Tạm dừng video',
     trust: [
       { label: 'Miễn phí 100%', detail: 'Không quảng cáo, không tài khoản' },
       { label: 'Không cần Root', detail: 'Giữ nguyên bảo hành máy' },
@@ -52,27 +54,27 @@ export const vi: SiteCopy = {
     items: [
       {
         pain: 'App cài sẵn quá nhiều mà không xóa được',
-        title: 'Tắt app rác hoặc Giới hạn hoạt động',
+        title: 'Tắt app rác hoặc hạn chế chạy ngầm',
         description:
-          'Lọc và tắt nhanh ứng dụng rác an toàn, hoặc chọn mức Giới hạn hoạt động (Nhẹ / Vừa / Tối đa) mà không cần gỡ app — luôn khôi phục đúng trạng thái gốc bất cứ lúc nào.',
+          'Tắt nhanh các ứng dụng cài sẵn không dùng tới, hoặc đặt mức Giới hạn hoạt động (Nhẹ, Vừa, Tối đa) để tiết kiệm pin mà không cần gỡ app — luôn khôi phục về mặc định bất cứ lúc nào.',
       },
       {
         pain: 'Quảng cáo tự nhảy đầy màn hình không rõ thủ phạm',
         title: 'Tóm đúng app gây quảng cáo & chặn toàn máy',
         description:
-          'Bắt ngay ứng dụng đang lén bật quảng cáo đè lên màn hình trong vài giây, đồng thời bật chặn quảng cáo toàn máy 1 bấm mà không cần cài VPN.',
+          'Bắt ngay ứng dụng đang lén bật quảng cáo đè lên màn hình trong vài giây, đồng thời bật chặn quảng cáo toàn máy 1 bấm qua Private DNS mà không cần cài VPN.',
       },
       {
-        pain: 'Máy càng dùng càng lag, tụt pin ngầm',
-        title: 'Bảng Tốc độ & RAM kèm Kiểm tra ổn định',
+        pain: 'Máy càng dùng càng lag, nhanh đầy RAM',
+        title: 'Tăng tốc máy & giải phóng RAM tức thì',
         description:
-          'Gom gọn danh sách app ngốn RAM và dịch vụ nền nặng trong mục Tốc độ & RAM, đo chênh lệch Trước → Sau và kiểm tra các thành phần thiết yếu sau khi dọn.',
+          'Phát hiện ngay dịch vụ cài sẵn và ứng dụng đang ngốn nhiều RAM nhất, đo rõ lượng RAM trống tăng thêm sau khi dọn và kiểm tra sức khỏe các thành phần thiết yếu.',
       },
       {
         pain: 'Muốn cài hoặc lưu lại file APK / XAPK từ máy tính',
-        title: 'Cài APK thông minh có kiểm tra phiên bản',
+        title: 'Kéo-thả cài APK / XAPK & sao lưu bộ cài',
         description:
-          'Kéo thả tệp .apk, .xapk, .apks hoặc .apkm — AppDock tự kiểm tra app đã cài chưa, so sánh phiên bản, cảnh báo hạ phiên bản trước khi gửi file và hỗ trợ xuất bộ cài nhanh.',
+          'Kéo thả tệp .apk, .xapk, .apks hoặc .apkm trực tiếp từ Windows. Nếu ứng dụng đã có sẵn trên máy, AppDock so sánh phiên bản trước để bạn chọn Cập nhật, Cài lại hoặc Hủy an toàn.',
       },
     ],
   },
@@ -85,16 +87,42 @@ export const vi: SiteCopy = {
     closeZoomLabel: 'Đóng ảnh phóng to',
     tabs: [
       {
-        id: 'system',
-        label: 'Tốc độ, RAM & Quảng cáo',
-        eyebrow: 'Chẩn đoán hệ thống',
-        title: 'Tìm app ngốn RAM, bắt quảng cáo & kiểm tra máy.',
+        id: 'speed',
+        label: 'Tốc độ & RAM',
+        eyebrow: 'Tốc độ & RAM',
+        title: 'Tìm nguyên nhân làm máy chậm chỉ trong vài giây.',
         caption:
-          'Không cần đoán mò xem ứng dụng nào đang làm chậm máy hay đẩy quảng cáo toàn màn hình.',
+          'Nhìn rõ ứng dụng cài sẵn và dịch vụ nền nào đang chiếm bộ nhớ, rồi xử lý gọn gàng ngay trên một màn hình.',
         bullets: [
-          'Mục Tốc độ & RAM gom gọn app chạy nền nặng, tiến trình RAM cao nhất và gợi ý theo từng hãng ROM.',
-          'Bấm theo dõi hoặc quét ngay để bắt ứng dụng vẽ đè lớp phủ quảng cáo rồi mở thẳng chi tiết.',
-          'Kiểm tra ổn định sau dọn dẹp và trợ lý đổi Launcher an toàn dành riêng cho Android TV.',
+          'Liệt kê các ứng dụng ngốn RAM và chạy nền nặng kèm tổng dung lượng bộ nhớ có thể giải phóng.',
+          'Đo trực tiếp lượng RAM trống tăng thêm và số tác vụ nền giảm đi ngay sau khi dọn.',
+          'Theo dõi các tiến trình đang chạy để buộc dừng hoặc chặn chạy nền chỉ với một bấm.',
+        ],
+      },
+      {
+        id: 'controls',
+        label: 'Giới hạn hoạt động & Quyền',
+        eyebrow: 'Quyền & Dữ liệu',
+        title: 'Hạn chế ứng dụng hao pin mà không cần gỡ bỏ.',
+        caption:
+          'Kiểm soát chạy nền, dung lượng lưu trữ và từng quyền truy cập của ứng dụng ngay ở bảng chi tiết bên phải.',
+        bullets: [
+          'Chọn mức Giới hạn hoạt động (Nhẹ, Vừa, Tối đa) và khôi phục bình thường bất cứ lúc nào.',
+          'Xóa bộ nhớ tạm hoặc xóa dữ liệu ứng dụng kèm bước xác nhận rõ ràng để tránh mất nhầm.',
+          'Xem cảnh báo quyền nhạy cảm và bật/tắt nhanh từng quyền như Thông báo hay Vị trí.',
+        ],
+      },
+      {
+        id: 'system',
+        label: 'Bắt quảng cáo nổi',
+        eyebrow: 'Bắt quảng cáo nổi',
+        title: 'Tìm đúng ứng dụng đang tự bật quảng cáo.',
+        caption:
+          'Không cần đoán mò xem ứng dụng nào vừa đẩy quảng cáo toàn màn hình lên điện thoại của bạn.',
+        bullets: [
+          'Bấm "Watch for Ads (30s)" để theo dõi trực tiếp hoặc "Scan Now" ngay lúc quảng cáo vừa hiện.',
+          'Chỉ rõ ứng dụng đang mở trên cùng và app đang vẽ đè lớp phủ lên màn hình.',
+          'Nhấn "Inspect App" để mở thẳng chi tiết và tắt, hạn chế hoặc gỡ ứng dụng ngay lập tức.',
         ],
       },
       {
@@ -105,35 +133,35 @@ export const vi: SiteCopy = {
         caption:
           'Chưa có gì thay đổi trên thiết bị cho tới khi bạn xem kỹ bảng tóm tắt này và bấm xác nhận.',
         bullets: [
-          'Liệt kê từng ứng dụng sắp xử lý kèm khả năng bật lại và cảnh báo phụ thuộc rõ ràng.',
-          'Tự động khóa thành phần lõi của điện thoại & Android TV như WebView, Bàn phím, Màn hình chính.',
-          'Hỗ trợ chụp điểm khôi phục Trước khi cập nhật OTA và duyệt lại bằng kế hoạch mới sau OTA.',
+          'Liệt kê từng ứng dụng sắp xử lý kèm nhãn khả năng bật lại rõ ràng.',
+          'Tự động khóa các thành phần cốt lõi như Android System WebView, Màn hình chính và Bàn phím.',
+          'Ưu tiên Tắt an toàn ở Chế độ An toàn và cho phép xem trước lệnh kỹ thuật khi cần minh bạch.',
         ],
       },
       {
         id: 'recovery',
-        label: 'Khôi phục & Tìm lỗi',
+        label: 'Khôi phục & Chuẩn bị OTA',
         eyebrow: 'Khôi phục & Hoàn tác',
-        title: 'Bật lại app hệ thống hoặc khoanh vùng app gây lỗi.',
+        title: 'Bật lại app hệ thống và chuẩn bị an toàn trước khi cập nhật.',
         caption:
-          'App hệ thống đã gỡ, lịch sử hoàn tác và công cụ tìm gói gây lỗi đều gom gọn tại một nơi.',
+          'App hệ thống đã gỡ, lịch sử hoàn tác và điểm lưu trước khi cập nhật Android đều sẵn sàng tại một nơi.',
         bullets: [
-          'Khôi phục từng ứng dụng hoặc khôi phục tất cả chỉ với một bấm bất cứ lúc nào.',
-          'Công cụ Tìm gói gây lỗi theo từng bước nhị phân giúp tách đúng thủ phạm (có tạm dừng/tiếp tục).',
-          'Tự nhận diện đúng ứng dụng Samsung Nghỉ sâu thay vì báo nhầm hãng khóa app hệ thống.',
+          'Khôi phục từng ứng dụng hoặc bấm "Restore All" để bật lại toàn bộ chỉ với một chạm.',
+          'Tạo nhanh điểm khôi phục Trước cập nhật (Pre-OTA) giúp điện thoại nâng cấp hệ điều hành mượt mà.',
+          'Tích hợp công cụ Hoàn tác và khoanh vùng sự cố từng bước nếu một thay đổi ảnh hưởng đến tính năng bạn dùng.',
         ],
       },
       {
         id: 'settings',
-        label: 'Wi-Fi, QR & Hiển thị',
-        eyebrow: 'Kết nối & Hiển thị',
-        title: 'Kết nối không dây bằng QR — giao diện dễ đọc hơn.',
+        label: 'Kết nối Wi-Fi & QR',
+        eyebrow: 'Kết nối không dây',
+        title: 'Kết nối qua Wi-Fi bằng mã QR — không cần dây cáp.',
         caption:
-          'Ghép đôi điện thoại Android 11+ qua Wi-Fi hoặc kết nối Android TV Box nhanh gọn, kèm bộ chữ IBM Plex ngoại tuyến.',
+          'Quét mã QR để ghép đôi điện thoại Android 11+, hoặc kết nối Android TV Box trực tiếp trong cùng mạng Wi-Fi.',
         bullets: [
-          'Quét mã QR, tự tìm điện thoại cùng Wi-Fi hoặc nhập trực tiếp IP:Cổng tùy chỉnh cho Android TV.',
-          'Hỗ trợ Sáng/Tối/Theo hệ thống, Tiếng Việt/English và 3 mức Cỡ chữ (Chuẩn / Vừa lớn / Lớn).',
-          'Font IBM Plex tích hợp sẵn trong ứng dụng, hiển thị tiếng Việt sắc nét và không tải từ mạng ngoài.',
+          'Quét mã QR một lần bằng "Connect with QR Code", những lần sau chỉ cần bấm tìm máy cùng Wi-Fi.',
+          'Hỗ trợ ghép đôi bằng mã 6 số hoặc nhập trực tiếp địa chỉ IP:Cổng cho Android TV và TV Box.',
+          'Tùy chọn Sáng/Tối/Theo hệ thống, song ngữ Việt–Anh và 3 mức Cỡ chữ cho trải nghiệm đọc thoải mái.',
         ],
       },
     ],
@@ -174,7 +202,7 @@ export const vi: SiteCopy = {
     honestyItems: [
       'Gỡ bỏ ứng dụng bạn tự cài sẽ xóa dữ liệu bên trong ứng dụng đó (còn tắt app cài sẵn thì luôn bật lại được).',
       'Xuất tệp APK chỉ lưu lại bộ cài ứng dụng, không sao lưu tin nhắn, ảnh hay tài khoản đăng nhập.',
-      'Ứng dụng đang ở chế độ Nghỉ sâu Samsung hoặc bị hãng khóa được nhận diện rõ kèm hướng dẫn xử lý thay vì báo lỗi chung chung.',
+      'Một số ứng dụng mặc định được nhà sản xuất khóa bảo vệ hoặc tự đưa vào chế độ nghỉ tiết kiệm pin — AppDock luôn giải thích rõ trạng thái và hướng dẫn khi cần thao tác trực tiếp trên máy.',
     ],
   },
   startDownload: {
@@ -288,16 +316,16 @@ export const vi: SiteCopy = {
         a: 'Không bao giờ. Mọi thao tác diễn ra hoàn toàn trên máy tính Windows của bạn — danh sách ứng dụng và lịch sử khôi phục không bao giờ được gửi ra ngoài.',
       },
       {
-        q: 'Gặp ứng dụng không bật lại được hoặc đang ở chế độ Nghỉ sâu Samsung thì sao?',
-        a: 'AppDock tự nhận diện chế độ Nghỉ sâu (enabled=4 / auto_disabler) trên Samsung One UI, hiện nhãn "Nghỉ sâu" và giải thích cách mở trực tiếp trên máy để đánh thức (kèm nút mở nhanh Cài đặt app) thay vì báo nhầm hãng khóa.',
+        q: 'Có thể hạn chế ứng dụng hao pin mà không cần gỡ bỏ không?',
+        a: 'Có. Trong tab Quyền & Dữ liệu của mỗi ứng dụng, bạn có thể chọn mức Giới hạn hoạt động (Nhẹ, Vừa hoặc Tối đa) để giảm chạy nền mà vẫn giữ nguyên ứng dụng — và khôi phục bình thường bất cứ lúc nào.',
       },
       {
-        q: 'Khi cài APK mà ứng dụng đã có trên máy thì AppDock có báo không?',
-        a: 'Có. AppDock đọc sẵn phiên bản trong tệp .apk/.xapk/.apks ngay trên máy tính trước khi gửi file, sau đó mở hộp thoại so sánh để bạn chọn Cập nhật, Cài lại hoặc xem cảnh báo nếu bản trong tệp cũ hơn.',
+        q: 'Có cài được tệp APK hoặc XAPK từ máy tính không?',
+        a: 'Có. Bạn chỉ cần kéo thả tệp .apk, .xapk, .apks hoặc .apkm vào cửa sổ AppDock. Nếu ứng dụng đã có sẵn trên máy, AppDock tự so sánh phiên bản trước để bạn chọn Cập nhật, Cài lại hoặc Hủy an toàn.',
       },
       {
         q: 'Hỗ trợ những thiết bị Android nào?',
-        a: 'Điện thoại và máy tính bảng Android 8.0+ (Samsung, OPPO, Xiaomi, Vivo, Realme, OnePlus, Pixel) cùng Android TV, Google TV và TV Box. Luồng điện thoại đã thử trên máy OPPO & Samsung thật; TV/Tablet đã qua đầy đủ kiểm thử tự động.',
+        a: 'AppDock hoạt động trên điện thoại và máy tính bảng Android 8.0 trở lên (Samsung, OPPO, Xiaomi, Vivo, Realme, OnePlus, Google Pixel) cũng như Android TV, Google TV và TV Box.',
       },
     ],
   },

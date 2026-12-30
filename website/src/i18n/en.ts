@@ -36,7 +36,9 @@ export const en: SiteCopy = {
     metaLine: 'Windows 10 / 11 (64-bit) · Phones, Tablets & Android TV · USB or Wi-Fi',
     screenshotAlt:
       'AppDock main Apps window showing installed Android apps, Safe to Clean labels, and app details',
-    zoomHint: 'Click screenshot to enlarge',
+    zoomHint: 'Click to view full-size gallery',
+    videoPlayLabel: 'Play walkthrough',
+    videoPauseLabel: 'Pause walkthrough',
     trust: [
       { label: '100% Free', detail: 'No ads, no sign-up' },
       { label: 'No Root Needed', detail: 'Keeps your warranty intact' },
@@ -52,27 +54,27 @@ export const en: SiteCopy = {
     items: [
       {
         pain: 'Preinstalled apps you cannot uninstall',
-        title: 'Clean bloatware or set Activity Limits',
+        title: 'Clean bloatware or limit background activity',
         description:
-          'Disable safe-to-remove preinstalled apps in a few clicks, or apply Gentle / Balanced / Aggressive Activity Limits without uninstalling — and restore the exact original state anytime.',
+          'Turn off unwanted preinstalled apps in a few clicks, or apply Gentle, Balanced, or Max activity limits to save battery without removing the app — and restore defaults anytime.',
       },
       {
         pain: 'Random full-screen ads interrupting your phone',
         title: 'Catch pop-up culprits & block ads system-wide',
         description:
-          'Pinpoint the exact app throwing pop-up ads over your screen in seconds, then turn on system-wide Private DNS ad blocking in one click — no VPN app needed.',
+          'Pinpoint the exact app throwing pop-up ads over your screen in seconds, then enable system-wide Private DNS ad blocking in one click — no VPN app needed.',
       },
       {
-        pain: 'Phone feeling slow or draining battery in the background',
-        title: 'Unified Speed & RAM check with Health Check',
+        pain: 'Phone feeling slow or running out of memory',
+        title: 'Speed up your phone & reclaim RAM',
         description:
-          'Scan RAM hogs and preinstalled services in one Speed & RAM view, measure real Before → After impact, and verify essential phone services stay healthy after cleanup.',
+          'Spot heavy preinstalled services and top memory-hungry apps at a glance, see real Before → After free RAM gains, and verify core system components stay healthy.',
       },
       {
-        pain: 'Managing APK / XAPK files from your computer',
-        title: 'Smart APK install with version check & backup',
+        pain: 'Installing or saving APK / XAPK files from Windows',
+        title: 'Drag-and-drop APK install & instant backup',
         description:
-          'Drag and drop .apk, .xapk, .apks, or .apkm files — AppDock checks if the app is already installed, compares versions, warns on downgrades before transferring, and exports installers anytime.',
+          'Drop .apk, .xapk, .apks, or .apkm packages straight onto AppDock. If an app is already installed, AppDock compares versions first so you can update, reinstall, or cancel safely.',
       },
     ],
   },
@@ -85,16 +87,42 @@ export const en: SiteCopy = {
     closeZoomLabel: 'Close full-size preview',
     tabs: [
       {
-        id: 'system',
-        label: 'Speed, RAM & Ad Finder',
-        eyebrow: 'System Diagnostics',
-        title: 'Spot RAM hogs, pop-up ads & check phone health.',
+        id: 'speed',
+        label: 'Speed & RAM',
+        eyebrow: 'Speed & RAM',
+        title: 'Find what slows your phone down in seconds.',
         caption:
-          'Stop guessing what slows down your device or throws full-screen ads over your screen.',
+          'See which preinstalled apps and background services are consuming memory, then clean them up safely.',
         bullets: [
-          'Unified Speed & RAM panel highlights heavy background apps, Top RAM processes, and OEM tips.',
-          'Click "Watch for Ads" or "Scan Now" to pinpoint overlay culprits and jump right into the app.',
-          'Run Post-Debloat Health Check anytime — plus a guided Launcher Wizard for Android TV.',
+          'Highlights preinstalled RAM hogs and heavy background drainers with clear reclaimable memory totals.',
+          'Measures real Before → After free RAM and active background tasks right after you clean up.',
+          'Inspect live running processes and force-stop or restrict background activity in one click.',
+        ],
+      },
+      {
+        id: 'controls',
+        label: 'Activity Limits & Permissions',
+        eyebrow: 'Permissions & Data',
+        title: 'Quiet battery-draining apps without uninstalling.',
+        caption:
+          'Fine-tune background activity, storage, and individual permissions from a single side panel.',
+        bullets: [
+          'Choose Gentle, Balanced, or Max Activity Limits — or restore the app’s original settings anytime.',
+          'Clear app cache or wipe app data with a clear confirmation step before anything is erased.',
+          'Review privacy risks and toggle individual runtime permissions like Notifications or Location.',
+        ],
+      },
+      {
+        id: 'system',
+        label: 'Pop-up Ad Finder',
+        eyebrow: 'Pop-up Ad Finder',
+        title: 'Catch the exact app throwing pop-up ads.',
+        caption:
+          'Stop guessing which app just pushed a full-screen ad over your phone.',
+        bullets: [
+          'Click "Watch for Ads (30s)" to monitor live, or "Scan Now" the moment an ad appears.',
+          'Pinpoints both the currently open app and any hidden apps drawing overlays over your screen.',
+          'Jump straight to the culprit with "Inspect App" to disable, restrict, or uninstall it.',
         ],
       },
       {
@@ -105,35 +133,35 @@ export const en: SiteCopy = {
         caption:
           'Nothing touches your device until you inspect this summary and click Apply.',
         bullets: [
-          'Lists each queued app with clear reversibility badges and dependency checks.',
-          'Automatically locks critical phone & Android TV components like WebView, Keyboard, and Home.',
-          'Supports Pre-OTA Checkpoint backups before system updates and re-validated Post-OTA Re-apply.',
+          'Lists every queued app with clear reversibility badges so you know what can be undone.',
+          'Automatically locks critical components like Android System WebView, Home Screen, and Keyboard.',
+          'Defaults to reversible Disable in Safe Mode, with optional technical commands when you want full transparency.',
         ],
       },
       {
         id: 'recovery',
-        label: 'Recovery & Culprit Finder',
+        label: 'Recovery & OTA Prep',
         eyebrow: 'Recovery & Undo',
-        title: 'Restore apps or isolate glitches step by step.',
+        title: 'Bring apps back or prepare safely for updates.',
         caption:
-          'Removed system apps, undo history, and guided culprit troubleshooting stay neatly in one place.',
+          'Removed system apps, recent undo history, and Android update checkpoints stay neatly organized in one place.',
         bullets: [
-          'Restore individual system apps or click "Restore All" in one step anytime you change your mind.',
-          'Built-in binary-search Culprit Finder helps pinpoint which change caused an issue (with pause/resume).',
-          'Clearly detects Samsung Deep Sleep apps and separates removed user-app data limitations.',
+          'Restore an individual system app or click "Restore All" to bring everything back in one step.',
+          'Save a Pre-OTA checkpoint before updating Android so system updates finish smoothly.',
+          'Use guided troubleshooting in Recent Undo to isolate any change that caused an issue.',
         ],
       },
       {
         id: 'settings',
-        label: 'Wireless, QR & Display',
-        eyebrow: 'Wireless & Comfort',
-        title: 'Connect over Wi-Fi or QR — tailored to read easily.',
+        label: 'Wireless & QR',
+        eyebrow: 'Wireless & QR',
+        title: 'Connect over Wi-Fi without a USB cable.',
         caption:
-          'Pair Android 11+ phones over Wi-Fi or connect Android TV boxes directly, with clean offline typography.',
+          'Pair Android 11+ phones by scanning a QR code, or connect Android TV boxes directly on your home Wi-Fi.',
         bullets: [
-          'Pair instantly with "Connect with QR Code", find paired phones on Wi-Fi, or enter custom IP:Port for TV.',
-          'Choose Light/Dark/System themes, English/Tiếng Việt, and 3 comfortable Text Size levels.',
-          'Self-hosted offline IBM Plex fonts keep the entire desktop crisp with zero external requests.',
+          'Scan once with "Connect with QR Code", then reconnect anytime using "Find Phone on Wi-Fi".',
+          'Supports 6-digit pairing codes and direct IP:Port connections for Android TV and TV Boxes.',
+          'Customize Light/Dark themes, English/Tiếng Việt, and 3 Text Size levels for comfortable reading.',
         ],
       },
     ],
@@ -174,7 +202,7 @@ export const en: SiteCopy = {
     honestyItems: [
       'Uninstalling an app you installed yourself permanently deletes its personal data (disabling built-in apps can be reversed anytime).',
       'Exporting an APK saves the app installer file only — it does not back up messages, photos, or logins.',
-      'Samsung Deep Sleep apps and brand-locked components are identified clearly with plain-language guidance instead of misleading errors.',
+      'Some manufacturers restrict changes to select built-in apps or put unused apps into Deep Sleep — AppDock clearly explains the status and guides you when an action must be done on the phone.',
     ],
   },
   startDownload: {
@@ -288,16 +316,16 @@ export const en: SiteCopy = {
         a: 'Never. Everything runs locally on your Windows PC — your app list, icons, and undo history are never uploaded anywhere.',
       },
       {
-        q: 'What if an app cannot be re-enabled or is in Samsung Deep Sleep?',
-        a: 'AppDock automatically detects Samsung Deep Sleep (enabled=4) and explains how to wake it directly on your phone — with a 1-click button to open App Settings — instead of misreporting it as a locked system app.',
+        q: 'Can I limit battery-draining apps without uninstalling them?',
+        a: 'Yes. Open any app’s Permissions & Data tab and pick an Activity Limit (Gentle, Balanced, or Max) to curb background drain while keeping the app installed — and restore its original settings anytime.',
       },
       {
-        q: 'Does AppDock warn me if an APK is already installed?',
-        a: 'Yes. Before transferring any file, AppDock reads the APK/XAPK/APKS version locally and opens a comparison dialog offering Update, Reinstall, or a warning before trying a Downgrade.',
+        q: 'Can I install APK or XAPK files from my computer?',
+        a: 'Yes. Drag and drop .apk, .xapk, .apks, or .apkm files straight onto AppDock. If the app is already on your device, AppDock compares versions first so you can update, reinstall, or cancel safely.',
       },
       {
         q: 'Which Android devices are supported?',
-        a: 'Android 8.0+ phones and tablets (Samsung, OPPO, Xiaomi, Vivo, Realme, OnePlus, Pixel) plus Android TV, Google TV, and TV Boxes. Core phone flows are hardware-tested on OPPO & Samsung; TV/Tablet flows currently pass automated mock suites.',
+        a: 'AppDock works with Android 8.0 and newer across popular phone and tablet brands — including Samsung, OPPO, Xiaomi, Vivo, Realme, OnePlus, and Google Pixel — as well as Android TV, Google TV, and TV Boxes.',
       },
     ],
   },
