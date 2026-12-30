@@ -10,7 +10,7 @@ Tìm nguyên nhân làm máy chậm, tắt/gỡ bloatware cài sẵn, bắt ứn
 
 [![CI](https://github.com/phohoccode/AppDock/actions/workflows/ci.yml/badge.svg)](https://github.com/phohoccode/AppDock/actions/workflows/ci.yml)
 [![Release](https://github.com/phohoccode/AppDock/actions/workflows/release.yml/badge.svg)](https://github.com/phohoccode/AppDock/releases)
-[![Phiên bản](https://img.shields.io/badge/Release-v1.1.0-2563eb.svg)](https://github.com/phohoccode/AppDock/releases/tag/v1.1.0)
+[![Phiên bản](https://img.shields.io/badge/Release-v1.2.0-2563eb.svg)](https://github.com/phohoccode/AppDock/releases/tag/v1.2.0)
 [![Giấy phép: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE-MIT)
 [![Rust 1.89+](https://img.shields.io/badge/Rust-1.89%2B-orange.svg)](rust-toolchain.toml)
 [![Stack: Tauri v2 + React 19](https://img.shields.io/badge/Desktop-Tauri%20v2%20%2B%20React%2019-24c8db.svg)](ui/package.json)
@@ -29,7 +29,7 @@ Tìm nguyên nhân làm máy chậm, tắt/gỡ bloatware cài sẵn, bắt ứn
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshot-apps-dark.png" />
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/screenshot-apps-light.png" />
-    <img src="docs/assets/screenshot-apps-light.png" alt="AppDock v1.1.0 — Giao diện Desktop hiện đại" width="100%" />
+    <img src="docs/assets/screenshot-apps-light.png" alt="AppDock v1.2.0 — Giao diện Desktop hiện đại" width="100%" />
   </picture>
 </p>
 
@@ -81,8 +81,8 @@ Tìm nguyên nhân làm máy chậm, tắt/gỡ bloatware cài sẵn, bắt ứn
 ## Tính năng chính
 
 ### Quản lý Ứng dụng (`Ứng dụng`)
-- **Bảng ảo hóa** (`@tanstack/react-virtual`) hiển thị biểu tượng APK thật (`.png`/`.webp`) qua giao thức nội bộ `appdock-icon://` kèm bộ nhớ đệm SQLite LRU (`50 MiB / 1.000 icon`).
-- **Tìm kiếm tiếng Việt không dấu (`Ctrl+K`) & Cây lọc nhanh:** Gồm 3 mục xem nhanh (`Tất cả`, `Màn hình chính`, `Nên dọn`), lọc theo Loại ứng dụng, Trạng thái, Phân loại an toàn và hộp lọc mở rộng.
+- **Bảng ảo hóa & Trích xuất từng phần APK lớn** (`@tanstack/react-virtual`): tự đọc tên hiển thị thật và biểu tượng `.png`/`.webp` ngay cả với APK nặng `100–300+ MiB` qua luồng `unzip -p` an toàn mà không cần tải toàn bộ APK, hiển thị qua giao thức nội bộ `appdock-icon://` kèm bộ nhớ đệm SQLite LRU (`50 MiB / 1.000 icon`).
+- **Tìm kiếm tiếng Việt không dấu (`Ctrl+K`) & Cây lọc nhanh:** Hỗ trợ đầy đủ phím tắt toàn cục (`Ctrl+1/2/3`, `Ctrl+I`, `Ctrl+H`, `Ctrl+\`, `Ctrl+R`) tương thích bộ gõ tiếng Việt, gồm 3 mục xem nhanh (`Tất cả`, `Màn hình chính`, `Nên dọn`), lọc theo Loại ứng dụng, Trạng thái, Phân loại an toàn kèm nút **Đặt lại** nhanh, và tự hiện popup **Bộ lọc** khi thu gọn cây bên trái hoặc cửa sổ nhỏ (`< 900px`).
 - **Checkbox Chọn tất cả 3 trạng thái & Thanh thao tác nổi:** Chọn nhanh toàn bộ ứng dụng đang hiển thị trong khi **tự động bỏ qua** ứng dụng Được bảo vệ và Không an toàn; bấm lại một lần để bỏ chọn toàn bộ.
 - **Bảng chi tiết 2 tab (`Tổng quan` & `Quyền & Dữ liệu`):** Giải thích chức năng dễ hiểu, nguồn cài đặt, dung lượng APK/dữ liệu, **Xóa bộ nhớ tạm** (Android 13+), **Xóa dữ liệu** (có xác nhận bắt buộc), **Chặn chạy ngầm**, bật/tắt **Quyền Runtime**, cùng 4 nút thao tác độc lập **Mở**, **Buộc dừng**, **Xuất APK** và **Cài đặt máy**.
 - **Cài đặt APK & Kéo-thả trực tiếp:** Chọn hoặc kéo thả tệp `.apk`, nhiều tệp `.apk`, `.apks`, `.xapk`, `.apkm` vào cửa sổ ứng dụng — kiểm tra chống Zip-Slip, ZIP-bomb, `AndroidManifest.xml` và hỗ trợ nút Dừng khi đang cài.
@@ -90,7 +90,7 @@ Tìm nguyên nhân làm máy chậm, tắt/gỡ bloatware cài sẵn, bắt ứn
 
 ### Khôi phục & Hoàn tác (`Ctrl+H`)
 - **App hệ thống đã gỡ:** Khôi phục từng ứng dụng hoặc toàn bộ ứng dụng hệ thống đã gỡ cho hồ sơ hiện tại.
-- **Hoàn tác gần đây:** Xem lại và hoàn tác các thao tác hàng loạt trước đó dựa trên nhật ký SQLite WAL, kèm hộp thoại xác nhận hoàn thành trực quan sau mỗi tác vụ.
+- **Hoàn tác gần đây & Thông báo rõ ràng khi hãng khóa:** Xem lại và hoàn tác các thao tác hàng loạt trước đó dựa trên nhật ký SQLite WAL, kèm hộp thoại kết quả song ngữ dễ hiểu (phân loại rõ `Hãng khóa` / `Chưa xác nhận` / `Đã thay đổi`) và mục *Xem chi tiết kỹ thuật* ẩn gọn tùy chọn.
 
 ### Công cụ Hệ thống (`Hệ thống`)
 - **Kiểm tra máy chậm & Dọn nhanh (Smart Lag Doctor):** Tự động quét app cài sẵn đang ngốn RAM (kèm checkbox chọn tất cả 3 trạng thái), app nghi quảng cáo ẩn và app chạy nền nặng — hiển thị mức chênh lệch thực tế **Trước → Sau** về RAM trống và số tác vụ nền.
@@ -115,8 +115,8 @@ Tìm nguyên nhân làm máy chậm, tắt/gỡ bloatware cài sẵn, bắt ứn
 
 ## Cài đặt & Chạy nhanh
 
-### Cách 1 — Bản Portable cho Windows (`v1.1.0`)
-1. Tải `AppDock-v1.1.0-windows-x86_64.zip` tại [GitHub Releases](https://github.com/phohoccode/AppDock/releases/tag/v1.1.0) và đối chiếu mã băm `SHA256SUMS.txt`.
+### Cách 1 — Bản Portable cho Windows (`v1.2.0`)
+1. Tải `AppDock-v1.2.0-windows-x86_64.zip` tại [GitHub Releases](https://github.com/phohoccode/AppDock/releases/tag/v1.2.0) và đối chiếu mã băm `SHA256SUMS.txt`.
 2. Đảm bảo máy đã có [Android SDK Platform Tools (`adb`)](https://developer.android.com/tools/releases/platform-tools).
 3. Giải nén và chạy `appdock-desktop.exe` (yêu cầu Microsoft Edge WebView2 Runtime, có sẵn trên Windows 11 và Windows 10 mới).
 

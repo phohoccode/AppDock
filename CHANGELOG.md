@@ -4,7 +4,13 @@ All notable changes to **AppDock** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [1.2.0] - 2026-12-30
+
+### Highlights
+- **Android TV, Google TV, Android TV Box & Tablet Support:** Full form-factor & capability detection, dual `LAUNCHER` + `LEANBACK_LAUNCHER` scanning/launching, dedicated TV Safety Engine protections, and a clean-room `Apache-2.0` TV bloatware catalog (`43` rules).
+- **Partial APK Metadata & Icon Extraction for Large APKs (`> 45/60 MiB`):** Reads `AndroidManifest.xml`, `resources.arsc`, and raster launcher icons directly on-device via binary-safe ADB `shell,v2,raw:` streaming (`unzip -p`) without downloading full 100–300+ MiB APKs — making large OEM and third-party apps (such as **Soloop Cut**, **O Relax**, **Chrome**, and **Snapseed**) immediately searchable by their real Android display name and cached in SQLite.
+- **Clear Bilingual System-App & OEM-Blocked Feedback (EN / VI):** Replaced raw `Post-condition mismatch` / `0 succeeded` jargon with plain-language bilingual completion titles (`Could not disable App Market` / `Không thể tắt App Market`), accurate **`Blocked by phone` / `Hãng khóa`** pills, bilingual protected-app explanations in **Review Changes**, and an optional collapsed **Technical Details** disclosure.
+- **Keyboard Shortcuts & Streamlined Filtering UX:** Enabled global shortcuts (`Ctrl+1/2/3`, `Ctrl+I`, `Ctrl+H`, `Ctrl+\`, `Ctrl+R`) while the `Ctrl+K` Quick Commands bar is open and on Vietnamese keyboard layouts (`e.code`), hid the duplicate toolbar **Filters** button while the left Facet Tree is expanded (adding a contextual **Reset** button at the top of the tree), and removed visual noise dots from the **Recommendation** column.
 
 ### Added
 - **Android TV, Google TV, Android TV Box & Tablet Support:**
@@ -13,7 +19,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - **TV Safety Engine & Fail-Closed TV Probes:** Activates TV protections from either form factor or observed TV capabilities (`has_leanback`, `has_live_tv`, `has_tv_tuner`, `has_hdmi_cec`), adds conditional TV dynamic probes (`LEANBACK_HOME`, active `SETTINGS`, `TvInputService`, `IBluetooth`, `DEVICE_INITIALIZATION_WIZARD`) that incur zero overhead on phones, protects TV core packages (`com.android.tv.settings`, `com.android.bluetooth`, `com.android.providers.tv`, `com.google.android.tv.remote.service`, `com.google.android.gms`, `com.google.android.gsf`, `setupwraith`), and fails closed if mandatory TV probes are missing.
   - **Clean-Room `Apache-2.0` TV Bloatware Catalog (`catalog/rules/tv_v1.json`):** Added 43 conservative, evidence-backed rules covering Sony, TCL, Xiaomi TV / Mi Box, Chromecast with Google TV, Nvidia Shield, Philips Android TV, and common TV Boxes (Amlogic/Rockchip), separating promo/ad apps, preloaded streaming apps, OEM utilities, and essential TV core services.
   - **Capability-Aware UI & Multi-Port Wireless ADB:** Displays device type labels and `Smartphone` / `Tablet` / `Tv` icons, includes Leanback apps in the **Home Screen** filter, renders **AC Power** on mains-powered TV/TV Box devices without internal batteries, gates Private DNS and QR Code pairing strictly on observed capabilities, and supports TCP/IP ADB on any custom port.
-  - **Verification Note:** Android Phone flows were regression-checked read-only on real hardware (OPPO Reno6 5G); Android TV, Google TV, TV Box, and Tablet flows passed automated mock ADB & UI test suites and have **not yet been verified on physical TV or Tablet hardware**.
+  - **Verification Note:** Android Phone flows were regression-checked read-only on real hardware (OPPO A3x / ColorOS); Android TV, Google TV, TV Box, and Tablet flows passed automated mock ADB & UI test suites and have **not yet been verified on physical TV or Tablet hardware**.
+- **Binary-Safe Bounded ADB `shell_bytes` & Partial APK Extractor (`appdock-adb`, `appdock-core`, `appdock-desktop`):**
+  - Enforces pre-allocation packet, `stdout`, `stderr`, and decoded image dimension caps alongside strict APK path & ZIP entry allowlists (blocking shell injection and glob wildcards).
+  - Decouples label extraction from icon extraction so real Android names are always persisted and searchable even on vector-only APKs, with automatic cache invalidation on APK update, locale change, or parser version (`vi:v3`).
+
+### Improved & Fixed
+- **System-App Completion & Blocked Notices:** Added bilingual classification for `Post-condition mismatch` (Disable / Remove / Enable), `TOCTOU drift`, `Failure [-1000]`, `DELETE_FAILED_*`, `SecurityException`, and connection drops; fixed `0 succeeded` batches displaying "Partially completed"; localized `BlockedItem` explanations in **Review Changes**.
+- **Desktop Keyboard Shortcuts:** Fired navigation/command shortcuts cleanly from the `Ctrl+K` search input (closing the dropdown automatically) and matched both `e.key` and physical `e.code` for Vietnamese IME compatibility while keeping regular form inputs guarded.
+- **Apps Workspace Polish:** Removed circular dots from the **Recommendation** column, showed the 3-group **Filters** popover only when the left Facet Tree is collapsed or the window is narrow (`< 900px`), and added an inline **Reset** action at the top of the Facet Tree when filters are active.
 
 ## [1.1.0] - 2026-12-30
 

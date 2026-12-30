@@ -10,7 +10,7 @@ Diagnose what slows down your phone, safely disable preinstalled bloatware, catc
 
 [![CI](https://github.com/phohoccode/AppDock/actions/workflows/ci.yml/badge.svg)](https://github.com/phohoccode/AppDock/actions/workflows/ci.yml)
 [![Release](https://github.com/phohoccode/AppDock/actions/workflows/release.yml/badge.svg)](https://github.com/phohoccode/AppDock/releases)
-[![Version](https://img.shields.io/badge/Release-v1.1.0-2563eb.svg)](https://github.com/phohoccode/AppDock/releases/tag/v1.1.0)
+[![Version](https://img.shields.io/badge/Release-v1.2.0-2563eb.svg)](https://github.com/phohoccode/AppDock/releases/tag/v1.2.0)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE-MIT)
 [![Rust 1.89+](https://img.shields.io/badge/Rust-1.89%2B-orange.svg)](rust-toolchain.toml)
 [![Stack: Tauri v2 + React 19](https://img.shields.io/badge/Desktop-Tauri%20v2%20%2B%20React%2019-24c8db.svg)](ui/package.json)
@@ -29,7 +29,7 @@ Diagnose what slows down your phone, safely disable preinstalled bloatware, catc
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshot-apps-dark.png" />
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/screenshot-apps-light.png" />
-    <img src="docs/assets/screenshot-apps-light.png" alt="AppDock v1.1.0 — Modern Native Desktop Workspace" width="100%" />
+    <img src="docs/assets/screenshot-apps-light.png" alt="AppDock v1.2.0 — Modern Native Desktop Workspace" width="100%" />
   </picture>
 </p>
 
@@ -81,8 +81,8 @@ Diagnose what slows down your phone, safely disable preinstalled bloatware, catc
 ## Key Features
 
 ### Apps Workspace
-- **Virtualized package table** (`@tanstack/react-virtual`) with real `.png`/`.webp` APK icons served through a strict `appdock-icon://` protocol and cached in SQLite LRU (`50 MiB / 1,000 icons`).
-- **Unified `Ctrl+K` Omni-Command bar & Facet Tree:** Instant diacritics-aware search, Quick Views (`All`, `Home Screen`, `Safe to Clean`), Application Type, Status, and Safety Classification facets, plus a Filter popover.
+- **Virtualized package table & Partial APK Extractor** (`@tanstack/react-virtual`) with real Android display labels and `.png`/`.webp` icons — even for large `100–300+ MiB` APKs via bounded on-device `unzip -p` streaming without downloading full APKs — served through a strict `appdock-icon://` protocol and cached in SQLite LRU (`50 MiB / 1,000 icons`).
+- **Unified `Ctrl+K` Omni-Command bar & Facet Tree:** Instant diacritics-aware search, Vietnamese-layout-safe global shortcuts (`Ctrl+1/2/3`, `Ctrl+I`, `Ctrl+H`, `Ctrl+\`, `Ctrl+R`), Quick Views (`All`, `Home Screen`, `Safe to Clean`), Application Type, Status, and Safety Classification facets with inline **Reset**, plus an automatic **Filters** popover when the sidebar is collapsed or narrow (`< 900px`).
 - **Safe Tri-State Select All & Floating Batch Bar:** One-click Select All across visible filtered apps automatically skips Protected and Unsafe packages; clear all with a single click from mixed or full states.
 - **2-Tab App Inspector (`Overview` & `Permissions & Data`):** Plain-language safety notes, install source, APK/storage breakdown, **Clear Cache** (Android 13+ `--cache-only`), safety-gated **Clear Data**, **Restrict Background**, toggleable **Runtime Permissions**, plus standalone **Open**, **Force Stop**, **Export APK**, and **App Info** actions.
 - **Direct & Drag-and-Drop APK Installation:** Drop or pick `.apk`, multi-`.apk`, `.apks`, `.xapk`, or `.apkm` bundles with Zip-Slip, ZIP-bomb, header consistency, duplicate-split, and `AndroidManifest.xml` checks plus cooperative cancellation.
@@ -90,7 +90,7 @@ Diagnose what slows down your phone, safely disable preinstalled bloatware, catc
 
 ### Recovery & Undo (`Ctrl+H`)
 - **Removed System Apps:** Restore any system app uninstalled for the current user profile individually or in batch.
-- **Recent Undo:** Review and reverse recent batch operations backed by the crash-safe SQLite WAL journal, plus clear completion feedback dialogs after every action.
+- **Recent Undo & Clear OEM-Blocked Feedback:** Review and reverse recent batch operations backed by the crash-safe SQLite WAL journal, with plain-language bilingual completion notices (`Blocked by phone` / `Changed` / `Unverified`) and optional collapsed technical ADB details.
 
 ### System Tools
 - **Phone Speed & Cleanup Check (Smart Lag Doctor):** Scans live device memory and background services to highlight preinstalled RAM hogs (with tri-state Select All), hidden adware suspects, and heavy background drainers — reporting measured **Before → After** free RAM and active background task changes.
@@ -115,8 +115,8 @@ Diagnose what slows down your phone, safely disable preinstalled bloatware, catc
 
 ## Quick Start
 
-### Option 1 — Portable Windows Release (`v1.1.0`)
-1. Download `AppDock-v1.1.0-windows-x86_64.zip` from [GitHub Releases](https://github.com/phohoccode/AppDock/releases/tag/v1.1.0) and verify `SHA256SUMS.txt`.
+### Option 1 — Portable Windows Release (`v1.2.0`)
+1. Download `AppDock-v1.2.0-windows-x86_64.zip` from [GitHub Releases](https://github.com/phohoccode/AppDock/releases/tag/v1.2.0) and verify `SHA256SUMS.txt`.
 2. Ensure [Android SDK Platform Tools (`adb`)](https://developer.android.com/tools/releases/platform-tools) are installed (`PATH` or Android Studio default SDK path).
 3. Extract and launch `appdock-desktop.exe` (requires Microsoft Edge WebView2 Runtime, preinstalled on Windows 11 and modern Windows 10).
 

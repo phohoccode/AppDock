@@ -96,7 +96,7 @@ checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
 name = "appdock-adb"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "async-trait",
  "mdns-sd",
@@ -110,7 +110,7 @@ dependencies = [
 
 [[package]]
 name = "appdock-android"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "appdock-adb",
  "serde",
@@ -124,7 +124,7 @@ dependencies = [
 
 [[package]]
 name = "appdock-classify"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "appdock-adb",
  "appdock-android",
@@ -146,7 +146,7 @@ dependencies = [
 
 [[package]]
 name = "appdock-cli"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "appdock-adb",
  "appdock-android",
@@ -164,7 +164,7 @@ dependencies = [
 
 [[package]]
 name = "appdock-core"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "appdock-adb",
  "appdock-android",
@@ -186,7 +186,7 @@ dependencies = [
 
 [[package]]
 name = "appdock-desktop"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "appdock-adb",
  "appdock-android",
@@ -209,7 +209,7 @@ dependencies = [
 
 [[package]]
 name = "appdock-safety"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "appdock-adb",
  "appdock-android",
@@ -223,7 +223,7 @@ dependencies = [
 
 [[package]]
 name = "appdock-store"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "jiff",
  "rusqlite",
