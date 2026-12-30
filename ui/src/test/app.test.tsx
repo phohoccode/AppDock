@@ -1999,7 +1999,7 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
       'true',
     );
 
-    await user.click(screen.getByRole('button', { name: /Speed & Cleanup/i }));
+    await user.click(screen.getByRole('button', { name: /Speed & RAM/i }));
     await user.click(screen.getByRole('button', { name: /Diagnose Phone/i }));
     expect(await screen.findByText('Meta App Installer')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Review & Disable \(1\)/i })).toBeInTheDocument();
@@ -2120,13 +2120,14 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
 
     render(<App />);
 
-    // 1. Force Stop event removes process immediately from Top RAM Apps
-    await user.click(screen.getByRole('button', { name: /Top RAM Apps/i }));
+    // 1. Force Stop event removes process immediately from Top RAM section inside Speed & RAM
+    expect(screen.getByRole('button', { name: /Speed & RAM/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Top RAM Apps/i })).not.toBeInTheDocument();
     expect(screen.getByText('Demo User App')).toBeInTheDocument();
     act(() => {
       useAppStore.getState().onPackageStopped({ viewGen: 1, packageId: 'com.example.demo' });
     });
-    await waitFor(() => expect(screen.queryByText(/PID 1234/i)).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText('Demo User App')).not.toBeInTheDocument());
 
     // 2. Live Ad Trap updates culprit row to Disabled pill when package-delta arrives
     await user.click(screen.getByRole('button', { name: /Pop-up Ad Finder/i }));

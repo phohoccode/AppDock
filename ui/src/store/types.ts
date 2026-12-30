@@ -106,7 +106,7 @@ export interface BatchProgressUi {
   action: string | null;
 }
 
-export type SystemToolId = 'lag' | 'adtrap' | 'vitals' | 'dns' | 'processes';
+export type SystemToolId = 'lag' | 'adtrap' | 'vitals' | 'dns';
 export type SettingsSectionId = 'general' | 'wireless' | 'catalog' | 'diagnostics';
 
 export interface PersistedPrefs {

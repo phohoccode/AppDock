@@ -178,6 +178,7 @@ impl DesktopActor {
             bloat_ram_hogs,
             adware_suspects,
             background_drainers,
+            running_processes: procs,
         })
     }
 

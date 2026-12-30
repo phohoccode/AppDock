@@ -566,6 +566,7 @@ export interface DeviceLagAuditDto {
   bloatRamHogs: LagAuditItemDto[];
   adwareSuspects: LagAuditItemDto[];
   backgroundDrainers: LagAuditItemDto[];
+  runningProcesses?: RunningProcessRamDto[];
 }
 
 export interface AdTrapHitDto {

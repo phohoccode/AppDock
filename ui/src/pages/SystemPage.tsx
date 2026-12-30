@@ -183,14 +183,23 @@ export function SystemPage({
           </div>
 
           {systemTool === 'lag' && (
-            <LagAuditPanel
-              selectedHogs={selectedHogs}
-              setSelectedHogs={setSelectedHogs}
-              restrictingPkg={restrictingPkg}
-              onRestrictSingle={handleRestrictSingle}
-              onRequestDryRun={onRequestDryRun}
-              onJumpToInspect={jumpToInspect}
-            />
+            <div className="flex-1 min-h-0 overflow-y-auto pb-4 flex flex-col gap-4">
+              <LagAuditPanel
+                selectedHogs={selectedHogs}
+                setSelectedHogs={setSelectedHogs}
+                restrictingPkg={restrictingPkg}
+                onRestrictSingle={handleRestrictSingle}
+                onRequestDryRun={onRequestDryRun}
+                onJumpToInspect={jumpToInspect}
+              />
+              <ProcessesPanel
+                rowByPkg={rowByPkg}
+                rowMap={rowMap}
+                restrictingPkg={restrictingPkg}
+                onRestrictSingle={handleRestrictSingle}
+                onJumpToInspect={jumpToInspect}
+              />
+            </div>
           )}
 
           {systemTool === 'vitals' && <DeviceVitalsPanel />}
@@ -200,16 +209,6 @@ export function SystemPage({
               rowByPkg={rowByPkg}
               rowMap={rowMap}
               onRequestDryRun={onRequestDryRun}
-              onJumpToInspect={jumpToInspect}
-            />
-          )}
-
-          {systemTool === 'processes' && (
-            <ProcessesPanel
-              rowByPkg={rowByPkg}
-              rowMap={rowMap}
-              restrictingPkg={restrictingPkg}
-              onRestrictSingle={handleRestrictSingle}
               onJumpToInspect={jumpToInspect}
             />
           )}

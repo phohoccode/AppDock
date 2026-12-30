@@ -37,6 +37,7 @@ export function LagAuditPanel({
   const safetyMode = useAppStore((s) => s.safetyMode);
   const deviceAudit = useAppStore((s) => s.deviceAudit);
   const setDeviceAudit = useAppStore((s) => s.setDeviceAudit);
+  const setRunningProcesses = useAppStore((s) => s.setRunningProcesses);
   const auditBaselineMemKb = useAppStore((s) => s.auditBaselineMemKb);
   const auditBaselineServices = useAppStore((s) => s.auditBaselineServices);
   const setAuditBaseline = useAppStore((s) => s.setAuditBaseline);
@@ -75,6 +76,9 @@ export function LagAuditPanel({
         setAuditBaseline(report.memAvailableKb, report.activeServicesCount);
       }
       setDeviceAudit(report);
+      if (Array.isArray(report.runningProcesses)) {
+        setRunningProcesses(report.runningProcesses);
+      }
       const initialSel: Record<string, true> = {};
       for (const item of report.bloatRamHogs) {
         if (item.tier === 'recommended') {
@@ -130,10 +134,7 @@ export function LagAuditPanel({
   const jumpToInspect = onJumpToInspect;
 
   return (
-          <div
-            aria-label={t(lang, 'Phone Speed & Cleanup Check', 'Kiểm tra máy chậm & dọn nhanh')}
-            className="flex-1 min-h-0 overflow-y-auto pb-2"
-          >
+          <div aria-label={t(lang, 'Phone Speed & Cleanup Check', 'Kiểm tra máy chậm & dọn nhanh')}>
           <h2 className="type-section-label px-1 mb-1.5">
             {t(lang, 'Phone Speed & Cleanup Check', 'Kiểm tra máy chậm & dọn nhanh')}
           </h2>

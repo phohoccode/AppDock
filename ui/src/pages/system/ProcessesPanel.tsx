@@ -59,15 +59,13 @@ export function ProcessesPanel({
   const jumpToInspect = onJumpToInspect;
 
   return (
-        <div
-          aria-label={t(lang, 'Apps Using the Most RAM', 'Ứng dụng đang dùng nhiều RAM nhất')}
-          className="flex-1 min-h-0 flex flex-col overflow-hidden"
-        >
-          <h2 className="type-section-label px-1 mb-1.5 shrink-0">
+        <div aria-label={t(lang, 'Apps Using the Most RAM', 'Ứng dụng đang dùng nhiều RAM nhất')}>
+          <h2 className="type-section-label px-1 mb-1.5">
             {t(lang, 'Apps Using the Most RAM', 'Ứng dụng đang dùng nhiều RAM nhất')}
+            {runningProcesses.length > 0 ? ` (${Math.min(25, runningProcesses.length)})` : ''}
           </h2>
-          <AppleCard padded={false} className="max-h-full flex flex-col overflow-hidden divide-y divide-[var(--border)]">
-            <div className="shrink-0 px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+          <AppleCard padded={false} className="divide-y divide-[var(--border)]">
+            <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-2">
               <p className="type-footnote text-[var(--text-muted)] flex-1 min-w-[240px]">
                 {t(
                   lang,
@@ -87,12 +85,14 @@ export function ProcessesPanel({
                 }
                 onClick={() => void handleLoadProcesses()}
               >
-                {t(lang, 'Scan Running RAM', 'Quét ứng dụng ngốn RAM')}
+                {runningProcesses.length > 0
+                  ? t(lang, 'Refresh RAM', 'Quét lại RAM')
+                  : t(lang, 'Scan RAM', 'Quét RAM')}
               </AppleButton>
             </div>
 
             {runningProcesses.length > 0 && (
-              <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-[var(--border)]">
+              <div className="divide-y divide-[var(--border)]">
                 {runningProcesses.slice(0, 25).map((proc, idx) => {
                   const matchedRow = rowByPkg.get(proc.packageId);
                   const cachedDet = detailsCache[proc.packageId];

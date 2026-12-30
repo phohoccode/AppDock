@@ -1,4 +1,4 @@
-import { Activity, Cpu, Globe, Radar, Sparkles } from 'lucide-react';
+import { Cpu, Globe, Radar, Sparkles } from 'lucide-react';
 import { t } from '../../lib/i18n';
 import { useAppStore, type SystemToolId } from '../../store/useAppStore';
 import { pct } from './helpers';
@@ -42,11 +42,17 @@ export function SystemToolSidebar() {
   }> = [
     {
       id: 'lag',
-      label: t(lang, 'Speed & Cleanup', 'Chẩn đoán máy lag'),
+      label: t(lang, 'Speed & RAM', 'Chẩn đoán & RAM'),
       icon: Sparkles,
       badge: deviceAudit
-        ? String(deviceAudit.bloatRamHogs.length + deviceAudit.backgroundDrainers.length)
-        : undefined,
+        ? String(
+            deviceAudit.bloatRamHogs.length +
+              deviceAudit.adwareSuspects.length +
+              deviceAudit.backgroundDrainers.length,
+          )
+        : runningProcessesCount > 0
+          ? String(runningProcessesCount)
+          : undefined,
     },
     {
       id: 'adtrap',
@@ -73,12 +79,6 @@ export function SystemToolSidebar() {
       label: t(lang, 'Private DNS & Speed', 'Private DNS & Tốc độ'),
       icon: Globe,
       badge: deviceHealth?.privateDnsMode === 'hostname' ? t(lang, 'On', 'Bật') : undefined,
-    },
-    {
-      id: 'processes',
-      label: t(lang, 'Top RAM Apps', 'Tiến trình RAM cao'),
-      icon: Activity,
-      badge: runningProcessesCount > 0 ? String(runningProcessesCount) : undefined,
     },
   ];
 

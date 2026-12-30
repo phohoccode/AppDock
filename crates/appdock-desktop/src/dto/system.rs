@@ -1,5 +1,6 @@
 //! System diagnostic DTOs (Smart Lag Audit & Live Ad Trap).
 
+use appdock_android::RunningProcessRam;
 use serde::Serialize;
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -24,6 +25,7 @@ pub struct DeviceLagAuditDto {
     pub bloat_ram_hogs: Vec<LagAuditItemDto>,
     pub adware_suspects: Vec<LagAuditItemDto>,
     pub background_drainers: Vec<LagAuditItemDto>,
+    pub running_processes: Vec<RunningProcessRam>,
 }
 
 #[derive(Debug, Clone, Serialize)]
