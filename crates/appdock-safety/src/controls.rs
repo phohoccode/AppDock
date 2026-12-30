@@ -103,12 +103,77 @@ impl AppOpMode {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum ControlAction {
-    GrantRuntimePermission { permission: String },
-    RevokeRuntimePermission { permission: String },
-    SetAppOp { op: ManagedAppOp, mode: AppOpMode },
-    SetStandbyBucket { bucket: StandbyBucket },
+    GrantRuntimePermission {
+        permission: String,
+    },
+    RevokeRuntimePermission {
+        permission: String,
+    },
+    SetAppOp {
+        op: ManagedAppOp,
+        mode: AppOpMode,
+    },
+    SetStandbyBucket {
+        bucket: StandbyBucket,
+    },
     ClearCache,
     ClearData,
+    /// Standalone Android 13+ (SDK 33+) opt-in unlock for sideloaded Restricted Settings.
+    /// NEVER bundled into Tamed Mode or auto-executed.
+    AllowRestrictedSettings,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TameLevel {
+    Gentle,
+    Balanced,
+    Aggressive,
+}
+
+impl TameLevel {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Gentle => "Gentle",
+            Self::Balanced => "Balanced",
+            Self::Aggressive => "Aggressive",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "gentle" => Some(Self::Gentle),
+            "balanced" => Some(Self::Balanced),
+            "aggressive" => Some(Self::Aggressive),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[allow(clippy::struct_excessive_bools)]
+pub struct TameCapabilities {
+    pub sdk_int: u32,
+    pub rom_family: RomFamily,
+    pub supports_standby_bucket: bool,
+    pub supports_restricted_bucket: bool,
+    pub supports_run_any_in_background: bool,
+    pub supports_run_in_background: bool,
+    pub supports_start_foreground: bool,
+    pub supports_post_notification_op: bool,
+    pub standby_exempted_on_device: bool,
+    pub notes: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TamePlanProposal {
+    pub level: TameLevel,
+    pub actions: Vec<ControlAction>,
+    pub capabilities: TameCapabilities,
+    pub requires_aggressive_ack: bool,
+    pub warnings_en: Vec<String>,
+    pub warnings_vi: Vec<String>,
 }
 
 impl ControlAction {
@@ -124,6 +189,7 @@ impl ControlAction {
             }
             Self::ClearCache => "ClearCache".to_string(),
             Self::ClearData => "ClearData".to_string(),
+            Self::AllowRestrictedSettings => "AllowRestrictedSettings".to_string(),
         }
     }
 
@@ -136,7 +202,9 @@ impl ControlAction {
             Self::ClearData | Self::RevokeRuntimePermission { .. } => true,
             Self::SetAppOp { mode, .. } => mode.is_restrictive(),
             Self::SetStandbyBucket { bucket } => matches!(bucket, StandbyBucket::Restricted),
-            Self::ClearCache | Self::GrantRuntimePermission { .. } => false,
+            Self::ClearCache
+            | Self::GrantRuntimePermission { .. }
+            | Self::AllowRestrictedSettings => false,
         }
     }
 }
@@ -337,13 +405,15 @@ pub fn validate_control_plan(
             || dynamic.active_ime.as_ref() == Some(pkg_id)
             || dynamic.active_webview.as_ref() == Some(pkg_id)
             || dynamic.active_settings.as_ref() == Some(pkg_id)
+            || dynamic.default_dialers.contains(pkg_id)
+            || dynamic.default_sms_apps.contains(pkg_id)
             || (tv_env
                 && (dynamic.bluetooth_remote_services.contains(pkg_id)
                     || dynamic.tv_input_services.contains(pkg_id)
                     || dynamic.setup_wizard_packages.contains(pkg_id)))
         {
             return Err(SafetyError::InvalidTarget(format!(
-                "Package '{pkg_id}' is an active protected component (Launcher/IME/WebView/Settings/TV Core)."
+                "Package '{pkg_id}' is an active protected component (Launcher/IME/WebView/Dialer/SMS/Settings/TV Core)."
             )));
         }
     }
@@ -461,6 +531,37 @@ pub fn validate_control_plan(
                 requires_expert_ack = true;
             }
         }
+        ControlAction::AllowRestrictedSettings => {
+            if device.sdk_int > 0 && device.sdk_int < 33 {
+                return Err(SafetyError::InvalidTarget(format!(
+                    "Restricted Settings unlock applies only to Android 13+ (SDK 33+). Device is SDK {}.",
+                    device.sdk_int
+                )));
+            }
+            if let Some(reason) = hard_block_reason_for_device(pkg_id, device) {
+                return Err(SafetyError::InvalidTarget(format!(
+                    "Protected critical app '{pkg_id}': {reason}"
+                )));
+            }
+            if let Some(det) = details
+                && let Some(existing) = det
+                    .app_ops
+                    .iter()
+                    .find(|o| o.op == "ACCESS_RESTRICTED_SETTINGS")
+            {
+                previous_state = Some(existing.effective_mode.clone());
+            }
+            // Mandatory security warning & explicit user acknowledgment.
+            requires_expert_ack = true;
+            warning_en = Some(
+                "Security Notice: Android restricts Accessibility, Notification Access, and Device Admin for sideloaded apps to block malware abuse. Confirming this only unlocks the toggle in Android Settings for this app — it does NOT grant those permissions automatically or disable system protections."
+                    .into(),
+            );
+            warning_vi = Some(
+                "Cảnh báo bảo mật: Android khóa quyền Trợ năng, Đọc thông báo và Quản trị thiết bị đối với ứng dụng cài ngoài để chống lạm dụng. Xác nhận thao tác này chỉ mở khóa nút gạt trong Cài đặt Android cho đúng ứng dụng này — KHÔNG tự cấp quyền và KHÔNG tắt bảo vệ hệ thống."
+                    .into(),
+            );
+        }
     }
 
     Ok(ValidatedControlPlan {
@@ -479,6 +580,280 @@ pub fn validate_control_plan(
         requires_expert_ack,
         warning_en,
         warning_vi,
+    })
+}
+
+/// Evaluates Tamed Mode capabilities strictly from observed device SDK, ROM family, and details.
+pub fn inspect_tame_capabilities(
+    device: &DeviceFingerprint,
+    details: Option<&PackageDetails>,
+) -> TameCapabilities {
+    let sdk = device.sdk_int;
+    let supports_standby_bucket = sdk == 0 || sdk >= 28;
+    let supports_restricted_bucket = sdk == 0 || sdk >= 30;
+    let supports_run_any_in_background = sdk == 0 || sdk >= 28;
+    let supports_run_in_background = sdk == 0 || sdk >= 24;
+    let supports_start_foreground = sdk == 0 || sdk >= 28;
+    let supports_post_notification_op = sdk == 0 || sdk >= 23;
+    let standby_exempted_on_device =
+        details.and_then(|d| d.standby_bucket) == Some(StandbyBucket::Exempted);
+
+    let mut notes = Vec::new();
+    if sdk > 0 && sdk < 28 {
+        notes.push(format!(
+            "SDK {sdk} does not support App Standby Buckets or RUN_ANY_IN_BACKGROUND; falling back to legacy AppOps."
+        ));
+    } else if sdk > 0 && sdk < 30 {
+        notes.push(format!(
+            "SDK {sdk} uses 'rare' standby bucket instead of Android 11+ 'restricted' bucket."
+        ));
+    }
+    if standby_exempted_on_device {
+        notes.push(
+            "Device marks this app as Standby Exempted; standby bucket changes will be skipped."
+                .into(),
+        );
+    }
+    match device.rom_family {
+        RomFamily::ColorOs | RomFamily::RealmeUi | RomFamily::OxygenOs => {
+            notes.push(
+                "ColorOS/OxygenOS enforces vendor battery optimization alongside AppOps.".into(),
+            );
+        }
+        RomFamily::HyperOs | RomFamily::Miui => {
+            notes.push(
+                "MIUI/HyperOS may require USB Debugging (Security settings) for AppOps changes."
+                    .into(),
+            );
+        }
+        RomFamily::OneUi => {
+            notes.push(
+                "One UI may protect Knox/carrier stubs from standby or uninstall changes.".into(),
+            );
+        }
+        _ => {}
+    }
+
+    TameCapabilities {
+        sdk_int: sdk,
+        rom_family: device.rom_family,
+        supports_standby_bucket,
+        supports_restricted_bucket,
+        supports_run_any_in_background,
+        supports_run_in_background,
+        supports_start_foreground,
+        supports_post_notification_op,
+        standby_exempted_on_device,
+        notes,
+    }
+}
+
+/// Checks whether a package must NEVER be tamed at ANY level (`Gentle`, `Balanced`, or `Aggressive`).
+pub fn tame_protection_reason(
+    pkg_id: &PackageId,
+    device: &DeviceFingerprint,
+    dynamic: &DynamicProtectionSnapshot,
+    details: Option<&PackageDetails>,
+) -> Option<String> {
+    let tv_env = device.is_tv_environment();
+    if !dynamic.health.all_mandatory_verified() || (tv_env && !dynamic.health.tv_probes_requested) {
+        return Some(format!(
+            "Fail-closed: mandatory protections unverified ({})",
+            dynamic.health.unverified_domains().join(", ")
+        ));
+    }
+    if let Some(reason) = hard_block_reason_for_device(pkg_id, device) {
+        return Some(format!("Hard-blocked essential package: {reason}"));
+    }
+    if dynamic.is_mdm_owner(pkg_id) {
+        return Some("Active Device/Profile Owner (MDM) cannot be tamed.".into());
+    }
+    if dynamic.active_launcher.as_ref() == Some(pkg_id)
+        || (dynamic.all_launchers.len() <= 1 && dynamic.all_launchers.contains(pkg_id))
+    {
+        return Some("Active or last remaining Home Launcher cannot be tamed.".into());
+    }
+    if dynamic.active_ime.as_ref() == Some(pkg_id)
+        || (dynamic.enabled_imes.len() <= 1 && dynamic.enabled_imes.contains(pkg_id))
+    {
+        return Some("Active or last remaining keyboard (IME) cannot be tamed.".into());
+    }
+    if dynamic.active_webview.as_ref() == Some(pkg_id)
+        || (dynamic.valid_webviews.len() <= 1 && dynamic.valid_webviews.contains(pkg_id))
+    {
+        return Some("Active or last remaining WebView provider cannot be tamed.".into());
+    }
+    if dynamic.active_settings.as_ref() == Some(pkg_id) {
+        return Some("Active System Settings app cannot be tamed.".into());
+    }
+    if dynamic.default_dialers.contains(pkg_id) {
+        return Some("Default Phone/Dialer app cannot be tamed.".into());
+    }
+    if dynamic.default_sms_apps.contains(pkg_id) {
+        return Some("Default SMS/Messaging app cannot be tamed.".into());
+    }
+    if tv_env
+        && (dynamic.tv_input_services.contains(pkg_id)
+            || dynamic.bluetooth_remote_services.contains(pkg_id)
+            || dynamic.setup_wizard_packages.contains(pkg_id))
+    {
+        return Some(
+            "Essential TV Input, Bluetooth remote, or Setup service cannot be tamed.".into(),
+        );
+    }
+    if details.is_some_and(|d| d.has_vpn_service || d.has_accessibility_service)
+        || dynamic.accessibility_packages.contains(pkg_id)
+    {
+        return Some(
+            "Active Accessibility or VPN service cannot be tamed automatically to prevent breaking assistive or network controls."
+                .into(),
+        );
+    }
+    None
+}
+
+/// Expands a [`TameLevel`] into capability-checked, safety-guarded [`ControlAction`] steps.
+pub fn build_tame_action_sequence(
+    level: TameLevel,
+    device: &DeviceFingerprint,
+    live_pkg: &ScannedPackage,
+    details: Option<&PackageDetails>,
+    dynamic: &DynamicProtectionSnapshot,
+) -> SafetyResult<TamePlanProposal> {
+    if let Some(reason) = tame_protection_reason(&live_pkg.package_id, device, dynamic, details) {
+        return Err(SafetyError::InvalidTarget(reason));
+    }
+
+    let caps = inspect_tame_capabilities(device, details);
+    let mut actions = Vec::new();
+    let mut warnings_en = Vec::new();
+    let mut warnings_vi = Vec::new();
+
+    // Gentle base: background execution limit + Rare standby bucket.
+    if caps.supports_run_any_in_background {
+        actions.push(ControlAction::SetAppOp {
+            op: ManagedAppOp::RunAnyInBackground,
+            mode: AppOpMode::Ignore,
+        });
+    } else if caps.supports_run_in_background {
+        actions.push(ControlAction::SetAppOp {
+            op: ManagedAppOp::RunInBackground,
+            mode: AppOpMode::Ignore,
+        });
+    }
+
+    match level {
+        TameLevel::Gentle => {
+            if caps.supports_standby_bucket && !caps.standby_exempted_on_device {
+                actions.push(ControlAction::SetStandbyBucket {
+                    bucket: StandbyBucket::Rare,
+                });
+            }
+        }
+        TameLevel::Balanced | TameLevel::Aggressive => {
+            if caps.supports_run_in_background
+                && !actions.iter().any(|a| {
+                    matches!(
+                        a,
+                        ControlAction::SetAppOp {
+                            op: ManagedAppOp::RunInBackground,
+                            ..
+                        }
+                    )
+                })
+            {
+                actions.push(ControlAction::SetAppOp {
+                    op: ManagedAppOp::RunInBackground,
+                    mode: AppOpMode::Ignore,
+                });
+            }
+            if caps.supports_standby_bucket && !caps.standby_exempted_on_device {
+                let bucket = if caps.supports_restricted_bucket {
+                    StandbyBucket::Restricted
+                } else {
+                    StandbyBucket::Rare
+                };
+                actions.push(ControlAction::SetStandbyBucket { bucket });
+            }
+            actions.push(ControlAction::SetAppOp {
+                op: ManagedAppOp::SystemAlertWindow,
+                mode: AppOpMode::Ignore,
+            });
+        }
+    }
+
+    let mut requires_aggressive_ack = false;
+    if level == TameLevel::Aggressive {
+        requires_aggressive_ack = true;
+        if caps.supports_post_notification_op {
+            actions.push(ControlAction::SetAppOp {
+                op: ManagedAppOp::PostNotification,
+                mode: AppOpMode::Ignore,
+            });
+        }
+        if caps.supports_start_foreground {
+            actions.push(ControlAction::SetAppOp {
+                op: ManagedAppOp::StartForeground,
+                mode: AppOpMode::Ignore,
+            });
+        }
+        actions.push(ControlAction::SetAppOp {
+            op: ManagedAppOp::WriteSettings,
+            mode: AppOpMode::Ignore,
+        });
+        actions.push(ControlAction::SetAppOp {
+            op: ManagedAppOp::GetUsageStats,
+            mode: AppOpMode::Ignore,
+        });
+        warnings_en.push(
+            "Aggressive Tamed Mode suppresses notifications, foreground services, system settings writes, and usage tracking. Real-time alerts, alarms, or background sync for this app may stop until Untamed."
+                .into(),
+        );
+        warnings_vi.push(
+            "Chế độ Thuần hóa Mạnh sẽ chặn thông báo, dịch vụ chạy nổi (foreground), ghi cài đặt và truy cập thống kê sử dụng. Thông báo tức thời hoặc đồng bộ nền của ứng dụng có thể ngừng cho đến khi bạn Gỡ thuần hóa (Untame)."
+                .into(),
+        );
+    }
+
+    if caps.standby_exempted_on_device {
+        warnings_en.push(
+            "Android marks this app as Standby Exempted; background AppOps will still be applied while Standby Bucket stays unchanged."
+                .into(),
+        );
+        warnings_vi.push(
+            "Android đang gắn nhãn miễn trừ Standby (Exempted) cho ứng dụng này; AppDock vẫn áp dụng chặn AppOps nhưng sẽ bỏ qua bước đổi Standby Bucket."
+                .into(),
+        );
+    }
+
+    if matches!(
+        live_pkg.origin,
+        PackageOrigin::System | PackageOrigin::UpdatedSystem
+    ) {
+        warnings_en.push(
+            "System app: if OEM software relies on this component, use Untame to restore its exact pre-tame baseline."
+                .into(),
+        );
+        warnings_vi.push(
+            "Ứng dụng hệ thống: nếu tính năng hãng bị ảnh hưởng, bạn có thể bấm Untame để khôi phục đúng trạng thái ban đầu."
+                .into(),
+        );
+    }
+
+    if actions.is_empty() {
+        return Err(SafetyError::InvalidTarget(
+            "No compatible Tamed Mode actions are supported for this device SDK/package state."
+                .into(),
+        ));
+    }
+
+    Ok(TamePlanProposal {
+        level,
+        actions,
+        capabilities: caps,
+        requires_aggressive_ack,
+        warnings_en,
+        warnings_vi,
     })
 }
 
@@ -658,5 +1033,82 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn tamed_mode_checks_sdk_capabilities_and_protects_essential_apps() {
+        let dev29 = test_device(29);
+        let pkg = user_pkg("com.example.demo");
+        let dyn_snap = healthy_dyn(0);
+
+        let proposal =
+            build_tame_action_sequence(TameLevel::Balanced, &dev29, &pkg, None, &dyn_snap).unwrap();
+        assert!(!proposal.requires_aggressive_ack);
+        // SDK 29 falls back to StandbyBucket::Rare instead of Restricted.
+        assert!(proposal.actions.contains(&ControlAction::SetStandbyBucket {
+            bucket: StandbyBucket::Rare
+        }));
+
+        let dev34 = test_device(34);
+        let agg = build_tame_action_sequence(TameLevel::Aggressive, &dev34, &pkg, None, &dyn_snap)
+            .unwrap();
+        assert!(agg.requires_aggressive_ack);
+        assert!(agg.actions.contains(&ControlAction::SetStandbyBucket {
+            bucket: StandbyBucket::Restricted
+        }));
+        assert!(agg.actions.contains(&ControlAction::SetAppOp {
+            op: ManagedAppOp::PostNotification,
+            mode: AppOpMode::Ignore,
+        }));
+
+        // Dialer / SMS / TV services must be protected even at Gentle level.
+        let mut dyn_with_dialer = healthy_dyn(0);
+        dyn_with_dialer
+            .default_dialers
+            .insert(PackageId::parse("com.example.demo").unwrap());
+        assert!(
+            build_tame_action_sequence(TameLevel::Gentle, &dev34, &pkg, None, &dyn_with_dialer)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn restricted_settings_is_standalone_sdk33_plus_and_requires_ack() {
+        let dev32 = test_device(32);
+        let dev33 = test_device(33);
+        let pkg = user_pkg("com.example.sideloaded");
+        let target = OperationTarget {
+            physical_serial: "SER123".into(),
+            transport_serial: "SER123".into(),
+            session_generation: 1,
+            user_id: 0,
+        };
+        assert!(
+            validate_control_plan(
+                &target,
+                SafetyMode::Expert,
+                &dev32,
+                &pkg,
+                None,
+                &healthy_dyn(0),
+                ControlAction::AllowRestrictedSettings,
+                Timestamp::now(),
+            )
+            .is_err()
+        );
+        let plan = validate_control_plan(
+            &target,
+            SafetyMode::Safe,
+            &dev33,
+            &pkg,
+            None,
+            &healthy_dyn(0),
+            ControlAction::AllowRestrictedSettings,
+            Timestamp::now(),
+        )
+        .unwrap();
+        assert!(plan.requires_expert_ack());
+        assert!(plan.warning_en().is_some());
+        assert!(plan.warning_vi().is_some());
     }
 }

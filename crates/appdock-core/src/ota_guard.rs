@@ -6,10 +6,34 @@
 //! previously disabled or uninstalled (and never later re-enabled), it is surfaced for
 //! explicit user review (never auto-disabled).
 
-use appdock_android::{PackageInstallState, ScannedPackage};
-use appdock_store::{AppDockStore, JournalItemStatus};
+use crate::error::{CoreError, CoreResult};
+use appdock_android::{
+    DeviceFingerprint, PackageId, PackageInstallState, PackageOrigin, ScannedPackage,
+};
+use appdock_safety::{PackageAction, PlanItemRequest};
+use appdock_store::{AppDockStore, JournalItemStatus, PackageStateSnapshot};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+
+pub const PRE_OTA_SNAPSHOT_PREFIX: &str = "Pre-OTA Checkpoint";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PreOtaRestoreMode {
+    OtaCriticalOnly,
+    AllDebloatedSystem,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PostOtaReapplyProposal {
+    pub snapshot_id: String,
+    pub previous_build_fingerprint: String,
+    pub current_build_fingerprint: String,
+    pub ota_fingerprint_changed: bool,
+    pub user_id: u32,
+    pub reapply_requests: Vec<PlanItemRequest>,
+    pub skipped_already_applied_or_missing: usize,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -76,6 +100,123 @@ pub fn detect_ota_drift(
 
     drifted.sort_by(|a, b| a.package_id.cmp(&b.package_id));
     drifted
+}
+
+/// Builds restore `PlanItemRequest`s prior to taking an OTA update (MUST pass `DryRunPlanner -> SafetyEngine`).
+pub fn build_pre_ota_restore_requests(
+    packages: &[ScannedPackage],
+    mode: PreOtaRestoreMode,
+) -> Vec<PlanItemRequest> {
+    let is_ota_critical = |pid: &str| -> bool {
+        let lower = pid.to_ascii_lowercase();
+        lower.contains("ota")
+            || lower.contains("updater")
+            || lower.contains("update")
+            || lower.contains("setupwizard")
+            || lower.contains("wssyncmldm")
+            || lower.contains("soagent")
+            || lower.contains("gms")
+            || lower.contains("gsf")
+            || lower.contains("webview")
+            || lower.contains("ims")
+            || lower.contains("carrier")
+    };
+
+    let mut reqs = Vec::new();
+    for pkg in packages {
+        if pkg.origin == PackageOrigin::User {
+            continue;
+        }
+        let pid_str = pkg.package_id.as_str();
+        if mode == PreOtaRestoreMode::OtaCriticalOnly && !is_ota_critical(pid_str) {
+            continue;
+        }
+        let action = match pkg.state {
+            PackageInstallState::Disabled => Some(PackageAction::Enable),
+            PackageInstallState::UninstalledForUser => Some(PackageAction::RestoreExisting),
+            PackageInstallState::Enabled => None,
+        };
+        if let Some(act) = action {
+            reqs.push(PlanItemRequest {
+                package_id: pkg.package_id.clone(),
+                action: act,
+                known_needed_by: Vec::new(),
+            });
+        }
+    }
+    reqs
+}
+
+/// Derives candidate Post-OTA re-apply requests from a saved Pre-OTA snapshot.
+/// Caller MUST pass `reapply_requests` through `DryRunPlanner::build_plan -> SafetyEngine::validate_plan`
+/// to mint a brand-new sealed `ValidatedExecutionPlan` checked against the live post-OTA ROM & user.
+pub fn build_post_ota_reapply_requests(
+    snapshot: &PackageStateSnapshot,
+    device: &DeviceFingerprint,
+    user_id: u32,
+    live_packages: &[ScannedPackage],
+) -> CoreResult<PostOtaReapplyProposal> {
+    if snapshot.physical_serial != device.physical_serial {
+        return Err(CoreError::DeviceIdentityMismatch {
+            transport: device.transport_serial.clone(),
+            expected: snapshot.physical_serial.clone(),
+            actual: device.physical_serial.clone(),
+        });
+    }
+    if snapshot.user_id != user_id {
+        return Err(CoreError::InvalidState(format!(
+            "Pre-OTA snapshot belongs to user {} (active user is {}). Switch to user {} first.",
+            snapshot.user_id, user_id, snapshot.user_id
+        )));
+    }
+
+    let live_map: HashMap<&str, &ScannedPackage> = live_packages
+        .iter()
+        .map(|p| (p.package_id.as_str(), p))
+        .collect();
+
+    let mut reapply_requests = Vec::new();
+    let mut skipped = 0usize;
+
+    for entry in &snapshot.packages {
+        if entry.origin == "User" {
+            continue;
+        }
+        let action = match entry.install_state.as_str() {
+            // Safe-first: re-apply disabled or uninstalled system apps as Disable through Safety Engine
+            "Disabled" | "UninstalledForUser" => Some(PackageAction::Disable),
+            _ => None,
+        };
+        let Some(act) = action else {
+            continue;
+        };
+
+        let Some(live) = live_map.get(entry.package_id.as_str()) else {
+            skipped += 1;
+            continue;
+        };
+        if live.state != PackageInstallState::Enabled {
+            skipped += 1;
+            continue;
+        }
+        if let Ok(pid) = PackageId::parse(&entry.package_id) {
+            reapply_requests.push(PlanItemRequest {
+                package_id: pid,
+                action: act,
+                known_needed_by: Vec::new(),
+            });
+        }
+    }
+
+    Ok(PostOtaReapplyProposal {
+        snapshot_id: snapshot.snapshot_id.clone(),
+        previous_build_fingerprint: snapshot.build_fingerprint.clone(),
+        current_build_fingerprint: device.build_fingerprint.clone(),
+        ota_fingerprint_changed: snapshot.build_fingerprint != device.build_fingerprint,
+        user_id,
+        reapply_requests,
+        skipped_already_applied_or_missing: skipped,
+    })
 }
 
 #[cfg(test)]
@@ -207,5 +348,56 @@ mod tests {
         assert_eq!(drift.len(), 1);
         assert_eq!(drift[0].package_id, "com.heytap.pictorial");
         assert_eq!(drift[0].previous_action, "Disable");
+    }
+
+    #[test]
+    fn post_ota_reapply_enforces_serial_and_user_and_builds_fresh_requests() {
+        let dev = appdock_android::DeviceFingerprint {
+            physical_serial: "SER1".into(),
+            transport_serial: "SER1".into(),
+            connection: appdock_adb::AdbConnectionKind::Usb,
+            manufacturer: "OPPO".into(),
+            brand: "OPPO".into(),
+            model: "CPH".into(),
+            market_name: None,
+            android_release: "15".into(),
+            sdk_int: 35,
+            build_display_id: "NEW_BUILD".into(),
+            build_fingerprint: "fp_new".into(),
+            locale: "en-US".into(),
+            rom_family: appdock_android::RomFamily::ColorOs,
+            form_factor: appdock_android::DeviceFormFactor::Phone,
+            capabilities: appdock_android::DeviceCapabilities::default(),
+            battery_percent: Some(90),
+            display_name: "CPH".into(),
+        };
+        let snap = PackageStateSnapshot {
+            snapshot_id: "pre-ota-1".into(),
+            physical_serial: "SER1".into(),
+            user_id: 0,
+            device_model: "CPH".into(),
+            build_fingerprint: "fp_old".into(),
+            label: PRE_OTA_SNAPSHOT_PREFIX.into(),
+            created_at: "2026-12-29T10:00:00Z".into(),
+            packages: vec![appdock_store::PackageSnapshotEntry {
+                package_id: "com.heytap.pictorial".into(),
+                origin: "System".into(),
+                install_state: "Disabled".into(),
+                version_code: Some(10),
+                base_apk_path: "/system/app/p.apk".into(),
+            }],
+        };
+        let live = vec![make_pkg(
+            "com.heytap.pictorial",
+            PackageInstallState::Enabled,
+        )];
+
+        // Wrong user rejected
+        assert!(build_post_ota_reapply_requests(&snap, &dev, 10, &live).is_err());
+
+        let prop = build_post_ota_reapply_requests(&snap, &dev, 0, &live).unwrap();
+        assert!(prop.ota_fingerprint_changed);
+        assert_eq!(prop.reapply_requests.len(), 1);
+        assert_eq!(prop.reapply_requests[0].action, PackageAction::Disable);
     }
 }

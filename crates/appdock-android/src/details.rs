@@ -113,6 +113,16 @@ pub struct PackageDetails {
     pub has_accessibility_service: bool,
     #[serde(default)]
     pub has_notification_listener: bool,
+    #[serde(default)]
+    pub uses_libraries: Vec<String>,
+    #[serde(default)]
+    pub uses_optional_libraries: Vec<String>,
+    #[serde(default)]
+    pub uses_static_libraries: Vec<String>,
+    #[serde(default)]
+    pub shared_user_id: Option<String>,
+    #[serde(default)]
+    pub overlay_target: Option<String>,
 }
 
 /// Inspects a single validated `package_id` for `user_id` using 1 read-only round-trip
@@ -356,6 +366,14 @@ pub fn parse_dumpsys_package(
         Runtime,
     }
 
+    #[derive(Clone, Copy)]
+    enum LibSec {
+        None,
+        Uses,
+        Optional,
+        Static,
+    }
+
     apk_paths.sort();
     apk_paths.dedup();
     let apk_paths_hash = compute_apk_paths_hash(&apk_paths);
@@ -380,8 +398,14 @@ pub fn parse_dumpsys_package(
     let mut has_vpn_service = false;
     let mut has_accessibility_service = false;
     let mut has_notification_listener = false;
+    let mut uses_libraries: Vec<String> = Vec::new();
+    let mut uses_optional_libraries: Vec<String> = Vec::new();
+    let mut uses_static_libraries: Vec<String> = Vec::new();
+    let mut shared_user_id: Option<String> = None;
+    let mut overlay_target: Option<String> = None;
 
     let mut perm_sec = PermSec::None;
+    let mut lib_sec = LibSec::None;
     let mut in_target_user_block = false;
     let user_prefix = format!("User {user_id}:");
     // Only inspect the active `Packages:` section (avoid picking up stale `Hidden system packages:`
@@ -411,9 +435,11 @@ pub fn parse_dumpsys_package(
 
         if t == "requested permissions:" {
             perm_sec = PermSec::Requested;
+            lib_sec = LibSec::None;
             continue;
         } else if t == "install permissions:" {
             perm_sec = PermSec::Install;
+            lib_sec = LibSec::None;
             continue;
         } else if t == "runtime permissions:" {
             perm_sec = if in_target_user_block {
@@ -421,12 +447,52 @@ pub fn parse_dumpsys_package(
             } else {
                 PermSec::None
             };
+            lib_sec = LibSec::None;
+            continue;
+        } else if t == "usesLibraries:" {
+            lib_sec = LibSec::Uses;
+            perm_sec = PermSec::None;
+            continue;
+        } else if t == "usesOptionalLibraries:" {
+            lib_sec = LibSec::Optional;
+            perm_sec = PermSec::None;
+            continue;
+        } else if t == "usesStaticLibraries:" {
+            lib_sec = LibSec::Static;
+            perm_sec = PermSec::None;
             continue;
         } else if t.starts_with("User ") && t.contains(':') {
             in_target_user_block = t.starts_with(&user_prefix);
             perm_sec = PermSec::None;
+            lib_sec = LibSec::None;
         } else if t.ends_with(':') && !t.contains("granted=") {
             perm_sec = PermSec::None;
+            lib_sec = LibSec::None;
+        }
+
+        if !matches!(lib_sec, LibSec::None) {
+            if t.is_empty() || t.contains('=') {
+                lib_sec = LibSec::None;
+            } else {
+                let lib_name = t
+                    .split_whitespace()
+                    .next()
+                    .unwrap_or("")
+                    .trim_end_matches(':');
+                if !lib_name.is_empty() && lib_name.contains('.') {
+                    let target_vec = match lib_sec {
+                        LibSec::Uses => &mut uses_libraries,
+                        LibSec::Optional => &mut uses_optional_libraries,
+                        LibSec::Static => &mut uses_static_libraries,
+                        LibSec::None => unreachable!(),
+                    };
+                    if !target_vec.iter().any(|l| l == lib_name) {
+                        target_vec.push(lib_name.to_string());
+                    }
+                    continue;
+                }
+                lib_sec = LibSec::None;
+            }
         }
 
         match perm_sec {
@@ -529,6 +595,38 @@ pub fn parse_dumpsys_package(
             && let Some(v) = t.strip_prefix("codePath=")
         {
             code_path = Some(v.trim().to_string());
+        } else if shared_user_id.is_none()
+            && t.starts_with("sharedUser=SharedUserSetting{")
+            && let Some(inner) = t
+                .strip_prefix("sharedUser=SharedUserSetting{")
+                .and_then(|s| s.strip_suffix('}'))
+            && let Some(name_and_uid) = inner.split_whitespace().nth(1)
+        {
+            // Format: `sharedUser=SharedUserSetting{1a2b3c android.uid.system/1000}`
+            let clean = name_and_uid
+                .split('/')
+                .next()
+                .unwrap_or(name_and_uid)
+                .trim();
+            if !clean.is_empty() {
+                shared_user_id = Some(clean.to_string());
+            }
+        } else if shared_user_id.is_none()
+            && let Some(v) = t.strip_prefix("sharedUserId=")
+        {
+            let clean = v.trim();
+            if !clean.is_empty() && clean != "0" && clean != "null" {
+                shared_user_id = Some(clean.to_string());
+            }
+        } else if overlay_target.is_none()
+            && let Some(v) = t
+                .strip_prefix("overlayTarget=")
+                .or_else(|| t.strip_prefix("targetPackage="))
+        {
+            let clean = v.split_whitespace().next().unwrap_or("").trim();
+            if !clean.is_empty() && clean != "null" {
+                overlay_target = Some(clean.to_string());
+            }
         } else if t.starts_with("pkgFlags=[") || t.starts_with("flags=[") {
             if t.contains("SYSTEM") {
                 is_system_flag = true;
@@ -559,6 +657,9 @@ pub fn parse_dumpsys_package(
     install_permissions.sort();
     denied_permissions.sort();
     runtime_permissions.sort_by(|a, b| a.name.cmp(&b.name));
+    uses_libraries.sort();
+    uses_optional_libraries.sort();
+    uses_static_libraries.sort();
 
     PackageDetails {
         package_id: package_id.clone(),
@@ -588,6 +689,11 @@ pub fn parse_dumpsys_package(
         has_vpn_service,
         has_accessibility_service,
         has_notification_listener,
+        uses_libraries,
+        uses_optional_libraries,
+        uses_static_libraries,
+        shared_user_id,
+        overlay_target,
     }
 }
 
@@ -624,6 +730,7 @@ pub fn compute_apk_paths_hash(sorted_paths: &[String]) -> String {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
 
@@ -694,5 +801,35 @@ Hidden system packages:
         assert_eq!(parse_standby_bucket("10"), Some(StandbyBucket::Active));
         assert_eq!(parse_standby_bucket("45"), Some(StandbyBucket::Restricted));
         assert_eq!(parse_standby_bucket("50"), Some(StandbyBucket::Never));
+    }
+
+    #[test]
+    fn parses_libraries_shared_user_and_overlay_target() {
+        let dumpsys = "\
+Packages:
+  Package [com.vendor.theme.overlay] (1234):
+    sharedUser=SharedUserSetting{abcd com.vendor.shared/10123}
+    overlayTarget=com.android.systemui
+    usesLibraries:
+      org.apache.http.legacy
+    usesOptionalLibraries:
+      androidx.window.extensions
+    usesStaticLibraries:
+      com.google.android.trichromelibrary version:609900003
+    versionCode=10 minSdk=29 targetSdk=34
+";
+        let pid = PackageId::parse("com.vendor.theme.overlay").unwrap();
+        let d = parse_dumpsys_package(&pid, 0, dumpsys, vec![]);
+        assert_eq!(d.shared_user_id.as_deref(), Some("com.vendor.shared"));
+        assert_eq!(d.overlay_target.as_deref(), Some("com.android.systemui"));
+        assert_eq!(d.uses_libraries, vec!["org.apache.http.legacy".to_string()]);
+        assert_eq!(
+            d.uses_optional_libraries,
+            vec!["androidx.window.extensions".to_string()]
+        );
+        assert_eq!(
+            d.uses_static_libraries,
+            vec!["com.google.android.trichromelibrary".to_string()]
+        );
     }
 }

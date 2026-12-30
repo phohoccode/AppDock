@@ -283,6 +283,13 @@ export function formatControlLabel(raw: string, lang: Language): string {
   if (s === 'ClearCache') {
     return t(lang, 'Clear App Cache', 'Xóa bộ nhớ tạm');
   }
+  if (s === 'AllowRestrictedSettings') {
+    return t(
+      lang,
+      'Allow Restricted Settings (Android 13+)',
+      'Mở khóa Cài đặt bị hạn chế (Android 13+)',
+    );
+  }
   const grantMatch = s.match(/^GrantPerm:(.+)$/i);
   if (grantMatch) {
     const perm = formatPermission(grantMatch[1].trim(), lang).label;

@@ -4,6 +4,34 @@ All notable changes to **AppDock** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added — Intelligent Android Management (Phases 1–4)
+- **Tamed Mode (`Gentle`, `Balanced`, `Aggressive`) & Exact Baseline Untame (`appdock-safety`, `appdock-core`, `appdock-store`, `ui`):**
+  - Checks SDK & ROM capabilities (`am set-standby-bucket`, `Restricted` bucket on SDK 30+ with `Rare` fallback, `RUN_ANY_IN_BACKGROUND` vs `RUN_IN_BACKGROUND`, `POST_NOTIFICATION`, `START_FOREGROUND`) and enforces protection of Hard Blocklist, MDM, active/last Launcher, IME, WebView, Dialer, SMS, Active Settings, TV Core services, and Accessibility/VPN services across every tame level.
+  - Requires explicit acknowledgment with dedicated warnings for `Aggressive` mode.
+  - Persists exact pre-tame `AppOps`, `RuntimePermissions`, and `StandbyBucket` baselines in SQLite WAL schema v2 (`tame_baselines`) without overwriting original baselines when switching tame levels; `Untame` restores exact saved baseline values (never defaulting blindly to `Default`/`Active`), preserves external drift, and retains unresolved items on partial failure.
+- **Standalone Restricted Settings Unlock (`ControlAction::AllowRestrictedSettings`):**
+  - Independent SDK 33+ action gated by `validate_control_plan` with mandatory security warning and explicit confirmation (`requires_expert_ack`), never bundled into Tamed Mode or auto-executed.
+- **Lazy Dependency Analyzer (`appdock-android`, `appdock-core`, `ui`):**
+  - Extracts `usesLibraries`, `usesOptionalLibraries`, `usesStaticLibraries`, `sharedUserId`, and `overlayTarget` from existing `dumpsys package` output without extra ADB round-trips.
+  - Classifies edges strictly into `ConfirmedDependency`, `PotentialDependency` (explicitly keeping `sharedUserId` as potential coupling only), and `Unknown`, feeding confirmed dependents into `DryRunPlanner` / `SafetyEngine`.
+- **OEM Smart Assistant (`appdock-core`, `ui`):**
+  - Provides ROM-specific advisories (`HyperOS/MIUI`, `ColorOS/RealmeUI/OxygenOS`, `OneUI`, `Android TV`) and translates recent vendor lock/permission errors (`MANAGE_APP_OPS_MODES`, `DELETE_FAILED_USER_RESTRICTED`, `SecurityException`) into actionable steps gated through `DryRunPlanner` / `Tamed Mode`.
+- **Post-Debloat Health Check (`appdock-core`, `ui`):**
+  - Evaluates Launcher, Keyboard (IME), WebView, PackageInstaller, DownloadManager, Telephony roles, Browser, and TV core services with `Healthy`, `Warning`, `Critical`, `Unknown`, and `Unsupported` statuses — separating package enabled state from live runtime capability (explicitly reporting runtime FCM/notification delivery as `Unknown` rather than claiming live delivery from GMS package state).
+- **Smart Rollback & Binary-Search Culprit Finder (`appdock-store`, `appdock-core`, `ui`):**
+  - Persists bisect sessions in SQLite WAL schema v2 (`bisect_sessions`), supporting multiple culprits, flaky/intermittent results (`Inconclusive`), durable pause/cancel/resume, and explicit user-reviewed plans before re-disabling cleared packages.
+- **Pre-OTA Restore & Post-OTA Re-apply (`appdock-core`, `ui`):**
+  - Captures `Pre-OTA Checkpoint` snapshots with `build_fingerprint`, generates safety-gated restore plans prior to OS updates, and re-validates Post-OTA re-apply against the live ROM, `user_id`, and `SafetyEngine` as a brand-new sealed `ValidatedExecutionPlan`.
+- **Multi-Profile Audit & Android TV Launcher Wizard (`appdock-core`, `ui`):**
+  - Audits accessible user profiles (`Owner`, `WorkProfile`, `Guest`, `CloneOrDualApp`) strictly within each `(physical_serial, user_id)` scope without unlocking locked profiles or synchronizing mutations across users.
+  - Adds a 4-step Android TV Launcher Wizard verifying an enabled alternative launcher is active Home and TV protections are verified before allowing a reversible `Disable` plan for the stock launcher.
+
+### Verification Status
+- Verified via workspace formatting, Clippy (`-D warnings`), Rust unit & Mock ADB integration tests, `cargo deny check`, React TypeScript typecheck, Vitest (`49` tests), and Vite production build.
+- **Pending Real-Device Verification:** All 8 Intelligent Android Management features (plus physical Android TV / Tablet flows) have **not yet been verified with mutations on physical device hardware** (connected OPPO phone remained unmutated / read-only).
+
 ## [1.2.0] - 2026-12-30
 
 ### Highlights

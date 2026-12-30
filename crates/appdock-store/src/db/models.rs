@@ -201,3 +201,29 @@ pub struct JournalItemRecord {
 pub struct JournalPruneStats {
     pub deleted_operations: usize,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TameBaselineRecord {
+    pub physical_serial: String,
+    pub user_id: u32,
+    pub package_id: String,
+    pub current_tame_level: String,
+    pub baseline_standby_bucket: Option<String>,
+    pub baseline_app_ops_json: String,
+    pub baseline_permissions_json: String,
+    pub applied_actions_json: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BisectSessionRecord {
+    pub session_id: String,
+    pub physical_serial: String,
+    pub user_id: u32,
+    pub source_op_id: String,
+    pub status: String,
+    pub state_json: String,
+    pub created_at: String,
+    pub updated_at: String,
+}

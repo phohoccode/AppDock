@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { RotateCcw, ShieldCheck, X } from 'lucide-react';
+import { RotateCcw, SearchCheck, ShieldCheck, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { desktopApi } from '../api/tauri';
 import { actionLabel, formatFriendlyDate, historyActionLabel, t } from '../lib/i18n';
 import { INSTANT_TRANSITION, SPRING_SHEET, TRANSITION_FAST_FADE } from '../lib/motion';
 import { useFocusTrap } from '../lib/useFocusTrap';
 import { useAppStore } from '../store/useAppStore';
-import type { ActionItemInput } from '../types/ipc';
+import type { ActionItemInput, BisectViewDto, SnapshotDto } from '../types/ipc';
 import { AppIcon } from './AppIcon';
 import { AppleButton, AppleIconButton, PillBadge, SegmentedControl } from './AppleControls';
 
@@ -31,12 +31,18 @@ export function RecoverySheet({
   const activeUndo = useAppStore((s) => s.activeUndoProposal);
   const setActiveUndo = useAppStore((s) => s.setActiveUndoProposal);
   const batchRunning = useAppStore((s) => s.batchProgress.running);
+  const safetyMode = useAppStore((s) => s.safetyMode);
+  const setDryRunReport = useAppStore((s) => s.setDryRunReport);
   const reduced = useAppStore((s) => s.reducedEffects);
   const pushToast = useAppStore((s) => s.pushToast);
 
   const [subTab, setSubTab] = useState<RecoverySubTab>('removed');
   const [expandedOps, setExpandedOps] = useState<Record<string, boolean>>({});
   const [showAllRemoved, setShowAllRemoved] = useState(false);
+  const [bisectSessions, setBisectSessions] = useState<BisectViewDto[]>([]);
+  const [activeBisect, setActiveBisect] = useState<BisectViewDto | null>(null);
+  const [preOtaSnaps, setPreOtaSnaps] = useState<SnapshotDto[]>([]);
+  const [otaBusy, setOtaBusy] = useState(false);
 
   const sheetRef = useRef<HTMLDivElement>(null);
   useFocusTrap(sheetRef, open);
@@ -46,13 +52,28 @@ export function RecoverySheet({
     (r) => r.state === 'uninstalledForUser' && r.origin !== 'user',
   );
 
-  // Pick the most relevant initial sub-tab when opening
+  // Pick the most relevant initial sub-tab and load durable bisect / Pre-OTA state when opening
   useEffect(() => {
     if (!open) return;
     if (removedSystem.length > 0) setSubTab('removed');
     else if (historyOperations.length > 0) setSubTab('history');
     else setSubTab('removed');
-  }, [open]);
+
+    if (hasDev) {
+      void desktopApi
+        .listCulpritBisectSessions()
+        .then((list) => {
+          setBisectSessions(list);
+          const cur = list.find((b) => b.session.status === 'active') ?? list[0] ?? null;
+          setActiveBisect(cur);
+        })
+        .catch(() => undefined);
+      void desktopApi
+        .listPreOtaSnapshots()
+        .then((snaps) => setPreOtaSnaps(snaps))
+        .catch(() => undefined);
+    }
+  }, [open, hasDev]);
 
   useEffect(() => {
     if (!open) return;
@@ -81,6 +102,59 @@ export function RecoverySheet({
       setActiveUndo(prop);
     } catch (e) {
       pushToast({ level: 'error', en: String(e), vi: String(e) });
+    }
+  };
+
+  const handleStartBisect = async (opId: string) => {
+    try {
+      const view = await desktopApi.startCulpritBisect(opId);
+      setActiveBisect(view);
+      setBisectSessions((prev) => [view, ...prev.filter((b) => b.session.sessionId !== view.session.sessionId)]);
+    } catch (e) {
+      pushToast({ level: 'error', en: String(e), vi: String(e) });
+    }
+  };
+
+  const handleAdvanceBisect = async (verdict: 'fixed' | 'stillBroken' | 'inconclusive') => {
+    if (!activeBisect) return;
+    try {
+      const view = await desktopApi.advanceCulpritBisect(activeBisect.session.sessionId, verdict);
+      setActiveBisect(view);
+    } catch (e) {
+      pushToast({ level: 'error', en: String(e), vi: String(e) });
+    }
+  };
+
+  const handlePreparePreOta = async (mode: 'otaCriticalOnly' | 'allDebloatedSystem') => {
+    if (otaBusy) return;
+    setOtaBusy(true);
+    try {
+      const res = await desktopApi.preparePreOtaRestore(mode, safetyMode);
+      setDryRunReport(res.dryRun);
+    } catch (e) {
+      pushToast({ level: 'error', en: String(e), vi: String(e) });
+    } finally {
+      setOtaBusy(false);
+    }
+  };
+
+  const handlePreviewPostOta = async (snapshotId: string) => {
+    if (otaBusy) return;
+    setOtaBusy(true);
+    try {
+      const res = await desktopApi.previewPostOtaReapply(snapshotId, safetyMode, true);
+      if (res.otaFingerprintChanged) {
+        pushToast({
+          level: 'info',
+          en: 'ROM update detected. Review the newly validated re-apply plan carefully.',
+          vi: 'Phát hiện máy vừa cập nhật ROM mới. Vui lòng xem kỹ kế hoạch áp dụng lại đã được Safety Engine kiểm tra.',
+        });
+      }
+      setDryRunReport(res.dryRun);
+    } catch (e) {
+      pushToast({ level: 'error', en: String(e), vi: String(e) });
+    } finally {
+      setOtaBusy(false);
     }
   };
 
@@ -171,6 +245,160 @@ export function RecoverySheet({
 
             {/* Scrollable Flat Content */}
             <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4 flex flex-col gap-4">
+              {/* Active Smart Rollback & Culprit Finder (Binary Search) */}
+              {activeBisect && (
+                <div className="rounded-[var(--radius-panel)] bg-[var(--bg-elevated)] border border-[var(--border)] px-3.5 py-3 flex flex-col gap-2 text-[13px]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <SearchCheck size={15} className="text-[var(--accent)]" />
+                      <span className="font-semibold text-[var(--text-primary)]">
+                        {t(lang, 'Culprit Finder (Smart Rollback)', 'Tìm gói gây lỗi (Smart Rollback)')}
+                      </span>
+                      <PillBadge
+                        label={
+                          activeBisect.session.status === 'active'
+                            ? t(lang, 'Active', 'Đang tìm')
+                            : activeBisect.session.status === 'cancelled'
+                              ? t(lang, 'Paused', 'Tạm dừng')
+                              : t(lang, 'Completed', 'Hoàn tất')
+                        }
+                        tone={
+                          activeBisect.session.status === 'completed'
+                            ? 'success'
+                            : activeBisect.session.status === 'cancelled'
+                              ? 'warning'
+                              : 'accent'
+                        }
+                      />
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      {activeBisect.session.status === 'active' && (
+                        <AppleButton
+                          variant="secondary"
+                          size="compact"
+                          onClick={() =>
+                            void desktopApi
+                              .cancelCulpritBisect(activeBisect.session.sessionId)
+                              .then(setActiveBisect)
+                          }
+                        >
+                          {t(lang, 'Pause', 'Tạm dừng')}
+                        </AppleButton>
+                      )}
+                      {activeBisect.session.status === 'cancelled' && (
+                        <AppleButton
+                          variant="primary"
+                          size="compact"
+                          onClick={() =>
+                            void desktopApi
+                              .resumeCulpritBisect(activeBisect.session.sessionId)
+                              .then(setActiveBisect)
+                          }
+                        >
+                          {t(lang, 'Resume', 'Tiếp tục')}
+                        </AppleButton>
+                      )}
+                      <AppleIconButton
+                        size="sm"
+                        aria-label={t(lang, 'Close culprit panel', 'Đóng bảng tìm lỗi')}
+                        onClick={() => setActiveBisect(null)}
+                      >
+                        <X size={13} />
+                      </AppleIconButton>
+                    </div>
+                  </div>
+                  <p className="type-footnote text-[var(--text-muted)]">
+                    {lang === 'vi' ? activeBisect.session.noteVi : activeBisect.session.noteEn}
+                  </p>
+                  {activeBisect.session.confirmedCulprits.length > 0 && (
+                    <div className="text-[12.5px] text-[var(--danger)] font-medium">
+                      {t(lang, 'Confirmed culprit(s)', 'Thủ phạm đã xác định')}:{' '}
+                      <span className="font-mono-code">
+                        {activeBisect.session.confirmedCulprits.join(', ')}
+                      </span>
+                    </div>
+                  )}
+                  {activeBisect.session.inconclusiveSuspects.length > 0 && (
+                    <div className="text-[12px] text-[var(--text-muted)]">
+                      {t(lang, 'Inconclusive / flaky', 'Chưa rõ / chập chờn')}:{' '}
+                      <span className="font-mono-code">
+                        {activeBisect.session.inconclusiveSuspects.join(', ')}
+                      </span>
+                    </div>
+                  )}
+                  {activeBisect.session.status === 'active' && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                      {activeBisect.probeRestoreItems.length > 0 && (
+                        <AppleButton
+                          variant="primary"
+                          size="compact"
+                          disabled={batchRunning}
+                          onClick={() => onRequestDryRun(activeBisect.probeRestoreItems)}
+                        >
+                          {t(
+                            lang,
+                            `Restore Probe (${activeBisect.probeRestoreItems.length})`,
+                            `Khôi phục nhóm thử (${activeBisect.probeRestoreItems.length})`,
+                          )}
+                        </AppleButton>
+                      )}
+                      <AppleButton
+                        variant="secondary"
+                        size="compact"
+                        onClick={() => void handleAdvanceBisect('fixed')}
+                      >
+                        {t(lang, 'Fixed', 'Đã hết lỗi')}
+                      </AppleButton>
+                      <AppleButton
+                        variant="secondary"
+                        size="compact"
+                        onClick={() => void handleAdvanceBisect('stillBroken')}
+                      >
+                        {t(lang, 'Still Broken', 'Vẫn lỗi')}
+                      </AppleButton>
+                      <AppleButton
+                        variant="secondary"
+                        size="compact"
+                        onClick={() => void handleAdvanceBisect('inconclusive')}
+                      >
+                        {t(lang, 'Inconclusive', 'Chưa chắc chắn')}
+                      </AppleButton>
+                    </div>
+                  )}
+                  {activeBisect.session.status === 'completed' && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                      {activeBisect.session.pendingGroups.length > 0 && (
+                        <AppleButton
+                          variant="secondary"
+                          size="compact"
+                          onClick={() =>
+                            void desktopApi
+                              .continueCulpritBisectMulti(activeBisect.session.sessionId)
+                              .then(setActiveBisect)
+                          }
+                        >
+                          {t(lang, 'Find Additional Culprit', 'Tìm thêm thủ phạm khác')}
+                        </AppleButton>
+                      )}
+                      {activeBisect.reapplyInnocentItems.length > 0 && (
+                        <AppleButton
+                          variant="primary"
+                          size="compact"
+                          disabled={batchRunning}
+                          onClick={() => onRequestDryRun(activeBisect.reapplyInnocentItems)}
+                        >
+                          {t(
+                            lang,
+                            `Review Re-disable Innocent (${activeBisect.reapplyInnocentItems.length})`,
+                            `Xem lại & tắt gói vô can (${activeBisect.reapplyInnocentItems.length})`,
+                          )}
+                        </AppleButton>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Dismissible Active Undo Banner */}
               {activeUndo && (
                 <div className="rounded-[var(--radius-panel)] bg-[var(--accent-soft)] border border-[color-mix(in_srgb,var(--accent)_28%,transparent)] px-3.5 py-3 flex flex-col gap-2">
@@ -350,24 +578,36 @@ export function RecoverySheet({
                               </span>
                             </div>
 
-                            <AppleButton
-                              variant="secondary"
-                              size="compact"
-                              disabled={!op.hasReversible}
-                              title={
-                                op.hasReversible
-                                  ? undefined
-                                  : t(
-                                      lang,
-                                      'Removed user apps cannot be restored automatically.',
-                                      'Ứng dụng người dùng đã gỡ không thể tự động hoàn tác.',
-                                    )
-                              }
-                              icon={<RotateCcw size={13} className="text-[var(--text-muted)]" />}
-                              onClick={() => void handleUndoOp(op.opId)}
-                            >
-                              {t(lang, 'Undo', 'Hoàn tác')}
-                            </AppleButton>
+                            <div className="flex items-center gap-1.5">
+                              {op.hasReversible && op.items.length >= 2 && (
+                                <AppleButton
+                                  variant="secondary"
+                                  size="compact"
+                                  icon={<SearchCheck size={13} className="text-[var(--accent)]" />}
+                                  onClick={() => void handleStartBisect(op.opId)}
+                                >
+                                  {t(lang, 'Find Culprit', 'Tìm gói lỗi')}
+                                </AppleButton>
+                              )}
+                              <AppleButton
+                                variant="secondary"
+                                size="compact"
+                                disabled={!op.hasReversible}
+                                title={
+                                  op.hasReversible
+                                    ? undefined
+                                    : t(
+                                        lang,
+                                        'Removed user apps cannot be restored automatically.',
+                                        'Ứng dụng người dùng đã gỡ không thể tự động hoàn tác.',
+                                      )
+                                }
+                                icon={<RotateCcw size={13} className="text-[var(--text-muted)]" />}
+                                onClick={() => void handleUndoOp(op.opId)}
+                              >
+                                {t(lang, 'Undo', 'Hoàn tác')}
+                              </AppleButton>
+                            </div>
                           </div>
 
                           <ul className="flex flex-col gap-1 text-[13.5px] text-[var(--text-muted)]">
@@ -416,6 +656,82 @@ export function RecoverySheet({
                     })}
                   </div>
                 ))}
+
+              {/* Pre-OTA Restore & Post-OTA Re-apply */}
+              {hasDev && (
+                <div className="pt-3 border-t border-[var(--hairline)] flex flex-col gap-2 text-[13px]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="font-semibold text-[var(--text-primary)]">
+                        {t(lang, 'System Update (OTA) Lifecycle', 'Chuẩn bị Cập nhật Hệ thống (OTA)')}
+                      </div>
+                      <p className="type-footnote text-[var(--text-muted)]">
+                        {t(
+                          lang,
+                          'Save a Pre-OTA checkpoint, temporarily restore OTA-critical apps, and safely re-validate after updating.',
+                          'Lưu điểm kiểm tra trước OTA, khôi phục tạm gói hệ thống cần cho cập nhật, và kiểm tra lại với Safety Engine sau khi lên đời.',
+                        )}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <AppleButton
+                        variant="secondary"
+                        size="compact"
+                        disabled={otaBusy || batchRunning}
+                        onClick={() => void handlePreparePreOta('otaCriticalOnly')}
+                      >
+                        {t(lang, 'Pre-OTA (Critical)', 'Trước OTA (Thiết yếu)')}
+                      </AppleButton>
+                      <AppleButton
+                        variant="secondary"
+                        size="compact"
+                        disabled={otaBusy || batchRunning}
+                        onClick={() => void handlePreparePreOta('allDebloatedSystem')}
+                      >
+                        {t(lang, 'Pre-OTA (Restore All)', 'Trước OTA (Khôi phục hết)')}
+                      </AppleButton>
+                    </div>
+                  </div>
+                  {preOtaSnaps.length > 0 && (
+                    <div className="flex flex-col gap-1.5 pt-1">
+                      {preOtaSnaps.slice(0, 3).map((s) => (
+                        <div
+                          key={s.snapshotId}
+                          className="rounded-[var(--radius-inner)] bg-[var(--bg-elevated)] border border-[var(--border)] px-3 py-2 flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-medium text-[var(--text-primary)] truncate">
+                              {lang === 'vi' ? s.labelVi : s.labelEn}
+                            </div>
+                            <div className="text-[11.5px] text-[var(--text-muted)]">
+                              {formatFriendlyDate(s.createdAt, lang)}
+                            </div>
+                          </div>
+                          <AppleButton
+                            variant="primary"
+                            size="compact"
+                            disabled={otaBusy || batchRunning}
+                            onClick={() => void handlePreviewPostOta(s.snapshotId)}
+                          >
+                            {t(lang, 'Post-OTA Re-apply', 'Áp dụng lại sau OTA')}
+                          </AppleButton>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+              {bisectSessions.length > 1 && !activeBisect && (
+                <div className="text-[12px] text-[var(--text-muted)]">
+                  <button
+                    type="button"
+                    className="underline cursor-pointer"
+                    onClick={() => setActiveBisect(bisectSessions[0])}
+                  >
+                    {t(lang, 'Resume previous culprit search', 'Mở lại phiên tìm lỗi gần nhất')}
+                  </button>
+                </div>
+              )}
             </div>
           </motion.div>
         </div>

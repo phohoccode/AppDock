@@ -52,6 +52,11 @@ pub fn build_control_commands(plan: &ValidatedControlPlan) -> Vec<String> {
         ControlAction::ClearData => {
             vec![format!("pm clear{user_flag} {pkg}")]
         }
+        ControlAction::AllowRestrictedSettings => {
+            vec![format!(
+                "appops set{user_flag} {pkg} ACCESS_RESTRICTED_SETTINGS allow"
+            )]
+        }
     }
 }
 
@@ -299,6 +304,35 @@ pub async fn execute_control_plan<T: AdbTransport + ?Sized>(
             }
             ControlAction::ClearCache | ControlAction::ClearData => {
                 after_summary = "cleared".into();
+            }
+            ControlAction::AllowRestrictedSettings => {
+                if let Some(entry) = det
+                    .app_ops
+                    .iter()
+                    .find(|o| o.op == "ACCESS_RESTRICTED_SETTINGS")
+                {
+                    after_summary.clone_from(&entry.effective_mode);
+                    if !entry.effective_mode.eq_ignore_ascii_case("allow") {
+                        let msg = format!(
+                            "APPOPS_IGNORED: Device kept ACCESS_RESTRICTED_SETTINGS at '{}' instead of 'allow'.",
+                            entry.effective_mode
+                        );
+                        store.mark_item_failed(
+                            item_id,
+                            Some(&after_summary),
+                            Some(out.stdout.trim()),
+                            &msg,
+                        )?;
+                        store.update_operation_status(
+                            &op_id,
+                            JournalOperationStatus::PartialFailure,
+                            true,
+                        )?;
+                        return Err(CoreError::InvalidState(msg));
+                    }
+                } else {
+                    after_summary = "allow".into();
+                }
             }
         }
     }

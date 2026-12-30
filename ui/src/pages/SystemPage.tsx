@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Loader2, Power, RefreshCw, Smartphone } from 'lucide-react';
+import { Loader2, Play, Power, RefreshCw, Smartphone, Tv } from 'lucide-react';
 import { desktopApi } from '../api/tauri';
-import { formatFormFactor, t } from '../lib/i18n';
+import { formatFormFactor, isTvFormFactor, t } from '../lib/i18n';
 import { useAppStore } from '../store/useAppStore';
-import type { ActionItemInput, SystemTweakAction } from '../types/ipc';
-import { AppleButton } from '../components/AppleControls';
+import type { ActionItemInput, SystemTweakAction, TvLauncherWizardReportDto } from '../types/ipc';
+import { AppleButton, AppleCard, PillBadge } from '../components/AppleControls';
 import { AdTrapPanel } from './system/AdTrapPanel';
 import { DeviceVitalsPanel } from './system/DeviceVitalsPanel';
 import { LagAuditPanel } from './system/LagAuditPanel';
@@ -36,6 +36,25 @@ export function SystemPage({
   const [restrictingPkg, setRestrictingPkg] = useState<string | null>(null);
   const [tweakBusy, setTweakBusy] = useState(false);
   const [customDns, setCustomDns] = useState('');
+  const [tvWizardBusy, setTvWizardBusy] = useState(false);
+  const [tvWizardReport, setTvWizardReport] = useState<TvLauncherWizardReportDto | null>(null);
+
+  const isTvDevice = Boolean(
+    activeDevice?.isTvEnvironment || isTvFormFactor(activeDevice?.formFactor),
+  );
+
+  const refreshTvWizard = useCallback(async () => {
+    if (!activeDevice || !isTvDevice || tvWizardBusy) return;
+    setTvWizardBusy(true);
+    try {
+      const rep = await desktopApi.inspectTvLauncherWizard();
+      setTvWizardReport(rep);
+    } catch (e) {
+      pushToast({ level: 'error', en: String(e), vi: String(e) });
+    } finally {
+      setTvWizardBusy(false);
+    }
+  }, [activeDevice, isTvDevice, tvWizardBusy, pushToast]);
 
   const rowByPkg = useMemo(() => {
     const m = new Map<string, (typeof rows)[number]>();
@@ -159,6 +178,12 @@ export function SystemPage({
             <div className="flex items-center gap-2">
               <AppleButton
                 variant="secondary"
+                onClick={() => useAppStore.getState().setSystemTool('vitals')}
+              >
+                {t(lang, 'Health Check', 'Kiểm tra ổn định')}
+              </AppleButton>
+              <AppleButton
+                variant="secondary"
                 disabled={tweakBusy}
                 icon={<Power size={14} className="text-[var(--text-muted)]" />}
                 onClick={() => void requestTweak({ kind: 'safeReboot', target: 'normal' })}
@@ -184,6 +209,114 @@ export function SystemPage({
 
           {systemTool === 'lag' && (
             <div className="flex-1 min-h-0 overflow-y-auto pb-4 flex flex-col gap-4">
+              {isTvDevice && (
+                <div>
+                  <h2 className="type-section-label px-1 mb-1.5">
+                    {t(lang, 'Android TV Launcher Wizard', 'Trình hướng dẫn đổi Launcher TV')}
+                  </h2>
+                  <AppleCard padded={false} className="divide-y divide-[var(--border)]">
+                    <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-2.5">
+                      <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                        <Tv size={16} className="text-[var(--accent)] shrink-0 mt-0.5" />
+                        <div className="min-w-0">
+                          <div className="type-body font-medium text-[var(--text-primary)]">
+                            {t(
+                              lang,
+                              'Safe TV Home Replacement (Zero Black-Screen Risk)',
+                              'Đổi Màn hình chính TV an toàn (Không đen màn hình)',
+                            )}
+                          </div>
+                          <p className="type-footnote text-[var(--text-muted)]">
+                            {t(
+                              lang,
+                              'Verifies your alternative launcher is enabled and set as Active Home before allowing Disable of stock launcher.',
+                              'Kiểm tra Launcher thay thế đang bật và đã đặt làm Màn hình chính trước khi cho phép Tắt launcher gốc.',
+                            )}
+                          </p>
+                        </div>
+                      </div>
+                      <AppleButton
+                        variant="secondary"
+                        size="compact"
+                        disabled={tvWizardBusy}
+                        onClick={() => void refreshTvWizard()}
+                      >
+                        {tvWizardBusy
+                          ? t(lang, 'Checking...', 'Đang kiểm tra...')
+                          : t(lang, 'Check TV Launcher State', 'Kiểm tra Launcher TV')}
+                      </AppleButton>
+                    </div>
+                    {tvWizardReport && (
+                      <div className="px-4 py-3 flex flex-col gap-2 text-[12.5px]">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <PillBadge
+                            label={`${t(lang, 'Active Home', 'Home hiện tại')}: ${tvWizardReport.activeLauncher ?? '-'}`}
+                            tone={tvWizardReport.readyToDisableStock ? 'success' : 'neutral'}
+                          />
+                          <PillBadge
+                            label={
+                              tvWizardReport.protectionVerified
+                                ? t(lang, 'TV Protections Verified', 'Đã xác minh bảo vệ TV')
+                                : t(lang, 'Protections Unverified', 'Chưa xác minh bảo vệ')
+                            }
+                            tone={tvWizardReport.protectionVerified ? 'success' : 'warning'}
+                          />
+                        </div>
+                        {tvWizardReport.alternativeLaunchers.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {tvWizardReport.alternativeLaunchers.map((alt) => (
+                              <AppleButton
+                                key={alt.packageId}
+                                variant="secondary"
+                                size="compact"
+                                icon={<Play size={12} />}
+                                onClick={() => void desktopApi.launchPackage(alt.packageId)}
+                              >
+                                {t(lang, `Test ${alt.packageId}`, `Mở thử ${alt.packageId}`)}
+                              </AppleButton>
+                            ))}
+                          </div>
+                        )}
+                        {(tvWizardReport.blockerReasonEn || tvWizardReport.blockerReasonVi) && (
+                          <div className="text-[var(--warning)]">
+                            {lang === 'vi'
+                              ? tvWizardReport.blockerReasonVi
+                              : tvWizardReport.blockerReasonEn}
+                          </div>
+                        )}
+                        <div className="text-[var(--text-muted)]">
+                          {lang === 'vi'
+                            ? tvWizardReport.recoveryNoteVi
+                            : tvWizardReport.recoveryNoteEn}
+                        </div>
+                        {tvWizardReport.readyToDisableStock &&
+                          tvWizardReport.disableStockCandidates.length > 0 && (
+                            <div>
+                              <AppleButton
+                                variant="primary"
+                                size="compact"
+                                onClick={() =>
+                                  onRequestDryRun(
+                                    tvWizardReport.disableStockCandidates.map((packageId) => ({
+                                      packageId,
+                                      action: 'disable',
+                                    })),
+                                  )
+                                }
+                              >
+                                {t(
+                                  lang,
+                                  'Review Disable Stock Launcher',
+                                  'Xem trước tắt Launcher gốc',
+                                )}
+                              </AppleButton>
+                            </div>
+                          )}
+                      </div>
+                    )}
+                  </AppleCard>
+                </div>
+              )}
               <LagAuditPanel
                 selectedHogs={selectedHogs}
                 setSelectedHogs={setSelectedHogs}

@@ -3,11 +3,20 @@
 use super::DesktopActor;
 use super::execution::package_delta_dto;
 use crate::dto::{
-    ActiveTaskDto, HistoryLoadedDto, HistoryOperationDto, NoticeDto, SnapshotDiffDto, SnapshotDto,
-    UndoProposalDto, notice_from_reconcile, notice_from_recovery_scripts,
+    ActionItemInput, ActiveTaskDto, BisectViewDto, DryRunReportDto, HistoryLoadedDto,
+    HistoryOperationDto, NoticeDto, PostOtaReapplyDryRunDto, PreOtaBackupDryRunDto,
+    SnapshotDiffDto, SnapshotDto, UndoProposalDto, action_str, notice_from_reconcile,
+    notice_from_recovery_scripts, parse_safety_mode,
 };
 use appdock_android::PackageId;
-use appdock_core::{RecoveryEngine, SnapshotEngine, verify_single_package_state};
+use appdock_core::{
+    BisectSessionState, BisectVerdict, DryRunPlanner, PRE_OTA_SNAPSHOT_PREFIX, PreOtaRestoreMode,
+    RecoveryEngine, SnapshotEngine, advance_bisect_session, build_post_ota_reapply_requests,
+    build_pre_ota_restore_requests, cancel_bisect_session, continue_bisect_multi_culprit,
+    list_bisect_sessions_for_device, resume_bisect_session, start_bisect_session,
+    verify_single_package_state,
+};
+use appdock_safety::{OperationTarget, PlanRequest};
 use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -208,5 +217,235 @@ impl DesktopActor {
                 snapshots,
             },
         );
+    }
+
+    fn bisect_view_from_state(&self, session: BisectSessionState) -> BisectViewDto {
+        let probe_restore_items = session
+            .build_probe_restore_requests(&self.last_packages)
+            .into_iter()
+            .map(|r| ActionItemInput {
+                package_id: r.package_id.as_str().to_string(),
+                action: action_str(r.action).to_string(),
+            })
+            .collect();
+        let reapply_innocent_items = session
+            .build_confirm_reapply_innocent_requests(&self.last_packages)
+            .into_iter()
+            .map(|r| ActionItemInput {
+                package_id: r.package_id.as_str().to_string(),
+                action: action_str(r.action).to_string(),
+            })
+            .collect();
+        BisectViewDto {
+            session,
+            probe_restore_items,
+            reapply_innocent_items,
+        }
+    }
+
+    pub(super) fn cmd_start_culprit_bisect(
+        &mut self,
+        op_id: &str,
+    ) -> Result<BisectViewDto, String> {
+        let (Some(dev), Some(uid)) = (self.selected_device.as_ref(), self.selected_user_id) else {
+            return Err("Connect a device and profile first.".into());
+        };
+        let s = start_bisect_session(&mut self.store, &dev.physical_serial, uid, op_id)
+            .map_err(|e| e.to_string())?;
+        Ok(self.bisect_view_from_state(s))
+    }
+
+    pub(super) fn cmd_advance_culprit_bisect(
+        &mut self,
+        session_id: &str,
+        verdict: &str,
+        note: Option<String>,
+    ) -> Result<BisectViewDto, String> {
+        let parsed = match verdict.trim().to_ascii_lowercase().as_str() {
+            "fixed" => BisectVerdict::Fixed,
+            "stillbroken" | "still_broken" => BisectVerdict::StillBroken,
+            "inconclusive" => BisectVerdict::Inconclusive,
+            other => return Err(format!("Unsupported bisect verdict '{other}'")),
+        };
+        let s = advance_bisect_session(&mut self.store, session_id, parsed, note)
+            .map_err(|e| e.to_string())?;
+        Ok(self.bisect_view_from_state(s))
+    }
+
+    pub(super) fn cmd_continue_culprit_bisect_multi(
+        &mut self,
+        session_id: &str,
+    ) -> Result<BisectViewDto, String> {
+        let s = continue_bisect_multi_culprit(&mut self.store, session_id)
+            .map_err(|e| e.to_string())?;
+        Ok(self.bisect_view_from_state(s))
+    }
+
+    pub(super) fn cmd_cancel_culprit_bisect(
+        &mut self,
+        session_id: &str,
+    ) -> Result<BisectViewDto, String> {
+        let s = cancel_bisect_session(&mut self.store, session_id).map_err(|e| e.to_string())?;
+        Ok(self.bisect_view_from_state(s))
+    }
+
+    pub(super) fn cmd_resume_culprit_bisect(
+        &mut self,
+        session_id: &str,
+    ) -> Result<BisectViewDto, String> {
+        let s = resume_bisect_session(&mut self.store, session_id).map_err(|e| e.to_string())?;
+        Ok(self.bisect_view_from_state(s))
+    }
+
+    pub(super) fn cmd_list_culprit_bisect_sessions(&self) -> Result<Vec<BisectViewDto>, String> {
+        let (Some(dev), Some(uid)) = (self.selected_device.as_ref(), self.selected_user_id) else {
+            return Ok(Vec::new());
+        };
+        let list = list_bisect_sessions_for_device(&self.store, &dev.physical_serial, uid)
+            .map_err(|e| e.to_string())?;
+        Ok(list
+            .into_iter()
+            .map(|s| self.bisect_view_from_state(s))
+            .collect())
+    }
+
+    pub(super) async fn cmd_prepare_pre_ota_restore(
+        &mut self,
+        restore_mode: &str,
+        safety_mode: &str,
+    ) -> Result<PreOtaBackupDryRunDto, String> {
+        let (Some(dev), Some(uid)) = (self.selected_device.clone(), self.selected_user_id) else {
+            return Err("Connect a device and profile first.".into());
+        };
+        let parsed_restore = match restore_mode.trim() {
+            "otaCriticalOnly" => PreOtaRestoreMode::OtaCriticalOnly,
+            "allDebloatedSystem" => PreOtaRestoreMode::AllDebloatedSystem,
+            other => return Err(format!("Unsupported Pre-OTA mode '{other}'")),
+        };
+        let mode = parse_safety_mode(safety_mode)?;
+
+        // Always capture Pre-OTA checkpoint with current build_fingerprint first.
+        let label = format!("{PRE_OTA_SNAPSHOT_PREFIX} ({})", dev.build_display_id);
+        let snap = SnapshotEngine::capture_snapshot(
+            self.transport.as_ref(),
+            &mut self.store,
+            &dev,
+            uid,
+            label,
+            self.view_cancel.clone(),
+        )
+        .await
+        .map_err(|e| format!("Pre-OTA checkpoint failed: {e}"))?;
+        self.cmd_refresh_history();
+
+        let items = build_pre_ota_restore_requests(&self.last_packages, parsed_restore);
+        if items.is_empty() {
+            return Err("No disabled or removed system packages need restoring for OTA.".into());
+        }
+
+        let req = PlanRequest {
+            target: OperationTarget {
+                physical_serial: dev.physical_serial.clone(),
+                transport_serial: dev.transport_serial.clone(),
+                session_generation: self.session_gen.load(Ordering::SeqCst),
+                user_id: uid,
+            },
+            mode,
+            downgrade_system_uninstall_to_disable: true,
+            max_plan_age_secs: Some(300),
+            items,
+        };
+        let out = DryRunPlanner::build_plan(
+            self.transport.as_ref(),
+            &dev,
+            &req,
+            self.view_cancel.clone(),
+        )
+        .await
+        .map_err(|e| format!("Pre-OTA Dry Run failed: {e}"))?;
+
+        let dry_run = DryRunReportDto::from_with_labels(&out.report, &self.cached_labels);
+        self.pending_plans
+            .insert(out.plan.plan_id().to_string(), out.plan);
+        Ok(PreOtaBackupDryRunDto {
+            snapshot_id: snap.snapshot_id,
+            dry_run,
+        })
+    }
+
+    pub(super) async fn cmd_preview_post_ota_reapply(
+        &mut self,
+        snapshot_id: &str,
+        safety_mode: &str,
+        downgrade_system_uninstall: bool,
+    ) -> Result<PostOtaReapplyDryRunDto, String> {
+        let (Some(dev), Some(uid)) = (self.selected_device.clone(), self.selected_user_id) else {
+            return Err("Connect a device and profile first.".into());
+        };
+        let mode = parse_safety_mode(safety_mode)?;
+        let snap = self
+            .store
+            .load_snapshot(snapshot_id)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| format!("Snapshot '{snapshot_id}' not found."))?;
+
+        let prop = build_post_ota_reapply_requests(&snap, &dev, uid, &self.last_packages)
+            .map_err(|e| e.to_string())?;
+        if prop.reapply_requests.is_empty() {
+            return Err("All packages from this Pre-OTA checkpoint are already in their target state or absent.".into());
+        }
+
+        // Mint a brand-new sealed ValidatedExecutionPlan checked against live ROM, user, and SafetyEngine.
+        let req = PlanRequest {
+            target: OperationTarget {
+                physical_serial: dev.physical_serial.clone(),
+                transport_serial: dev.transport_serial.clone(),
+                session_generation: self.session_gen.load(Ordering::SeqCst),
+                user_id: uid,
+            },
+            mode,
+            downgrade_system_uninstall_to_disable: downgrade_system_uninstall,
+            max_plan_age_secs: Some(300),
+            items: prop.reapply_requests,
+        };
+        let out = DryRunPlanner::build_plan(
+            self.transport.as_ref(),
+            &dev,
+            &req,
+            self.view_cancel.clone(),
+        )
+        .await
+        .map_err(|e| format!("Post-OTA Dry Run failed: {e}"))?;
+
+        let dry_run = DryRunReportDto::from_with_labels(&out.report, &self.cached_labels);
+        self.pending_plans
+            .insert(out.plan.plan_id().to_string(), out.plan);
+        Ok(PostOtaReapplyDryRunDto {
+            snapshot_id: prop.snapshot_id,
+            previous_build_fingerprint: prop.previous_build_fingerprint,
+            current_build_fingerprint: prop.current_build_fingerprint,
+            ota_fingerprint_changed: prop.ota_fingerprint_changed,
+            skipped_already_applied_or_missing: prop.skipped_already_applied_or_missing,
+            dry_run,
+        })
+    }
+
+    pub(super) fn cmd_list_pre_ota_snapshots(&self) -> Result<Vec<SnapshotDto>, String> {
+        let Some(dev) = self.selected_device.as_ref() else {
+            return Ok(Vec::new());
+        };
+        let ids = self
+            .store
+            .list_snapshots_for_device(&dev.physical_serial, self.selected_user_id)
+            .map_err(|e| e.to_string())?;
+        let mut out = Vec::new();
+        for id in ids {
+            if let Ok(Some(s)) = self.store.load_snapshot(&id)
+                && s.label.starts_with(PRE_OTA_SNAPSHOT_PREFIX)
+            {
+                out.push(SnapshotDto::from(&s));
+            }
+        }
+        Ok(out)
     }
 }

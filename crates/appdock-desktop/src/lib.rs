@@ -156,6 +156,22 @@ pub fn run() {
             commands::stop_live_ad_trap,
             commands::start_qr_pairing,
             commands::cancel_qr_pairing,
+            commands::preview_tame_packages,
+            commands::apply_tame_packages,
+            commands::untame_packages,
+            commands::get_oem_assistant_report,
+            commands::run_post_debloat_health_check,
+            commands::start_culprit_bisect,
+            commands::advance_culprit_bisect,
+            commands::continue_culprit_bisect_multi,
+            commands::cancel_culprit_bisect,
+            commands::resume_culprit_bisect,
+            commands::list_culprit_bisect_sessions,
+            commands::prepare_pre_ota_restore,
+            commands::preview_post_ota_reapply,
+            commands::list_pre_ota_snapshots,
+            commands::run_multi_profile_audit,
+            commands::inspect_tv_launcher_wizard,
         ])
         .run(tauri::generate_context!());
 

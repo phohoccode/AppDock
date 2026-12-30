@@ -12,8 +12,15 @@ use appdock_android::{
     probe_storage_overview, read_package_logcat,
 };
 use appdock_classify::ClassificationTier;
-use appdock_core::{build_tweak_preview, execute_tweak_plan};
-use appdock_safety::{OperationTarget, SystemTweakAction, TweakPlanPreview, validate_tweak_plan};
+use appdock_core::{
+    MultiProfileAuditReport, OemAssistantReport, PostDebloatHealthReport, TvLauncherWizardReport,
+    build_oem_advisories, build_tweak_preview, execute_tweak_plan, inspect_tv_launcher_wizard,
+    run_multi_profile_audit, run_post_debloat_health_check,
+};
+use appdock_safety::{
+    OperationTarget, SystemTweakAction, TweakPlanPreview, probe_dynamic_protections_for_device,
+    validate_tweak_plan,
+};
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::Arc;
@@ -531,5 +538,65 @@ impl DesktopActor {
         let dto = RiskSignalsDto::from(&sig);
         self.cached_risk_signals = Some(sig);
         Ok(dto)
+    }
+
+    pub(super) fn cmd_get_oem_assistant_report(&self) -> Result<OemAssistantReport, String> {
+        let Some(dev) = self.selected_device.as_ref() else {
+            return Err("Connect a device first.".into());
+        };
+        Ok(build_oem_advisories(
+            dev,
+            &self.last_packages,
+            self.last_dynamic.as_ref(),
+            &self.recent_error_notes,
+        ))
+    }
+
+    pub(super) async fn cmd_run_post_debloat_health_check(
+        &mut self,
+    ) -> Result<PostDebloatHealthReport, String> {
+        let (Some(dev), Some(uid)) = (self.selected_device.as_ref(), self.selected_user_id) else {
+            return Err("Connect a device and profile first.".into());
+        };
+        run_post_debloat_health_check(
+            self.transport.as_ref(),
+            dev,
+            uid,
+            &self.last_packages,
+            self.view_cancel.clone(),
+        )
+        .await
+        .map_err(|e| format!("Health check failed: {e}"))
+    }
+
+    pub(super) async fn cmd_run_multi_profile_audit(
+        &mut self,
+    ) -> Result<MultiProfileAuditReport, String> {
+        let (Some(dev), Some(uid)) = (self.selected_device.as_ref(), self.selected_user_id) else {
+            return Err("Connect a device and profile first.".into());
+        };
+        run_multi_profile_audit(self.transport.as_ref(), dev, uid, self.view_cancel.clone())
+            .await
+            .map_err(|e| format!("Multi-profile audit failed: {e}"))
+    }
+
+    pub(super) async fn cmd_inspect_tv_launcher_wizard(
+        &mut self,
+    ) -> Result<TvLauncherWizardReport, String> {
+        let (Some(dev), Some(uid)) = (self.selected_device.clone(), self.selected_user_id) else {
+            return Err("Connect a device and profile first.".into());
+        };
+        let dynamic = probe_dynamic_protections_for_device(
+            self.transport.as_ref(),
+            &dev.transport_serial,
+            uid,
+            dev.sdk_int,
+            dev.is_tv_environment(),
+            self.view_cancel.clone(),
+        )
+        .await
+        .map_err(|e| format!("TV protection probe failed: {e}"))?;
+        self.last_dynamic = Some(dynamic.clone());
+        inspect_tv_launcher_wizard(&dev, &dynamic, &self.last_packages).map_err(|e| e.to_string())
     }
 }

@@ -84,16 +84,19 @@ Tìm nguyên nhân làm máy chậm, tắt/gỡ bloatware cài sẵn, bắt ứn
 - **Bảng ảo hóa & Trích xuất từng phần APK lớn** (`@tanstack/react-virtual`): tự đọc tên hiển thị thật và biểu tượng `.png`/`.webp` ngay cả với APK nặng `100–300+ MiB` qua luồng `unzip -p` an toàn mà không cần tải toàn bộ APK, hiển thị qua giao thức nội bộ `appdock-icon://` kèm bộ nhớ đệm SQLite LRU (`50 MiB / 1.000 icon`).
 - **Tìm kiếm tiếng Việt không dấu (`Ctrl+K`) & Cây lọc nhanh:** Hỗ trợ đầy đủ phím tắt toàn cục (`Ctrl+1/2/3`, `Ctrl+I`, `Ctrl+H`, `Ctrl+\`, `Ctrl+R`) tương thích bộ gõ tiếng Việt, gồm 3 mục xem nhanh (`Tất cả`, `Màn hình chính`, `Nên dọn`), lọc theo Loại ứng dụng, Trạng thái, Phân loại an toàn kèm nút **Đặt lại** nhanh, và tự hiện popup **Bộ lọc** khi thu gọn cây bên trái hoặc cửa sổ nhỏ (`< 900px`).
 - **Checkbox Chọn tất cả 3 trạng thái & Thanh thao tác nổi:** Chọn nhanh toàn bộ ứng dụng đang hiển thị trong khi **tự động bỏ qua** ứng dụng Được bảo vệ và Không an toàn; bấm lại một lần để bỏ chọn toàn bộ.
-- **Bảng chi tiết 2 tab (`Tổng quan` & `Quyền & Dữ liệu`):** Giải thích chức năng dễ hiểu, nguồn cài đặt, dung lượng APK/dữ liệu, **Xóa bộ nhớ tạm** (Android 13+), **Xóa dữ liệu** (có xác nhận bắt buộc), **Chặn chạy ngầm**, bật/tắt **Quyền Runtime**, cùng 4 nút thao tác độc lập **Mở**, **Buộc dừng**, **Xuất APK** và **Cài đặt máy**.
+- **Bảng chi tiết 2 tab (`Tổng quan` & `Quyền & Dữ liệu`):** Giải thích chức năng dễ hiểu, nguồn cài đặt, dung lượng APK/dữ liệu, **Phân tích phụ thuộc & liên kết** (`Xác nhận` / `Tiềm ẩn` / `Chưa rõ` — không coi `sharedUserId` là phụ thuộc trực tiếp), **Chế độ Thuần hóa (`Nhẹ` / `Cân bằng` / `Mạnh`)** lưu chính xác baseline trước khi thuần hóa để **Gỡ thuần hóa (`Untame`)** không mất cấu hình gốc, **Xóa bộ nhớ tạm** (Android 13+), **Xóa dữ liệu** (có xác nhận bắt buộc), nút **Cài đặt bị hạn chế...** độc lập (Android 13+ kèm cảnh báo bảo mật), **Chặn chạy ngầm**, bật/tắt **Quyền Runtime**, cùng 4 nút thao tác độc lập **Mở**, **Buộc dừng**, **Xuất APK** và **Cài đặt máy**.
 - **Cài đặt APK & Kéo-thả trực tiếp:** Chọn hoặc kéo thả tệp `.apk`, nhiều tệp `.apk`, `.apks`, `.xapk`, `.apkm` vào cửa sổ ứng dụng — kiểm tra chống Zip-Slip, ZIP-bomb, `AndroidManifest.xml` và hỗ trợ nút Dừng khi đang cài.
-- **Phát hiện app bị bật lại sau cập nhật (OTA Guard):** Cảnh báo khi bản cập nhật hệ thống âm thầm bật lại ứng dụng bạn từng tắt và cho phép tắt lại nhanh qua hộp thoại kiểm duyệt.
+- **Phát hiện app bị bật lại sau cập nhật (OTA Guard) & Vòng đời Pre/Post-OTA:** Cảnh báo khi bản cập nhật hệ thống âm thầm bật lại ứng dụng bạn từng tắt, hỗ trợ chụp **Pre-OTA Checkpoint** để khôi phục tạm trước khi cập nhật và kiểm duyệt lại **Post-OTA Re-apply** qua một sealed plan hoàn toàn mới từ `SafetyEngine`.
 
 ### Khôi phục & Hoàn tác (`Ctrl+H`)
 - **App hệ thống đã gỡ:** Khôi phục từng ứng dụng hoặc toàn bộ ứng dụng hệ thống đã gỡ cho hồ sơ hiện tại.
+- **Smart Rollback & Tìm gói gây lỗi (Binary Search):** Khoanh vùng thủ phạm trong đợt thao tác nhiều ứng dụng bằng phiên tìm kiếm nhị phân lưu trong SQLite WAL; hỗ trợ nhiều thủ phạm, lỗi chập chờn/`Inconclusive`, tạm dừng/tiếp tục (`cancel`/`resume`), và luôn yêu cầu xác nhận trước khi tắt lại các gói vô can.
 - **Hoàn tác gần đây & Thông báo rõ ràng khi hãng khóa:** Xem lại và hoàn tác các thao tác hàng loạt trước đó dựa trên nhật ký SQLite WAL, kèm hộp thoại kết quả song ngữ dễ hiểu (phân loại rõ `Hãng khóa` / `Chưa xác nhận` / `Đã thay đổi`) và mục *Xem chi tiết kỹ thuật* ẩn gọn tùy chọn.
 
 ### Công cụ Hệ thống (`Hệ thống`)
-- **Kiểm tra máy chậm & Dọn nhanh (Smart Lag Doctor):** Tự động quét app cài sẵn đang ngốn RAM (kèm checkbox chọn tất cả 3 trạng thái), app nghi quảng cáo ẩn và app chạy nền nặng — hiển thị mức chênh lệch thực tế **Trước → Sau** về RAM trống và số tác vụ nền.
+- **Kiểm tra máy chậm & Dọn nhanh (Smart Lag Doctor), Trợ lý ROM & Đa hồ sơ:** Tự động quét app cài sẵn đang ngốn RAM (kèm checkbox chọn tất cả 3 trạng thái), app nghi quảng cáo ẩn và app chạy nền nặng — hiển thị mức chênh lệch thực tế **Trước → Sau** về RAM trống và số tác vụ nền — đi kèm **Trợ lý ROM (`OEM Smart Assistant`)** và **Kiểm tra Đa hồ sơ (`Multi-Profile Audit`)** giữ nguyên ranh giới từng `user_id`.
+- **Kiểm tra ổn định sau dọn dẹp (`Post-Debloat Health Check`):** Tách bạch trạng thái bật/tắt của gói với khả năng hoạt động thực tế (Launcher, Bàn phím, WebView, Trình cài APK, DownloadManager, Điện thoại/SMS, Trình duyệt, TV), gắn nhãn `Chưa rõ` / `Không áp dụng` cho các hạng mục chưa thể kiểm chứng qua ADB (như thông báo đẩy FCM).
+- **Trình hướng dẫn đổi Launcher Android TV:** Quy trình 4 bước kiểm tra Launcher thay thế đang bật và đã là `Active Home` kèm xác minh bảo vệ TV trước khi cho phép tạo Dry-Run `Tắt` launcher gốc.
 - **Theo dõi & Bắt ứng dụng gây quảng cáo nổi:** Chạy bộ canh quảng cáo trực tiếp hoặc chụp nhanh ứng dụng đang chiếm màn hình / lớp phủ `APPLICATION_OVERLAY`, sau đó nhảy thẳng sang chi tiết để xử lý.
 - **Sức khỏe máy & Ứng dụng ngốn RAM nhất:** Xem Pin (%, nhiệt độ, điện áp), RAM, Bộ nhớ `/data`, CPU ABI, độ phân giải màn hình và danh sách tiến trình từ `dumpsys meminfo` kèm nút **Buộc dừng** / **Chặn ngầm** an toàn.
 - **Tinh chỉnh nhanh có kiểm duyệt:** **Private DNS** chặn quảng cáo toàn máy (`AdGuard DNS`, `Cloudflare`, `Quad9`, máy chủ riêng), **Tốc độ hiệu ứng** (`0.5× Nhanh hơn`, `1× Mặc định`, `0× Tắt`), và nút **Khởi động lại** an toàn.
@@ -108,7 +111,7 @@ Tìm nguyên nhân làm máy chậm, tắt/gỡ bloatware cài sẵn, bắt ứn
 > **Lưu ý phạm vi & an toàn**
 > - **Không cần root:** Hoạt động hoàn toàn qua Android Debug Bridge (`adb`), không mở khóa bootloader hay can thiệp phân vùng hệ thống.
 > - **Không sao lưu dữ liệu trong app:** Gỡ ứng dụng người dùng sẽ xóa vĩnh viễn dữ liệu `/data/data`. Xuất APK chỉ lưu tệp cài đặt.
-> - **Trạng thái kiểm chứng phần cứng (TV & Tablet):** Các luồng trên điện thoại Android đã được kiểm chứng trên thiết bị thật; hỗ trợ **Android TV, Google TV, Android TV Box và Tablet** đã vượt qua đầy đủ bài kiểm thử tự động (mock ADB & UI tests) nhưng **chưa được kiểm chứng trên phần cứng TV hoặc Tablet thật**.
+> - **Trạng thái kiểm chứng phần cứng:** Các luồng cơ bản trên điện thoại Android đến `v1.2.0` đã được kiểm chứng trên phần cứng thật; hỗ trợ **Android TV, Google TV, Android TV Box, Tablet** và bộ tính năng **Intelligent Android Management** (`Tamed Mode`/`Untame`, `Restricted Settings` độc lập, `Dependency Analyzer`, `OEM Smart Assistant`, `Post-Debloat Health Check`, `Smart Rollback / Culprit Bisect`, `Pre-OTA / Post-OTA Re-apply`, `Multi-Profile Audit`, `Android TV Launcher Wizard`) đã vượt qua đầy đủ bài kiểm thử tự động (Rust, Mock ADB & UI tests) nhưng **chưa được kiểm chứng trên thiết bị vật lý thật** (thiết bị OPPO đang cắm chỉ giữ ở trạng thái chưa mutation).
 > - **Khác biệt giữa các hãng ROM:** Luôn kiểm tra kỹ bảng **Xem lại thay đổi** trước khi áp dụng.
 
 ---
@@ -166,12 +169,12 @@ Xem chi tiết lệnh tại [docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md) và h
 
 ## Kiến trúc & An toàn
 
-AppDock gồm **8 crate Rust độc lập** kết hợp giao diện React 19 + TypeScript + Tailwind CSS v4 (`ui/`). Giao diện frontend được xem là không tin cậy: mọi kế hoạch thực thi được niêm phong trong Rust và `appdock-desktop` chỉ mở đúng **38 lệnh IPC có kiểm tra kiểu dữ liệu** (không cấp quyền đọc/ghi file, shell hay HTTP tùy ý cho JS).
+AppDock gồm **8 crate Rust độc lập** kết hợp giao diện React 19 + TypeScript + Tailwind CSS v4 (`ui/`). Giao diện frontend được xem là không tin cậy: mọi kế hoạch thực thi được niêm phong trong Rust và `appdock-desktop` chỉ mở đúng **54 lệnh IPC có kiểm tra kiểu dữ liệu** (không cấp quyền đọc/ghi file, shell hay HTTP tùy ý cho JS).
 
 ```mermaid
 flowchart TB
     UI["ui/<br/>(React 19 + TS + Tailwind v4 + Zustand)"]
-    DESK["appdock-desktop<br/>(Tauri v2 Host · 38 Lệnh IPC · appdock-icon://)"]
+    DESK["appdock-desktop<br/>(Tauri v2 Host · 54 Lệnh IPC · appdock-icon://)"]
     CLI["appdock-cli<br/>(CLI đi kèm)"]
     CORE["appdock-core<br/>(DryRunPlanner, BatchExecutor, Khôi phục, Chẩn đoán, Cài/Xuất APK)"]
     SAFETY["appdock-safety<br/>(Hard Blocklist, Bảo vệ động, ValidatedExecutionPlan)"]

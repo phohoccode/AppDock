@@ -12,8 +12,11 @@ use appdock_android::{
     PackageId, PackageOrigin, deduplicate_devices, discover_users, inspect_package_details,
     probe_device_fingerprint, scan_packages_for_user,
 };
-use appdock_classify::ClassificationEngine;
-use appdock_core::{analyze_app_risk, detect_ota_drift, verify_cached_icon_png_file};
+use appdock_classify::{ClassificationEngine, ClassificationSource};
+use appdock_core::{
+    CatalogDependencyHint, analyze_app_risk, analyze_package_dependencies, detect_ota_drift,
+    verify_cached_icon_png_file,
+};
 use appdock_safety::{DynamicProtectionSnapshot, probe_dynamic_protections_for_device};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -478,6 +481,28 @@ impl DesktopActor {
             .as_ref()
             .and_then(|ov| ov.packages.get(package_id.as_str()).copied());
         let cached_signals = self.cached_risk_signals.clone();
+        let peer_details = self.cached_details.clone();
+        let live_packages = self.last_packages.clone();
+        let last_dynamic = self.last_dynamic.clone();
+        let tame_level = self
+            .store
+            .get_tame_baseline(&dev.physical_serial, uid, package_id.as_str())
+            .ok()
+            .flatten()
+            .map(|r| r.current_tame_level);
+        let cls = self
+            .classify
+            .classify(&package_id, &dev, last_dynamic.as_ref());
+        let catalog_hint = CatalogDependencyHint {
+            needed_by: cls.needed_by,
+            verified_source: matches!(
+                cls.source,
+                ClassificationSource::AppDockCatalog { .. }
+                    | ClassificationSource::HardBlocklist
+                    | ClassificationSource::DynamicProtection
+            ),
+        };
+        let self_tx = self.self_tx.clone();
 
         tokio::spawn(async move {
             let Ok(_permit) = sem.acquire_owned().await else {
@@ -501,13 +526,32 @@ impl DesktopActor {
                     let risk = scanned_opt.as_ref().map(|sp| {
                         analyze_app_risk(sp, Some(&details), cached_signals.as_ref(), None)
                     });
+                    let deps = analyze_package_dependencies(
+                        package_id.as_str(),
+                        Some(&details),
+                        &peer_details,
+                        &live_packages,
+                        last_dynamic.as_ref(),
+                        Some(&catalog_hint),
+                    );
                     if !cancel.is_cancelled()
                         && active_gen.load(Ordering::SeqCst) == view_gen
                         && let Ok(val) = serde_json::to_value(serde_json::json!({
                             "viewGen": view_gen,
-                            "details": PackageDetailsDto::from_details(&details, dev.sdk_int, risk),
+                            "details": PackageDetailsDto::from_details_with_deps(
+                                &details,
+                                dev.sdk_int,
+                                risk,
+                                tame_level,
+                                Some(deps),
+                            ),
                         }))
                     {
+                        let _ = self_tx.send(super::BackendCmd::CachePackageDetails {
+                            view_gen,
+                            package_id: package_id.as_str().to_string(),
+                            details: Box::new(details),
+                        });
                         sink.emit_json("appdock://package-details", val);
                     }
                 }

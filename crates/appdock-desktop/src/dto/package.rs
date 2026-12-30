@@ -10,7 +10,7 @@ use appdock_android::{
     ScannedPackage, StandbyBucket,
 };
 use appdock_classify::{ClassificationResult, CoverageSummary, InstalledCatalogInfo};
-use appdock_core::AppRiskReport;
+use appdock_core::{AppRiskReport, PackageDependencyReport};
 use serde::Serialize;
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -145,10 +145,22 @@ pub struct PackageDetailsDto {
     pub storage_bytes: Option<PackageStorageBytes>,
     pub clear_cache_supported: bool,
     pub risk: Option<AppRiskReport>,
+    pub tame_level: Option<String>,
+    pub dependencies: Option<PackageDependencyReport>,
 }
 
 impl PackageDetailsDto {
     pub fn from_details(d: &PackageDetails, sdk_int: u32, risk: Option<AppRiskReport>) -> Self {
+        Self::from_details_with_deps(d, sdk_int, risk, None, None)
+    }
+
+    pub fn from_details_with_deps(
+        d: &PackageDetails,
+        sdk_int: u32,
+        risk: Option<AppRiskReport>,
+        tame_level: Option<String>,
+        dependencies: Option<PackageDependencyReport>,
+    ) -> Self {
         Self {
             package_id: d.package_id.as_str().to_string(),
             version_name: d.version_name.clone(),
@@ -169,6 +181,8 @@ impl PackageDetailsDto {
             storage_bytes: d.storage_bytes,
             clear_cache_supported: sdk_int == 0 || sdk_int >= 33,
             risk,
+            tame_level,
+            dependencies,
         }
     }
 }

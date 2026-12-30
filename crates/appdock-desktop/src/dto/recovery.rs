@@ -1,12 +1,12 @@
 //! Snapshots, execution history, undo proposals, profile evaluations, and bilingual notices.
 
-use super::execution::{ActionItemInput, WarningDto};
+use super::execution::{ActionItemInput, DryRunReportDto, WarningDto};
 use super::formatting::{
     action_str, explain_step_failure_bilingual, friendly_snapshot_label, humanize_package_id,
 };
 use appdock_core::{
-    ApkExportReport, ProfileEvaluation, ReconciliationReport, SnapshotDiff, StepExecutionOutcome,
-    UndoPlanProposal, WrittenRecoveryScripts,
+    ApkExportReport, BisectSessionState, ProfileEvaluation, ReconciliationReport, SnapshotDiff,
+    StepExecutionOutcome, UndoPlanProposal, WrittenRecoveryScripts,
 };
 use appdock_store::{
     JournalItemRecord, JournalItemStatus, JournalOperationRecord, JournalOperationStatus,
@@ -314,6 +314,32 @@ pub fn notice_from_reconcile(rep: &ReconciliationReport) -> NoticeDto {
         format!("Checked device and updated {n} interrupted item(s)."),
         format!("Đã kiểm tra lại máy và cập nhật {n} mục bị ngắt giữa chừng."),
     )
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BisectViewDto {
+    pub session: BisectSessionState,
+    pub probe_restore_items: Vec<ActionItemInput>,
+    pub reapply_innocent_items: Vec<ActionItemInput>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreOtaBackupDryRunDto {
+    pub snapshot_id: String,
+    pub dry_run: DryRunReportDto,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PostOtaReapplyDryRunDto {
+    pub snapshot_id: String,
+    pub previous_build_fingerprint: String,
+    pub current_build_fingerprint: String,
+    pub ota_fingerprint_changed: bool,
+    pub skipped_already_applied_or_missing: usize,
+    pub dry_run: DryRunReportDto,
 }
 
 // ---------------------------------------------------------------------------

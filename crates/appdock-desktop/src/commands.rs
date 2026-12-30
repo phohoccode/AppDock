@@ -346,3 +346,132 @@ pub async fn start_qr_pairing(
 pub fn cancel_qr_pairing(ctrl: State<'_, DesktopController>) -> Result<(), String> {
     ctrl.cancel_qr_pairing()
 }
+
+#[tauri::command]
+pub async fn preview_tame_packages(
+    ctrl: State<'_, DesktopController>,
+    input: crate::dto::TamePackagesInput,
+) -> Result<crate::dto::TamePreviewDto, String> {
+    ctrl.preview_tame_packages(input).await
+}
+
+#[tauri::command]
+pub async fn apply_tame_packages(
+    ctrl: State<'_, DesktopController>,
+    input: crate::dto::TamePackagesInput,
+) -> Result<crate::dto::TameBatchReportDto, String> {
+    ctrl.apply_tame_packages(input).await
+}
+
+#[tauri::command]
+pub async fn untame_packages(
+    ctrl: State<'_, DesktopController>,
+    input: crate::dto::UntamePackagesInput,
+) -> Result<crate::dto::UntameBatchReportDto, String> {
+    ctrl.untame_packages(input).await
+}
+
+#[tauri::command]
+pub async fn get_oem_assistant_report(
+    ctrl: State<'_, DesktopController>,
+) -> Result<appdock_core::OemAssistantReport, String> {
+    ctrl.get_oem_assistant_report().await
+}
+
+#[tauri::command]
+pub async fn run_post_debloat_health_check(
+    ctrl: State<'_, DesktopController>,
+) -> Result<appdock_core::PostDebloatHealthReport, String> {
+    ctrl.run_post_debloat_health_check().await
+}
+
+#[tauri::command]
+pub async fn start_culprit_bisect(
+    ctrl: State<'_, DesktopController>,
+    op_id: String,
+) -> Result<crate::dto::BisectViewDto, String> {
+    ctrl.start_culprit_bisect(op_id).await
+}
+
+#[tauri::command]
+pub async fn advance_culprit_bisect(
+    ctrl: State<'_, DesktopController>,
+    session_id: String,
+    verdict: String,
+    note: Option<String>,
+) -> Result<crate::dto::BisectViewDto, String> {
+    ctrl.advance_culprit_bisect(session_id, verdict, note).await
+}
+
+#[tauri::command]
+pub async fn continue_culprit_bisect_multi(
+    ctrl: State<'_, DesktopController>,
+    session_id: String,
+) -> Result<crate::dto::BisectViewDto, String> {
+    ctrl.continue_culprit_bisect_multi(session_id).await
+}
+
+#[tauri::command]
+pub async fn cancel_culprit_bisect(
+    ctrl: State<'_, DesktopController>,
+    session_id: String,
+) -> Result<crate::dto::BisectViewDto, String> {
+    ctrl.cancel_culprit_bisect(session_id).await
+}
+
+#[tauri::command]
+pub async fn resume_culprit_bisect(
+    ctrl: State<'_, DesktopController>,
+    session_id: String,
+) -> Result<crate::dto::BisectViewDto, String> {
+    ctrl.resume_culprit_bisect(session_id).await
+}
+
+#[tauri::command]
+pub async fn list_culprit_bisect_sessions(
+    ctrl: State<'_, DesktopController>,
+) -> Result<Vec<crate::dto::BisectViewDto>, String> {
+    ctrl.list_culprit_bisect_sessions().await
+}
+
+#[tauri::command]
+pub async fn prepare_pre_ota_restore(
+    ctrl: State<'_, DesktopController>,
+    restore_mode: String,
+    safety_mode: String,
+) -> Result<crate::dto::PreOtaBackupDryRunDto, String> {
+    ctrl.prepare_pre_ota_restore(restore_mode, safety_mode)
+        .await
+}
+
+#[tauri::command]
+pub async fn preview_post_ota_reapply(
+    ctrl: State<'_, DesktopController>,
+    snapshot_id: String,
+    safety_mode: String,
+    downgrade_system_uninstall: bool,
+) -> Result<crate::dto::PostOtaReapplyDryRunDto, String> {
+    ctrl.preview_post_ota_reapply(snapshot_id, safety_mode, downgrade_system_uninstall)
+        .await
+}
+
+#[tauri::command]
+pub async fn list_pre_ota_snapshots(
+    ctrl: State<'_, DesktopController>,
+) -> Result<Vec<crate::dto::SnapshotDto>, String> {
+    ctrl.list_pre_ota_snapshots().await
+}
+
+#[tauri::command]
+pub async fn run_multi_profile_audit(
+    ctrl: State<'_, DesktopController>,
+) -> Result<appdock_core::MultiProfileAuditReport, String> {
+    ctrl.run_multi_profile_audit().await
+}
+
+#[tauri::command]
+pub async fn inspect_tv_launcher_wizard(
+    ctrl: State<'_, DesktopController>,
+) -> Result<appdock_core::TvLauncherWizardReport, String> {
+    ctrl.inspect_tv_launcher_wizard().await
+}

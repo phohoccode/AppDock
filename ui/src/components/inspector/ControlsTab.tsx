@@ -1,11 +1,14 @@
-import { Loader2, ShieldAlert, ShieldBan } from 'lucide-react';
+import { useState } from 'react';
+import { Loader2, RotateCcw, ShieldAlert, ShieldBan, ShieldCheck } from 'lucide-react';
+import { desktopApi } from '../../api/tauri';
 import { formatBytes, t } from '../../lib/i18n';
 import {
   PERMISSION_GROUPS,
   classifyPermissionGroup,
   formatPermission,
 } from '../../lib/permissions';
-import type { ControlAction, Language, PackageDetailsDto, PackageRowDto } from '../../types/ipc';
+import { useAppStore } from '../../store/useAppStore';
+import type { ControlAction, Language, PackageDetailsDto, PackageRowDto, TameLevel } from '../../types/ipc';
 import { AppleButton, PillBadge } from '../AppleControls';
 import { InspectorKvRow } from './InspectorKvRow';
 
@@ -39,6 +42,52 @@ export function ControlsTab({
   const st = details?.storageBytes;
   const handleRestrictBackground = onRestrictBackground;
   const requestControl = onRequestControl;
+  const activeDevice = useAppStore((s) => s.activeDevice);
+  const safetyMode = useAppStore((s) => s.safetyMode);
+  const pushToast = useAppStore((s) => s.pushToast);
+  const [tameBusy, setTameBusy] = useState(false);
+  const [confirmAggressive, setConfirmAggressive] = useState(false);
+
+  const supportsRestrictedSettings =
+    !activeDevice || activeDevice.sdkInt === 0 || activeDevice.sdkInt >= 33;
+
+  const applyTame = async (level: TameLevel, aggressiveAcknowledged = false) => {
+    if (tameBusy || lockedOrBusy) return;
+    if (level === 'Aggressive' && !aggressiveAcknowledged) {
+      setConfirmAggressive(true);
+      return;
+    }
+    setTameBusy(true);
+    setConfirmAggressive(false);
+    try {
+      await desktopApi.applyTamePackages({
+        packageIds: [row.packageId],
+        level,
+        mode: safetyMode,
+        aggressiveAcknowledged,
+      });
+    } catch (e) {
+      pushToast({ level: 'error', en: String(e), vi: String(e) });
+    } finally {
+      setTameBusy(false);
+    }
+  };
+
+  const handleUntame = async () => {
+    if (tameBusy || busy) return;
+    setTameBusy(true);
+    try {
+      await desktopApi.untamePackages({
+        packageIds: [row.packageId],
+        mode: safetyMode,
+        overwriteExternalDrift: false,
+      });
+    } catch (e) {
+      pushToast({ level: 'error', en: String(e), vi: String(e) });
+    } finally {
+      setTameBusy(false);
+    }
+  };
 
   return (
           <div className="flex flex-col gap-4">
@@ -198,7 +247,99 @@ export function ControlsTab({
                 >
                   {t(lang, 'Clear Data...', 'Xóa dữ liệu...')}
                 </AppleButton>
+                {supportsRestrictedSettings && row.origin === 'user' && (
+                  <AppleButton
+                    variant="secondary"
+                    size="compact"
+                    disabled={controlBusy || busy || row.safetyLocked}
+                    title={t(
+                      lang,
+                      'Standalone opt-in unlock for Android 13+ Restricted Settings toggle.',
+                      'Mở khóa độc lập tùy chọn Cài đặt bị hạn chế (Android 13+).',
+                    )}
+                    onClick={() => void requestControl({ kind: 'allowRestrictedSettings' })}
+                  >
+                    {t(lang, 'Restricted Settings...', 'Cài đặt bị hạn chế...')}
+                  </AppleButton>
+                )}
               </div>
+
+              {/* Tamed Mode (Gentle / Balanced / Aggressive + Baseline Untame) */}
+              {row.state === 'enabled' && (
+                <div className="mt-1 pt-2.5 border-t border-[var(--border)] flex flex-col gap-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[12.5px] font-medium text-[var(--text-primary)]">
+                      {t(lang, 'Tamed Mode (Control without deleting)', 'Thuần hóa (Hạn chế không cần xóa)')}
+                    </span>
+                    {details?.tameLevel && (
+                      <PillBadge
+                        label={`${details.tameLevel}`}
+                        tone={details.tameLevel === 'Aggressive' ? 'warning' : 'accent'}
+                      />
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(['Gentle', 'Balanced', 'Aggressive'] as TameLevel[]).map((lvl) => (
+                      <AppleButton
+                        key={lvl}
+                        variant={details?.tameLevel === lvl ? 'toggle' : 'secondary'}
+                        size="compact"
+                        active={details?.tameLevel === lvl}
+                        disabled={tameBusy || lockedOrBusy}
+                        onClick={() => void applyTame(lvl, false)}
+                      >
+                        {lvl === 'Gentle'
+                          ? t(lang, 'Gentle', 'Nhẹ')
+                          : lvl === 'Balanced'
+                            ? t(lang, 'Balanced', 'Cân bằng')
+                            : t(lang, 'Aggressive', 'Mạnh')}
+                      </AppleButton>
+                    ))}
+                    {details?.tameLevel && (
+                      <AppleButton
+                        variant="secondary"
+                        size="compact"
+                        disabled={tameBusy || busy}
+                        icon={<RotateCcw size={12} />}
+                        onClick={() => void handleUntame()}
+                      >
+                        {t(lang, 'Untame', 'Gỡ thuần hóa')}
+                      </AppleButton>
+                    )}
+                  </div>
+                  {confirmAggressive && (
+                    <div className="rounded-[var(--radius-inner)] bg-[var(--warning-soft)] border border-[color-mix(in_srgb,var(--warning)_35%,transparent)] px-2.5 py-2 flex flex-col gap-1.5 text-[12.5px]">
+                      <div className="flex items-start gap-1.5 text-[var(--text-primary)]">
+                        <ShieldCheck size={14} className="text-[var(--warning)] shrink-0 mt-0.5" />
+                        <span>
+                          {t(
+                            lang,
+                            'Aggressive Tame blocks notifications, foreground services, settings writes, and usage stats. Original baseline is saved for exact Untame.',
+                            'Thuần hóa Mạnh sẽ chặn thông báo, dịch vụ chạy nổi, ghi cài đặt và thống kê sử dụng. Trạng thái gốc được lưu lại để Untame chính xác.',
+                          )}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5 justify-end">
+                        <AppleButton
+                          variant="secondary"
+                          size="compact"
+                          onClick={() => setConfirmAggressive(false)}
+                        >
+                          {t(lang, 'Cancel', 'Hủy')}
+                        </AppleButton>
+                        <AppleButton
+                          variant="primary"
+                          size="compact"
+                          disabled={tameBusy}
+                          onClick={() => void applyTame('Aggressive', true)}
+                        >
+                          {t(lang, 'Confirm Aggressive', 'Xác nhận mức Mạnh')}
+                        </AppleButton>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
             </section>
 
             {/* App Permissions */}

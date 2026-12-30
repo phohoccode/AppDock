@@ -84,16 +84,19 @@ Diagnose what slows down your phone, safely disable preinstalled bloatware, catc
 - **Virtualized package table & Partial APK Extractor** (`@tanstack/react-virtual`) with real Android display labels and `.png`/`.webp` icons — even for large `100–300+ MiB` APKs via bounded on-device `unzip -p` streaming without downloading full APKs — served through a strict `appdock-icon://` protocol and cached in SQLite LRU (`50 MiB / 1,000 icons`).
 - **Unified `Ctrl+K` Omni-Command bar & Facet Tree:** Instant diacritics-aware search, Vietnamese-layout-safe global shortcuts (`Ctrl+1/2/3`, `Ctrl+I`, `Ctrl+H`, `Ctrl+\`, `Ctrl+R`), Quick Views (`All`, `Home Screen`, `Safe to Clean`), Application Type, Status, and Safety Classification facets with inline **Reset**, plus an automatic **Filters** popover when the sidebar is collapsed or narrow (`< 900px`).
 - **Safe Tri-State Select All & Floating Batch Bar:** One-click Select All across visible filtered apps automatically skips Protected and Unsafe packages; clear all with a single click from mixed or full states.
-- **2-Tab App Inspector (`Overview` & `Permissions & Data`):** Plain-language safety notes, install source, APK/storage breakdown, **Clear Cache** (Android 13+ `--cache-only`), safety-gated **Clear Data**, **Restrict Background**, toggleable **Runtime Permissions**, plus standalone **Open**, **Force Stop**, **Export APK**, and **App Info** actions.
+- **2-Tab App Inspector (`Overview` & `Permissions & Data`):** Plain-language safety notes, install source, APK/storage breakdown, **Dependency & Coupling Analyzer** (`ConfirmedDependency` / `PotentialDependency` / `Unknown` — treating `sharedUserId` strictly as potential coupling), **Tamed Mode** (`Gentle` / `Balanced` / `Aggressive` with exact pre-tame baseline preservation & drift-aware **Untame**), **Clear Cache** (Android 13+ `--cache-only`), safety-gated **Clear Data**, standalone **Allow Restricted Settings** (Android 13+ opt-in with security warning), **Restrict Background**, toggleable **Runtime Permissions**, plus standalone **Open**, **Force Stop**, **Export APK**, and **App Info** actions.
 - **Direct & Drag-and-Drop APK Installation:** Drop or pick `.apk`, multi-`.apk`, `.apks`, `.xapk`, or `.apkm` bundles with Zip-Slip, ZIP-bomb, header consistency, duplicate-split, and `AndroidManifest.xml` checks plus cooperative cancellation.
-- **OTA Re-enable Guard:** Detects when a system update silently re-enables previously disabled bloatware and lets you review and re-apply your preferences safely.
+- **OTA Re-enable Guard & Pre/Post-OTA Lifecycle:** Detects when a system update silently re-enables previously disabled bloatware, supports capturing a **Pre-OTA Checkpoint** to temporarily restore critical/all system packages, and re-validates **Post-OTA Re-apply** through a brand-new sealed `SafetyEngine` plan.
 
 ### Recovery & Undo (`Ctrl+H`)
 - **Removed System Apps:** Restore any system app uninstalled for the current user profile individually or in batch.
+- **Smart Rollback & Culprit Finder (Binary Search):** Isolate broken changes in multi-app batches via SQLite-backed bisect sessions supporting multiple culprits, flaky/intermittent results (`Inconclusive`), pause/cancel/resume, and explicit user review before re-disabling innocent apps.
 - **Recent Undo & Clear OEM-Blocked Feedback:** Review and reverse recent batch operations backed by the crash-safe SQLite WAL journal, with plain-language bilingual completion notices (`Blocked by phone` / `Changed` / `Unverified`) and optional collapsed technical ADB details.
 
 ### System Tools
-- **Phone Speed & Cleanup Check (Smart Lag Doctor):** Scans live device memory and background services to highlight preinstalled RAM hogs (with tri-state Select All), hidden adware suspects, and heavy background drainers — reporting measured **Before → After** free RAM and active background task changes.
+- **Phone Speed & Cleanup Check (Smart Lag Doctor) & OEM Smart Assistant:** Scans live device memory and background services to highlight preinstalled RAM hogs (with tri-state Select All), hidden adware suspects, and heavy background drainers — reporting measured **Before → After** free RAM and active background task changes — paired with ROM-aware **OEM Smart Assistant** advisories and **Multi-Profile Audit** (owner/work/guest/dual-app scope isolation).
+- **Post-Debloat Health Check:** Separates package enabled/disabled state from verified runtime capability across Launcher, IME, WebView, Installer, DownloadManager, Telephony roles, Browser, and TV core services, explicitly marking unverified runtime areas (such as live FCM push delivery) as `Unknown` or `Unsupported`.
+- **Android TV Launcher Wizard:** Guided 4-step safety workflow for TV devices that verifies an enabled alternative launcher is already set as `Active Home` and all TV protections are verified before permitting a reversible `Disable` plan for the stock launcher.
 - **Live Pop-up Ad Watcher & Culprit Finder:** Watch foreground activities in real time or snap the active `APPLICATION_OVERLAY` culprit the moment a full-screen pop-up ad appears, then jump directly to its Inspector.
 - **Device Health & Top RAM Apps:** Live Battery level/temperature/voltage, RAM usage, `/data` storage, CPU ABI, display resolution, and live `dumpsys meminfo` process list with safe **Force Stop** and **Restrict Background**.
 - **Safety-Gated Quick Tweaks:** System-wide **Private DNS** ad blocking (`AdGuard DNS`, `Cloudflare`, `Quad9`, custom DoT), **Screen Animation Speed** (`0.5× Faster`, `1× Default`, `0× Off`), and **Safe Reboot**.
@@ -108,7 +111,7 @@ Diagnose what slows down your phone, safely disable preinstalled bloatware, catc
 > **Important Scope & Safety Boundaries**
 > - **No root required:** Operates strictly over standard Android Debug Bridge (`adb`). Does not root devices, unlock bootloaders, or modify system partitions.
 > - **Not a full app data backup:** Uninstalling a user app permanently deletes its private `/data/data` storage. APK Export saves installation binaries only.
-> - **Hardware verification status (TV & Tablet):** Android Phone flows are verified on real hardware; **Android TV, Google TV, Android TV Box, and Tablet** support has passed automated mock ADB & UI test suites but **has not yet been verified on physical TV or Tablet hardware**.
+> - **Hardware verification status:** Core Android Phone scan/debloat flows up to `v1.2.0` were verified on physical OPPO hardware, while **Android TV, Google TV, Android TV Box, Tablet**, and the **Intelligent Android Management** suite (`Tamed Mode` / `Untame`, standalone `Restricted Settings`, `Dependency Analyzer`, `OEM Smart Assistant`, `Post-Debloat Health Check`, `Smart Rollback / Culprit Bisect`, `Pre-OTA / Post-OTA Re-apply`, `Multi-Profile Audit`, and `Android TV Launcher Wizard`) have passed automated Rust, Mock ADB, and React/Vitest test suites **and have not yet been verified on physical device hardware** (the connected OPPO device was strictly kept unmutated).
 > - **OEM variance:** AppDock enforces strict Hard Blocklist and live Dynamic Protection checks, but OEM ROM behavior varies across vendors. Always review the **Review Changes** preview before applying mutations.
 
 ---
@@ -171,12 +174,12 @@ See [docs/CLI_REFERENCE.md](docs/CLI_REFERENCE.md) and [docs/USER_GUIDE.md](docs
 
 ## Safety & Architecture
 
-AppDock is an **8-crate Rust workspace** paired with a React 19 + TypeScript + Tailwind CSS v4 frontend (`ui/`). The frontend is strictly untrusted: sealed plans stay inside Rust, and `appdock-desktop` exposes only **38 typed IPC commands** with zero generic filesystem, shell, or HTTP permissions granted to JavaScript.
+AppDock is an **8-crate Rust workspace** paired with a React 19 + TypeScript + Tailwind CSS v4 frontend (`ui/`). The frontend is strictly untrusted: sealed plans stay inside Rust, and `appdock-desktop` exposes only **54 typed IPC commands** with zero generic filesystem, shell, or HTTP permissions granted to JavaScript.
 
 ```mermaid
 flowchart TB
     UI["ui/<br/>(React 19 + TS + Tailwind v4 + Zustand)"]
-    DESK["appdock-desktop<br/>(Tauri v2 Host · 38 Typed IPC Cmds · appdock-icon://)"]
+    DESK["appdock-desktop<br/>(Tauri v2 Host · 54 Typed IPC Cmds · appdock-icon://)"]
     CLI["appdock-cli<br/>(Standalone Companion CLI)"]
     CORE["appdock-core<br/>(DryRunPlanner, BatchExecutor, Recovery, Diagnostics, APK Install/Export)"]
     SAFETY["appdock-safety<br/>(Hard Blocklist, Dynamic Probes, Sealed ValidatedExecutionPlan)"]
@@ -212,7 +215,7 @@ AppDock/
 │   ├── appdock-safety/   # Immutable Hard Blocklist, Dynamic Probes, ValidatedExecutionPlan
 │   ├── appdock-classify/ # 6-tier offline classifier & isolated external UAD-NG adapter
 │   ├── appdock-core/     # DryRunPlanner, BatchExecutor, Audit, Ad Trap, QR Pairing, APK Install/Export
-│   ├── appdock-desktop/  # Official Tauri v2 thin Rust host (38 IPC commands)
+│   ├── appdock-desktop/  # Official Tauri v2 thin Rust host (54 IPC commands)
 │   └── appdock-cli/      # Standalone CLI sharing 100% of appdock-core & SafetyEngine
 ├── docs/                 # Screenshots, User Guide, CLI Reference, Architecture & Safety specs
 ├── scripts/release/      # Portable Windows packaging & SHA-256 checksum scripts

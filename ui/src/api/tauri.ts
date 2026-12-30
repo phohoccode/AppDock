@@ -5,6 +5,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import type {
   ActionItemInput,
   BatchRestrictReportDto,
+  BisectViewDto,
   CatalogStatusDto,
   ControlAction,
   ControlPlanPreviewDto,
@@ -13,12 +14,22 @@ import type {
   DryRunReportDto,
   ForegroundOverlayReportDto,
   InstallApksInput,
+  MultiProfileAuditReportDto,
+  OemAssistantReportDto,
+  PostDebloatHealthReportDto,
+  PostOtaReapplyDryRunDto,
+  PreOtaBackupDryRunDto,
   QrPairingSessionDto,
   RunningProcessRamDto,
   SafetyMode,
+  SnapshotDto,
   SystemTweakAction,
+  TameBatchReportDto,
+  TamePreviewDto,
+  TvLauncherWizardReportDto,
   TweakPlanPreviewDto,
   UndoProposalDto,
+  UntameBatchReportDto,
   UpdateCheckResultDto,
   WirelessServiceDto,
 } from '../types/ipc';
@@ -101,6 +112,52 @@ export const desktopApi = {
   stopLiveAdTrap: () => invoke<void>('stop_live_ad_trap'),
   startQrPairing: () => invoke<QrPairingSessionDto>('start_qr_pairing'),
   cancelQrPairing: () => invoke<void>('cancel_qr_pairing'),
+  previewTamePackages: (input: { packageIds: string[]; level: string; mode: SafetyMode }) =>
+    invoke<TamePreviewDto>('preview_tame_packages', { input }),
+  applyTamePackages: (input: {
+    packageIds: string[];
+    level: string;
+    mode: SafetyMode;
+    aggressiveAcknowledged: boolean;
+  }) => invoke<TameBatchReportDto>('apply_tame_packages', { input }),
+  untamePackages: (input: {
+    packageIds: string[];
+    mode: SafetyMode;
+    overwriteExternalDrift?: boolean;
+  }) => invoke<UntameBatchReportDto>('untame_packages', { input }),
+  getOemAssistantReport: () =>
+    invoke<OemAssistantReportDto>('get_oem_assistant_report'),
+  runPostDebloatHealthCheck: () =>
+    invoke<PostDebloatHealthReportDto>('run_post_debloat_health_check'),
+  startCulpritBisect: (opId: string) =>
+    invoke<BisectViewDto>('start_culprit_bisect', { opId }),
+  advanceCulpritBisect: (sessionId: string, verdict: string, note?: string | null) =>
+    invoke<BisectViewDto>('advance_culprit_bisect', { sessionId, verdict, note: note ?? null }),
+  continueCulpritBisectMulti: (sessionId: string) =>
+    invoke<BisectViewDto>('continue_culprit_bisect_multi', { sessionId }),
+  cancelCulpritBisect: (sessionId: string) =>
+    invoke<BisectViewDto>('cancel_culprit_bisect', { sessionId }),
+  resumeCulpritBisect: (sessionId: string) =>
+    invoke<BisectViewDto>('resume_culprit_bisect', { sessionId }),
+  listCulpritBisectSessions: () =>
+    invoke<BisectViewDto[]>('list_culprit_bisect_sessions'),
+  preparePreOtaRestore: (restoreMode: 'otaCriticalOnly' | 'allDebloatedSystem', safetyMode: SafetyMode) =>
+    invoke<PreOtaBackupDryRunDto>('prepare_pre_ota_restore', { restoreMode, safetyMode }),
+  previewPostOtaReapply: (
+    snapshotId: string,
+    safetyMode: SafetyMode,
+    downgradeSystemUninstall = true,
+  ) =>
+    invoke<PostOtaReapplyDryRunDto>('preview_post_ota_reapply', {
+      snapshotId,
+      safetyMode,
+      downgradeSystemUninstall,
+    }),
+  listPreOtaSnapshots: () => invoke<SnapshotDto[]>('list_pre_ota_snapshots'),
+  runMultiProfileAudit: () =>
+    invoke<MultiProfileAuditReportDto>('run_multi_profile_audit'),
+  inspectTvLauncherWizard: () =>
+    invoke<TvLauncherWizardReportDto>('inspect_tv_launcher_wizard'),
 
   // Native OS file/folder pickers
   pickApkFiles: async (): Promise<string[] | null> => {

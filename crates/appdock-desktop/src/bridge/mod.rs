@@ -16,16 +16,18 @@ mod wireless;
 pub use icon_store::{IconStore, is_valid_icon_cache_key};
 
 use crate::dto::{
-    BatchRestrictInput, BatchRestrictReportDto, CatalogStatusDto, ControlPlanRequestInput,
-    DeviceLagAuditDto, DryRunReportDto, DryRunRequestInput, ExecuteControlPlanInput,
-    ExecutePlanInput, ExportApkInput, ExportProfileInput, ProfileEvalDto, QrPairingSessionDto,
-    RiskSignalsDto, SnapshotDiffDto, StorageOverviewDto, UndoProposalDto, WirelessServiceDto,
-    humanize_package_id,
+    BatchRestrictInput, BatchRestrictReportDto, BisectViewDto, CatalogStatusDto,
+    ControlPlanRequestInput, DeviceLagAuditDto, DryRunReportDto, DryRunRequestInput,
+    ExecuteControlPlanInput, ExecutePlanInput, ExportApkInput, ExportProfileInput,
+    PostOtaReapplyDryRunDto, PreOtaBackupDryRunDto, ProfileEvalDto, QrPairingSessionDto,
+    RiskSignalsDto, SnapshotDiffDto, SnapshotDto, StorageOverviewDto, TameBatchReportDto,
+    TamePackagesInput, TamePreviewDto, UndoProposalDto, UntameBatchReportDto, UntamePackagesInput,
+    WirelessServiceDto, humanize_package_id,
 };
 use appdock_adb::{AdbClient, AdbTransport, discover_wireless_services};
 use appdock_android::{
     DeviceFingerprint, DeviceHealthSnapshot, DeviceRiskSignals, ForegroundOverlayReport,
-    LogicalDevice, PackageId, RunningProcessRam, ScannedPackage, StorageOverview,
+    LogicalDevice, PackageDetails, PackageId, RunningProcessRam, ScannedPackage, StorageOverview,
 };
 use appdock_classify::{CatalogManager, ClassificationEngine, fetch_bounded_https};
 use appdock_core::{
@@ -217,6 +219,74 @@ pub enum BackendCmd {
         reply: oneshot::Sender<Result<QrPairingSessionDto, String>>,
     },
     CancelQrPairing,
+    CachePackageDetails {
+        view_gen: u64,
+        package_id: String,
+        details: Box<PackageDetails>,
+    },
+    PreviewTamePackages {
+        input: TamePackagesInput,
+        reply: oneshot::Sender<Result<TamePreviewDto, String>>,
+    },
+    ApplyTamePackages {
+        input: TamePackagesInput,
+        reply: oneshot::Sender<Result<TameBatchReportDto, String>>,
+    },
+    UntamePackages {
+        input: UntamePackagesInput,
+        reply: oneshot::Sender<Result<UntameBatchReportDto, String>>,
+    },
+    GetOemAssistantReport {
+        reply: oneshot::Sender<Result<appdock_core::OemAssistantReport, String>>,
+    },
+    RunPostDebloatHealthCheck {
+        reply: oneshot::Sender<Result<appdock_core::PostDebloatHealthReport, String>>,
+    },
+    StartCulpritBisect {
+        op_id: String,
+        reply: oneshot::Sender<Result<BisectViewDto, String>>,
+    },
+    AdvanceCulpritBisect {
+        session_id: String,
+        verdict: String,
+        note: Option<String>,
+        reply: oneshot::Sender<Result<BisectViewDto, String>>,
+    },
+    ContinueCulpritBisectMulti {
+        session_id: String,
+        reply: oneshot::Sender<Result<BisectViewDto, String>>,
+    },
+    CancelCulpritBisect {
+        session_id: String,
+        reply: oneshot::Sender<Result<BisectViewDto, String>>,
+    },
+    ResumeCulpritBisect {
+        session_id: String,
+        reply: oneshot::Sender<Result<BisectViewDto, String>>,
+    },
+    ListCulpritBisectSessions {
+        reply: oneshot::Sender<Result<Vec<BisectViewDto>, String>>,
+    },
+    PreparePreOtaRestore {
+        restore_mode: String,
+        safety_mode: String,
+        reply: oneshot::Sender<Result<PreOtaBackupDryRunDto, String>>,
+    },
+    PreviewPostOtaReapply {
+        snapshot_id: String,
+        safety_mode: String,
+        downgrade_system_uninstall: bool,
+        reply: oneshot::Sender<Result<PostOtaReapplyDryRunDto, String>>,
+    },
+    ListPreOtaSnapshots {
+        reply: oneshot::Sender<Result<Vec<SnapshotDto>, String>>,
+    },
+    RunMultiProfileAudit {
+        reply: oneshot::Sender<Result<appdock_core::MultiProfileAuditReport, String>>,
+    },
+    InspectTvLauncherWizard {
+        reply: oneshot::Sender<Result<appdock_core::TvLauncherWizardReport, String>>,
+    },
 }
 
 pub struct DesktopController {
@@ -667,6 +737,175 @@ impl DesktopController {
     pub fn cancel_qr_pairing(&self) -> Result<(), String> {
         self.send(BackendCmd::CancelQrPairing)
     }
+
+    pub async fn preview_tame_packages(
+        &self,
+        input: TamePackagesInput,
+    ) -> Result<TamePreviewDto, String> {
+        let (tx, rx) = oneshot::channel();
+        self.send(BackendCmd::PreviewTamePackages { input, reply: tx })?;
+        rx.await
+            .map_err(|_| "Backend closed before tame preview finished".to_string())?
+    }
+
+    pub async fn apply_tame_packages(
+        &self,
+        input: TamePackagesInput,
+    ) -> Result<TameBatchReportDto, String> {
+        let (tx, rx) = oneshot::channel();
+        self.send(BackendCmd::ApplyTamePackages { input, reply: tx })?;
+        rx.await
+            .map_err(|_| "Backend closed before tame execution finished".to_string())?
+    }
+
+    pub async fn untame_packages(
+        &self,
+        input: UntamePackagesInput,
+    ) -> Result<UntameBatchReportDto, String> {
+        let (tx, rx) = oneshot::channel();
+        self.send(BackendCmd::UntamePackages { input, reply: tx })?;
+        rx.await
+            .map_err(|_| "Backend closed before untame finished".to_string())?
+    }
+
+    pub async fn get_oem_assistant_report(
+        &self,
+    ) -> Result<appdock_core::OemAssistantReport, String> {
+        let (tx, rx) = oneshot::channel();
+        self.send(BackendCmd::GetOemAssistantReport { reply: tx })?;
+        rx.await
+            .map_err(|_| "Backend closed before OEM report returned".to_string())?
+    }
+
+    pub async fn run_post_debloat_health_check(
+        &self,
+    ) -> Result<appdock_core::PostDebloatHealthReport, String> {
+        let (tx, rx) = oneshot::channel();
+        self.send(BackendCmd::RunPostDebloatHealthCheck { reply: tx })?;
+        rx.await
+            .map_err(|_| "Backend closed before health check finished".to_string())?
+    }
+
+    pub async fn start_culprit_bisect(&self, op_id: String) -> Result<BisectViewDto, String> {
+        let (tx, rx) = oneshot::channel();
+        self.send(BackendCmd::StartCulpritBisect { op_id, reply: tx })?;
+        rx.await
+            .map_err(|_| "Backend closed before bisect started".to_string())?
+    }
+
+    pub async fn advance_culprit_bisect(
+        &self,
+        session_id: String,
+        verdict: String,
+        note: Option<String>,
+    ) -> Result<BisectViewDto, String> {
+        let (tx, rx) = oneshot::channel();
+        self.send(BackendCmd::AdvanceCulpritBisect {
+            session_id,
+            verdict,
+            note,
+            reply: tx,
+        })?;
+        rx.await
+            .map_err(|_| "Backend closed before bisect advanced".to_string())?
+    }
+
+    pub async fn continue_culprit_bisect_multi(
+        &self,
+        session_id: String,
+    ) -> Result<BisectViewDto, String> {
+        let (tx, rx) = oneshot::channel();
+        self.send(BackendCmd::ContinueCulpritBisectMulti {
+            session_id,
+            reply: tx,
+        })?;
+        rx.await
+            .map_err(|_| "Backend closed before multi-culprit step".to_string())?
+    }
+
+    pub async fn cancel_culprit_bisect(&self, session_id: String) -> Result<BisectViewDto, String> {
+        let (tx, rx) = oneshot::channel();
+        self.send(BackendCmd::CancelCulpritBisect {
+            session_id,
+            reply: tx,
+        })?;
+        rx.await
+            .map_err(|_| "Backend closed before bisect cancel".to_string())?
+    }
+
+    pub async fn resume_culprit_bisect(&self, session_id: String) -> Result<BisectViewDto, String> {
+        let (tx, rx) = oneshot::channel();
+        self.send(BackendCmd::ResumeCulpritBisect {
+            session_id,
+            reply: tx,
+        })?;
+        rx.await
+            .map_err(|_| "Backend closed before bisect resume".to_string())?
+    }
+
+    pub async fn list_culprit_bisect_sessions(&self) -> Result<Vec<BisectViewDto>, String> {
+        let (tx, rx) = oneshot::channel();
+        self.send(BackendCmd::ListCulpritBisectSessions { reply: tx })?;
+        rx.await
+            .map_err(|_| "Backend closed before bisect list returned".to_string())?
+    }
+
+    pub async fn prepare_pre_ota_restore(
+        &self,
+        restore_mode: String,
+        safety_mode: String,
+    ) -> Result<PreOtaBackupDryRunDto, String> {
+        let (tx, rx) = oneshot::channel();
+        self.send(BackendCmd::PreparePreOtaRestore {
+            restore_mode,
+            safety_mode,
+            reply: tx,
+        })?;
+        rx.await
+            .map_err(|_| "Backend closed before Pre-OTA prepare finished".to_string())?
+    }
+
+    pub async fn preview_post_ota_reapply(
+        &self,
+        snapshot_id: String,
+        safety_mode: String,
+        downgrade_system_uninstall: bool,
+    ) -> Result<PostOtaReapplyDryRunDto, String> {
+        let (tx, rx) = oneshot::channel();
+        self.send(BackendCmd::PreviewPostOtaReapply {
+            snapshot_id,
+            safety_mode,
+            downgrade_system_uninstall,
+            reply: tx,
+        })?;
+        rx.await
+            .map_err(|_| "Backend closed before Post-OTA re-apply preview finished".to_string())?
+    }
+
+    pub async fn list_pre_ota_snapshots(&self) -> Result<Vec<SnapshotDto>, String> {
+        let (tx, rx) = oneshot::channel();
+        self.send(BackendCmd::ListPreOtaSnapshots { reply: tx })?;
+        rx.await
+            .map_err(|_| "Backend closed before Pre-OTA snapshots returned".to_string())?
+    }
+
+    pub async fn run_multi_profile_audit(
+        &self,
+    ) -> Result<appdock_core::MultiProfileAuditReport, String> {
+        let (tx, rx) = oneshot::channel();
+        self.send(BackendCmd::RunMultiProfileAudit { reply: tx })?;
+        rx.await
+            .map_err(|_| "Backend closed before multi-profile audit finished".to_string())?
+    }
+
+    pub async fn inspect_tv_launcher_wizard(
+        &self,
+    ) -> Result<appdock_core::TvLauncherWizardReport, String> {
+        let (tx, rx) = oneshot::channel();
+        self.send(BackendCmd::InspectTvLauncherWizard { reply: tx })?;
+        rx.await
+            .map_err(|_| "Backend closed before TV launcher wizard finished".to_string())?
+    }
 }
 
 struct DesktopActor {
@@ -708,6 +947,8 @@ struct DesktopActor {
     cached_health: Option<DeviceHealthSnapshot>,
     cached_storage: Option<StorageOverview>,
     cached_risk_signals: Option<DeviceRiskSignals>,
+    cached_details: HashMap<String, PackageDetails>,
+    recent_error_notes: Vec<String>,
     view_cancel: CancellationToken,
     active_batch_cancel: Arc<StdMutex<Option<CancellationToken>>>,
     self_tx: mpsc::UnboundedSender<BackendCmd>,
@@ -764,6 +1005,8 @@ impl DesktopActor {
             cached_health: None,
             cached_storage: None,
             cached_risk_signals: None,
+            cached_details: HashMap::new(),
+            recent_error_notes: Vec::new(),
             view_cancel: CancellationToken::new(),
             active_batch_cancel,
             self_tx,
@@ -807,6 +1050,8 @@ impl DesktopActor {
         self.cached_health = None;
         self.cached_storage = None;
         self.cached_risk_signals = None;
+        self.cached_details.clear();
+        self.recent_error_notes.clear();
         self.inflight_icons
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -1045,6 +1290,101 @@ impl DesktopActor {
                 if let Some(tok) = self.qr_pairing_cancel.take() {
                     tok.cancel();
                 }
+            }
+            BackendCmd::CachePackageDetails {
+                view_gen,
+                package_id,
+                details,
+            } => {
+                if self.active_view_gen.load(Ordering::SeqCst) == view_gen {
+                    self.cached_details.insert(package_id, *details);
+                }
+            }
+            BackendCmd::PreviewTamePackages { input, reply } => {
+                let res = self.cmd_preview_tame_packages(input);
+                let _ = reply.send(res);
+            }
+            BackendCmd::ApplyTamePackages { input, reply } => {
+                let res = self.cmd_apply_tame_packages(input).await;
+                let _ = reply.send(res);
+            }
+            BackendCmd::UntamePackages { input, reply } => {
+                let res = self.cmd_untame_packages(input).await;
+                let _ = reply.send(res);
+            }
+            BackendCmd::GetOemAssistantReport { reply } => {
+                let res = self.cmd_get_oem_assistant_report();
+                let _ = reply.send(res);
+            }
+            BackendCmd::RunPostDebloatHealthCheck { reply } => {
+                let res = self.cmd_run_post_debloat_health_check().await;
+                let _ = reply.send(res);
+            }
+            BackendCmd::StartCulpritBisect { op_id, reply } => {
+                let res = self.cmd_start_culprit_bisect(&op_id);
+                let _ = reply.send(res);
+            }
+            BackendCmd::AdvanceCulpritBisect {
+                session_id,
+                verdict,
+                note,
+                reply,
+            } => {
+                let res = self.cmd_advance_culprit_bisect(&session_id, &verdict, note);
+                let _ = reply.send(res);
+            }
+            BackendCmd::ContinueCulpritBisectMulti { session_id, reply } => {
+                let res = self.cmd_continue_culprit_bisect_multi(&session_id);
+                let _ = reply.send(res);
+            }
+            BackendCmd::CancelCulpritBisect { session_id, reply } => {
+                let res = self.cmd_cancel_culprit_bisect(&session_id);
+                let _ = reply.send(res);
+            }
+            BackendCmd::ResumeCulpritBisect { session_id, reply } => {
+                let res = self.cmd_resume_culprit_bisect(&session_id);
+                let _ = reply.send(res);
+            }
+            BackendCmd::ListCulpritBisectSessions { reply } => {
+                let res = self.cmd_list_culprit_bisect_sessions();
+                let _ = reply.send(res);
+            }
+            BackendCmd::PreparePreOtaRestore {
+                restore_mode,
+                safety_mode,
+                reply,
+            } => {
+                let res = self
+                    .cmd_prepare_pre_ota_restore(&restore_mode, &safety_mode)
+                    .await;
+                let _ = reply.send(res);
+            }
+            BackendCmd::PreviewPostOtaReapply {
+                snapshot_id,
+                safety_mode,
+                downgrade_system_uninstall,
+                reply,
+            } => {
+                let res = self
+                    .cmd_preview_post_ota_reapply(
+                        &snapshot_id,
+                        &safety_mode,
+                        downgrade_system_uninstall,
+                    )
+                    .await;
+                let _ = reply.send(res);
+            }
+            BackendCmd::ListPreOtaSnapshots { reply } => {
+                let res = self.cmd_list_pre_ota_snapshots();
+                let _ = reply.send(res);
+            }
+            BackendCmd::RunMultiProfileAudit { reply } => {
+                let res = self.cmd_run_multi_profile_audit().await;
+                let _ = reply.send(res);
+            }
+            BackendCmd::InspectTvLauncherWizard { reply } => {
+                let res = self.cmd_inspect_tv_launcher_wizard().await;
+                let _ = reply.send(res);
             }
         }
     }

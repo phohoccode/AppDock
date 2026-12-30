@@ -81,6 +81,24 @@ export function SelectionBar({
     }
   };
 
+  const handleBatchTameBalanced = async () => {
+    if (busy || selectedIds.length === 0) return;
+    setRestricting(true);
+    try {
+      await desktopApi.applyTamePackages({
+        packageIds: selectedIds,
+        level: 'Balanced',
+        mode: safetyMode,
+        aggressiveAcknowledged: false,
+      });
+      clearSelection();
+    } catch (e) {
+      pushToast({ level: 'error', en: String(e), vi: String(e) });
+    } finally {
+      setRestricting(false);
+    }
+  };
+
   return (
     <AnimatePresence mode="wait">
       {count > 0 ? (
@@ -158,6 +176,18 @@ export function SelectionBar({
                   onClick={() => void handleBatchRestrict()}
                 >
                   {t(lang, 'Restrict Background', 'Chặn chạy ngầm')}
+                </AppleButton>
+                <AppleButton
+                  variant="secondary"
+                  disabled={busy}
+                  title={t(
+                    lang,
+                    'Apply Balanced Tamed Mode (saves exact pre-tame baseline for Untame).',
+                    'Thuần hóa Cân bằng (lưu trạng thái gốc để gỡ thuần hóa chính xác).',
+                  )}
+                  onClick={() => void handleBatchTameBalanced()}
+                >
+                  {t(lang, 'Tame (Balanced)', 'Thuần hóa')}
                 </AppleButton>
                 <AppleButton
                   variant="primary"

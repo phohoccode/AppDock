@@ -3,14 +3,16 @@
 
 mod cache;
 mod icons;
+mod intelligent;
 mod journal;
 mod models;
 mod snapshots;
 
 pub use models::{
-    CacheLookupKey, CachedPackageEntry, IconCacheEntry, IconEvictionStats, JournalItemRecord,
-    JournalItemStatus, JournalOperationRecord, JournalOperationStatus, JournalPruneStats,
-    NewJournalItem, PackageSnapshotEntry, PackageStateSnapshot,
+    BisectSessionRecord, CacheLookupKey, CachedPackageEntry, IconCacheEntry, IconEvictionStats,
+    JournalItemRecord, JournalItemStatus, JournalOperationRecord, JournalOperationStatus,
+    JournalPruneStats, NewJournalItem, PackageSnapshotEntry, PackageStateSnapshot,
+    TameBaselineRecord,
 };
 
 use crate::error::{StoreError, StoreResult};
@@ -64,6 +66,7 @@ impl AppDockStore {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
     use jiff::{SignedDuration, Timestamp};
@@ -78,18 +81,18 @@ mod tests {
                 let store = AppDockStore::open(&db_path).ok();
                 assert!(store.is_some());
                 if let Some(s) = store {
-                    assert_eq!(s.schema_version().ok(), Some(1));
+                    assert_eq!(s.schema_version().ok(), Some(crate::LATEST_SCHEMA_VERSION));
                     assert_eq!(
                         s.journal_mode().ok().map(|m| m.to_ascii_lowercase()),
                         Some("wal".to_string())
                     );
                 }
             }
-            // Re-opening must cleanly keep schema version 1.
+            // Re-opening must cleanly keep latest schema version.
             let reopened = AppDockStore::open(&db_path).ok();
             assert!(reopened.is_some());
             if let Some(s) = reopened {
-                assert_eq!(s.schema_version().ok(), Some(1));
+                assert_eq!(s.schema_version().ok(), Some(crate::LATEST_SCHEMA_VERSION));
             }
         }
     }
@@ -319,5 +322,78 @@ mod tests {
             let loaded = s.load_snapshot("snap-1").ok().flatten();
             assert_eq!(loaded, Some(snap));
         }
+    }
+
+    #[test]
+    fn tame_baseline_is_preserved_across_level_changes() {
+        let mut store = AppDockStore::open_in_memory().unwrap();
+        let rec1 = TameBaselineRecord {
+            physical_serial: "SER_1".into(),
+            user_id: 0,
+            package_id: "com.example.demo".into(),
+            current_tame_level: "Gentle".into(),
+            baseline_standby_bucket: Some("working_set".into()),
+            baseline_app_ops_json: r#"{"RUN_ANY_IN_BACKGROUND":"allow"}"#.into(),
+            baseline_permissions_json: "{}".into(),
+            applied_actions_json: r#"["RUN_ANY_IN_BACKGROUND","StandbyBucket"]"#.into(),
+            created_at: String::new(),
+            updated_at: String::new(),
+        };
+        store.upsert_tame_baseline_preserve_original(&rec1).unwrap();
+
+        // Switching to Aggressive must NOT overwrite working_set or RUN_ANY_IN_BACKGROUND=allow.
+        let rec2 = TameBaselineRecord {
+            physical_serial: "SER_1".into(),
+            user_id: 0,
+            package_id: "com.example.demo".into(),
+            current_tame_level: "Aggressive".into(),
+            baseline_standby_bucket: Some("rare".into()),
+            baseline_app_ops_json:
+                r#"{"RUN_ANY_IN_BACKGROUND":"ignore","POST_NOTIFICATION":"allow"}"#.into(),
+            baseline_permissions_json: r#"{"android.permission.POST_NOTIFICATIONS":true}"#.into(),
+            applied_actions_json: r#"["RUN_ANY_IN_BACKGROUND","POST_NOTIFICATION"]"#.into(),
+            created_at: String::new(),
+            updated_at: String::new(),
+        };
+        store.upsert_tame_baseline_preserve_original(&rec2).unwrap();
+
+        let saved = store
+            .get_tame_baseline("SER_1", 0, "com.example.demo")
+            .unwrap()
+            .unwrap();
+        assert_eq!(saved.current_tame_level, "Aggressive");
+        assert_eq!(
+            saved.baseline_standby_bucket.as_deref(),
+            Some("working_set")
+        );
+        let ops: std::collections::BTreeMap<String, String> =
+            serde_json::from_str(&saved.baseline_app_ops_json).unwrap();
+        assert_eq!(
+            ops.get("RUN_ANY_IN_BACKGROUND").map(String::as_str),
+            Some("allow")
+        );
+        assert_eq!(
+            ops.get("POST_NOTIFICATION").map(String::as_str),
+            Some("allow")
+        );
+    }
+
+    #[test]
+    fn bisect_sessions_round_trip() {
+        let mut store = AppDockStore::open_in_memory().unwrap();
+        let rec = BisectSessionRecord {
+            session_id: "bisect-1".into(),
+            physical_serial: "SER_1".into(),
+            user_id: 0,
+            source_op_id: "op-1".into(),
+            status: "Active".into(),
+            state_json: r#"{"step":1}"#.into(),
+            created_at: String::new(),
+            updated_at: String::new(),
+        };
+        store.save_bisect_session(&rec).unwrap();
+        let loaded = store.get_bisect_session("bisect-1").unwrap().unwrap();
+        assert_eq!(loaded.source_op_id, "op-1");
+        assert_eq!(loaded.status, "Active");
     }
 }

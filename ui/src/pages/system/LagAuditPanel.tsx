@@ -13,7 +13,11 @@ import {
 import { desktopApi } from '../../api/tauri';
 import { t } from '../../lib/i18n';
 import { useAppStore } from '../../store/useAppStore';
-import type { ActionItemInput } from '../../types/ipc';
+import type {
+  ActionItemInput,
+  MultiProfileAuditReportDto,
+  OemAssistantReportDto,
+} from '../../types/ipc';
 import { AppleButton, AppleCard, AppleCheckbox, PillBadge } from '../../components/AppleControls';
 import { formatKb } from './helpers';
 
@@ -34,6 +38,8 @@ export function LagAuditPanel({
 }) {
   const lang = useAppStore((s) => s.lang);
   const activeDevice = useAppStore((s) => s.activeDevice);
+  const rowsCount = useAppStore((s) => s.rows.length);
+  const users = useAppStore((s) => s.users);
   const safetyMode = useAppStore((s) => s.safetyMode);
   const deviceAudit = useAppStore((s) => s.deviceAudit);
   const setDeviceAudit = useAppStore((s) => s.setDeviceAudit);
@@ -49,6 +55,35 @@ export function LagAuditPanel({
 
   const [loadingAudit, setLoadingAudit] = useState(false);
   const [restrictingAllBg, setRestrictingAllBg] = useState(false);
+  const [oemReport, setOemReport] = useState<OemAssistantReportDto | null>(null);
+  const [multiProfileBusy, setMultiProfileBusy] = useState(false);
+  const [multiProfileReport, setMultiProfileReport] =
+    useState<MultiProfileAuditReportDto | null>(null);
+
+  useEffect(() => {
+    setMultiProfileReport(null);
+    if (!activeDevice) {
+      setOemReport(null);
+      return;
+    }
+    void desktopApi
+      .getOemAssistantReport()
+      .then((rep) => setOemReport(rep))
+      .catch(() => undefined);
+  }, [activeDevice, rowsCount]);
+
+  const handleRunMultiProfileAudit = async () => {
+    if (!activeDevice || multiProfileBusy) return;
+    setMultiProfileBusy(true);
+    try {
+      const rep = await desktopApi.runMultiProfileAudit();
+      setMultiProfileReport(rep);
+    } catch (e) {
+      pushToast({ level: 'error', en: String(e), vi: String(e) });
+    } finally {
+      setMultiProfileBusy(false);
+    }
+  };
 
   useEffect(() => {
     if (!deviceAudit) {
@@ -526,6 +561,154 @@ export function LagAuditPanel({
               );
             })()}
           </AppleCard>
+
+          {/* OEM Smart Assistant */}
+          {oemReport && oemReport.advisories.length > 0 && (
+            <div className="mt-3">
+              <h2 className="type-section-label px-1 mb-1.5">
+                {t(lang, `OEM Smart Assistant (${oemReport.romLabel})`, `Trợ lý ROM (${oemReport.romLabel})`)}
+              </h2>
+              <AppleCard padded={false} className="divide-y divide-[var(--border)]">
+                {oemReport.advisories.map((adv) => (
+                  <div
+                    key={adv.id}
+                    className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-[13px]"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-semibold text-[var(--text-primary)]">
+                          {lang === 'vi' ? adv.titleVi : adv.titleEn}
+                        </span>
+                        <PillBadge
+                          label={
+                            adv.severity === 'warning'
+                              ? t(lang, 'Notice', 'Lưu ý')
+                              : adv.severity === 'action'
+                                ? t(lang, 'Suggestion', 'Gợi ý')
+                                : t(lang, 'Tip', 'Mẹo')
+                          }
+                          tone={adv.severity === 'warning' ? 'warning' : 'neutral'}
+                        />
+                      </div>
+                      <p className="type-footnote text-[var(--text-muted)] mt-0.5">
+                        {lang === 'vi' ? adv.detailVi : adv.detailEn}
+                      </p>
+                    </div>
+                    {adv.candidatePackages.length > 0 && adv.suggestedAction && (
+                      <AppleButton
+                        variant="secondary"
+                        size="compact"
+                        onClick={() => {
+                          if (adv.suggestedAction === 'disable') {
+                            onRequestDryRun(
+                              adv.candidatePackages.map((packageId) => ({
+                                packageId,
+                                action: 'disable',
+                              })),
+                            );
+                          } else if (adv.suggestedAction === 'tameBalanced') {
+                            void desktopApi
+                              .applyTamePackages({
+                                packageIds: adv.candidatePackages,
+                                level: 'Balanced',
+                                mode: safetyMode,
+                                aggressiveAcknowledged: false,
+                              })
+                              .catch((e) =>
+                                pushToast({ level: 'error', en: String(e), vi: String(e) }),
+                              );
+                          }
+                        }}
+                      >
+                        {adv.suggestedAction === 'tameBalanced'
+                          ? t(lang, 'Tame (Balanced)', 'Thuần hóa')
+                          : t(lang, 'Review Disable', 'Xem trước tắt')}
+                      </AppleButton>
+                    )}
+                  </div>
+                ))}
+              </AppleCard>
+            </div>
+          )}
+
+          {/* Multi-Profile Audit */}
+          {activeDevice && (
+            <div className="mt-3">
+              <h2 className="type-section-label px-1 mb-1.5">
+                {t(lang, 'Multi-Profile Audit', 'Kiểm tra Đa hồ sơ (Work / Dual App)')}
+              </h2>
+              <AppleCard padded={false} className="divide-y divide-[var(--border)]">
+                <div className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="min-w-0 flex-1">
+                    <div className="type-body font-medium text-[var(--text-primary)]">
+                      {t(
+                        lang,
+                        `${users.length} profiles detected on this device`,
+                        `Phát hiện ${users.length} hồ sơ người dùng trên máy`,
+                      )}
+                    </div>
+                    <p className="type-footnote text-[var(--text-muted)]">
+                      {t(
+                        lang,
+                        'Checks accessible profiles strictly within their own user scope (never unlocks locked profiles or syncs mutations across users).',
+                        'Kiểm tra từng hồ sơ độc lập (không tự mở khóa hồ sơ bảo mật và không đồng bộ thao tác chéo giữa các user).',
+                      )}
+                    </p>
+                  </div>
+                  <AppleButton
+                    variant="secondary"
+                    size="compact"
+                    disabled={multiProfileBusy}
+                    onClick={() => void handleRunMultiProfileAudit()}
+                  >
+                    {multiProfileBusy
+                      ? t(lang, 'Scanning...', 'Đang quét...')
+                      : t(lang, 'Audit Profiles', 'Quét đa hồ sơ')}
+                  </AppleButton>
+                </div>
+                {multiProfileReport && (
+                  <div className="px-4 py-2.5 flex flex-col gap-2 text-[12.5px]">
+                    <div className="flex flex-wrap gap-2">
+                      {multiProfileReport.profiles.map((p) => (
+                        <PillBadge
+                          key={p.userId}
+                          label={
+                            p.accessible
+                              ? `${p.name} (U${p.userId}): ${p.enabledCount} on / ${p.disabledCount} off`
+                              : `${p.name} (U${p.userId}): ${t(lang, 'Locked', 'Bị khóa')}`
+                          }
+                          tone={p.accessible ? 'neutral' : 'warning'}
+                        />
+                      ))}
+                    </div>
+                    {multiProfileReport.dualAppSharedWarnings.map((w, idx) => (
+                      <div key={`dual-${idx}`} className="text-[var(--warning)]">
+                        • {w.packageId}: {lang === 'vi' ? w.noteVi : w.noteEn}
+                      </div>
+                    ))}
+                    {multiProfileReport.ghostBloatFindings.slice(0, 8).map((g, idx) => (
+                      <div
+                        key={`ghost-${idx}`}
+                        className="flex flex-wrap items-center justify-between gap-2 text-[var(--text-muted)]"
+                      >
+                        <span className="min-w-0 flex-1">
+                          • <span className="font-mono-code text-[var(--text-primary)]">{g.packageId}</span> —{' '}
+                          {lang === 'vi' ? g.noteVi : g.noteEn}
+                        </span>
+                        <AppleButton
+                          variant="secondary"
+                          size="compact"
+                          onClick={() => void desktopApi.selectUser(g.targetUserId)}
+                        >
+                          {t(lang, `Switch to User ${g.targetUserId}`, `Chuyển sang User ${g.targetUserId}`)}
+                        </AppleButton>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </AppleCard>
+            </div>
+          )}
         </div>
   );
 }

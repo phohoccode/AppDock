@@ -50,6 +50,54 @@ pub struct ExecuteControlPlanInput {
     pub expert_acknowledged: bool,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TamePackagesInput {
+    pub package_ids: Vec<String>,
+    pub level: String,
+    pub mode: String,
+    #[serde(default)]
+    pub aggressive_acknowledged: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TamePreviewDto {
+    pub level: String,
+    pub eligible_packages: Vec<String>,
+    pub blocked: Vec<BatchRestrictErrorDto>,
+    pub requires_aggressive_ack: bool,
+    pub capabilities_notes: Vec<String>,
+    pub warnings_en: Vec<String>,
+    pub warnings_vi: Vec<String>,
+    pub planned_actions: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TameBatchReportDto {
+    pub level: String,
+    pub succeeded: Vec<appdock_core::TameExecutionReport>,
+    pub blocked: Vec<BatchRestrictErrorDto>,
+    pub failed: Vec<BatchRestrictErrorDto>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UntamePackagesInput {
+    pub package_ids: Vec<String>,
+    pub mode: String,
+    #[serde(default)]
+    pub overwrite_external_drift: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UntameBatchReportDto {
+    pub reports: Vec<appdock_core::UntameReport>,
+    pub failed: Vec<BatchRestrictErrorDto>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DryRunStepDto {

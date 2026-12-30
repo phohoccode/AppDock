@@ -20,7 +20,9 @@ pub mod tweaks;
 pub use blocklist::{hard_block_reason, hard_block_reason_for_device};
 pub use controls::{
     AppOpMode, ControlAcknowledgments, ControlAction, ControlPlanPreview, ManagedAppOp,
-    ValidatedControlPlan, validate_control_plan, validate_permission_name,
+    TameCapabilities, TameLevel, TamePlanProposal, ValidatedControlPlan,
+    build_tame_action_sequence, inspect_tame_capabilities, tame_protection_reason,
+    validate_control_plan, validate_permission_name,
 };
 pub use engine::{PlanItemRequest, PlanRequest, SafetyEngine};
 pub use error::{SafetyError, SafetyResult};

@@ -164,7 +164,228 @@ export type ControlAction =
   | { kind: 'grantRuntimePermission'; permission: string }
   | { kind: 'revokeRuntimePermission'; permission: string }
   | { kind: 'clearCache' }
-  | { kind: 'clearData' };
+  | { kind: 'clearData' }
+  | { kind: 'allowRestrictedSettings' };
+
+export type TameLevel = 'Gentle' | 'Balanced' | 'Aggressive';
+
+export type DependencyConfidence = 'confirmedDependency' | 'potentialDependency' | 'unknown';
+export type DependencyDirection = 'dependsOn' | 'neededBy';
+
+export interface DependencyEdgeDto {
+  targetPackage: string;
+  direction: DependencyDirection;
+  confidence: DependencyConfidence;
+  evidenceKind: string;
+  reasonEn: string;
+  reasonVi: string;
+}
+
+export interface PackageDependencyReportDto {
+  packageId: string;
+  edges: DependencyEdgeDto[];
+}
+
+export interface TamePreviewDto {
+  level: string;
+  eligiblePackages: string[];
+  blocked: Array<{ packageId: string; reason: string }>;
+  requiresAggressiveAck: boolean;
+  capabilitiesNotes: string[];
+  warningsEn: string[];
+  warningsVi: string[];
+  plannedActions: string[];
+}
+
+export interface TameExecutionReportDto {
+  packageId: string;
+  level: string;
+  appliedActions: string[];
+  failedActions: Array<{ action: string; reason: string }>;
+  baselineSaved: boolean;
+  warningsEn: string[];
+  warningsVi: string[];
+}
+
+export interface TameBatchReportDto {
+  level: string;
+  succeeded: TameExecutionReportDto[];
+  blocked: Array<{ packageId: string; reason: string }>;
+  failed: Array<{ packageId: string; reason: string }>;
+}
+
+export interface UntameReportDto {
+  packageId: string;
+  restoredItems: string[];
+  externalDriftItems: Array<{
+    target: string;
+    expectedTamed: string;
+    observedLive: string;
+    baselineValue: string;
+  }>;
+  failedItems: Array<{ action: string; reason: string }>;
+  baselineCleared: boolean;
+}
+
+export interface UntameBatchReportDto {
+  reports: UntameReportDto[];
+  failed: Array<{ packageId: string; reason: string }>;
+}
+
+export interface OemAdvisoryDto {
+  id: string;
+  severity: 'info' | 'warning' | 'action';
+  titleEn: string;
+  titleVi: string;
+  detailEn: string;
+  detailVi: string;
+  candidatePackages: string[];
+  suggestedAction: string | null;
+}
+
+export interface OemAssistantReportDto {
+  romLabel: string;
+  formFactorLabel: string;
+  advisories: OemAdvisoryDto[];
+}
+
+export type HealthCheckStatus = 'healthy' | 'warning' | 'critical' | 'unknown' | 'unsupported';
+
+export interface HealthCheckItemDto {
+  id: string;
+  status: HealthCheckStatus;
+  titleEn: string;
+  titleVi: string;
+  packageStateEn: string;
+  packageStateVi: string;
+  runtimeCapabilityEn: string;
+  runtimeCapabilityVi: string;
+  suggestedRestorePackage: string | null;
+}
+
+export interface PostDebloatHealthReportDto {
+  overallStatus: HealthCheckStatus;
+  userId: number;
+  items: HealthCheckItemDto[];
+  restorablePackages: string[];
+}
+
+export type BisectVerdict = 'fixed' | 'stillBroken' | 'inconclusive';
+export type BisectSessionStatus = 'active' | 'completed' | 'cancelled';
+
+export interface BisectSessionStateDto {
+  sessionId: string;
+  physicalSerial: string;
+  userId: number;
+  sourceOpId: string;
+  status: BisectSessionStatus;
+  activeGroup: string[];
+  currentProbe: string[];
+  pendingGroups: string[][];
+  clearedInnocent: string[];
+  confirmedCulprits: string[];
+  inconclusiveSuspects: string[];
+  history: Array<{
+    stepNo: number;
+    probedPackages: string[];
+    verdict: BisectVerdict;
+    note?: string | null;
+  }>;
+  noteEn: string;
+  noteVi: string;
+}
+
+export interface BisectViewDto {
+  session: BisectSessionStateDto;
+  probeRestoreItems: ActionItemInput[];
+  reapplyInnocentItems: ActionItemInput[];
+}
+
+export interface SnapshotDto {
+  snapshotId: string;
+  labelEn: string;
+  labelVi: string;
+  createdAt: string;
+  userId: number;
+  packageCount: number;
+}
+
+export interface PreOtaBackupDryRunDto {
+  snapshotId: string;
+  dryRun: DryRunReportDto;
+}
+
+export interface PostOtaReapplyDryRunDto {
+  snapshotId: string;
+  previousBuildFingerprint: string;
+  currentBuildFingerprint: string;
+  otaFingerprintChanged: boolean;
+  skippedAlreadyAppliedOrMissing: number;
+  dryRun: DryRunReportDto;
+}
+
+export interface ProfileAuditSummaryDto {
+  userId: number;
+  name: string;
+  profileKind: string;
+  accessible: boolean;
+  inaccessibleReason: string | null;
+  totalPackages: number;
+  enabledCount: number;
+  disabledCount: number;
+  uninstalledCount: number;
+}
+
+export interface MultiProfileGhostFindingDto {
+  targetUserId: number;
+  targetUserName: string;
+  packageId: string;
+  ownerState: string;
+  targetState: string;
+  noteEn: string;
+  noteVi: string;
+}
+
+export interface DualAppSharedWarningDto {
+  cloneUserId: number;
+  cloneUserName: string;
+  packageId: string;
+  noteEn: string;
+  noteVi: string;
+}
+
+export interface MultiProfileAuditReportDto {
+  physicalSerial: string;
+  ownerUserId: number;
+  profiles: ProfileAuditSummaryDto[];
+  ghostBloatFindings: MultiProfileGhostFindingDto[];
+  dualAppSharedWarnings: DualAppSharedWarningDto[];
+}
+
+export interface TvLauncherCandidateDto {
+  packageId: string;
+  isStock: boolean;
+  isActiveHome: boolean;
+  enabled: boolean;
+  hasLeanbackLauncher: boolean;
+  safetyLocked: boolean;
+  lockReason: string | null;
+}
+
+export interface TvLauncherWizardReportDto {
+  isTvEnvironment: boolean;
+  protectionVerified: boolean;
+  unverifiedDomains: string[];
+  activeLauncher: string | null;
+  stockLaunchers: TvLauncherCandidateDto[];
+  alternativeLaunchers: TvLauncherCandidateDto[];
+  readyToDisableStock: boolean;
+  disableStockCandidates: string[];
+  blockerReasonEn: string | null;
+  blockerReasonVi: string | null;
+  recoveryNoteEn: string;
+  recoveryNoteVi: string;
+}
 
 export interface ControlPlanPreviewDto {
   planId: string;
@@ -319,6 +540,8 @@ export interface PackageDetailsDto {
   storageBytes?: PackageStorageBytesDto | null;
   clearCacheSupported?: boolean;
   risk?: AppRiskReportDto | null;
+  tameLevel?: string | null;
+  dependencies?: PackageDependencyReportDto | null;
 }
 
 export interface CoverageDto {

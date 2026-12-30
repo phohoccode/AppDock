@@ -8,7 +8,7 @@ use jiff::Timestamp;
 use rusqlite::Connection;
 use tracing::info;
 
-pub const LATEST_SCHEMA_VERSION: i64 = 1;
+pub const LATEST_SCHEMA_VERSION: i64 = 2;
 
 struct Migration {
     version: i64,
@@ -16,10 +16,11 @@ struct Migration {
     sql: &'static str,
 }
 
-const MIGRATIONS: &[Migration] = &[Migration {
-    version: 1,
-    name: "initial_schema_devices_cache_icons_journal_snapshots",
-    sql: r"
+const MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        name: "initial_schema_devices_cache_icons_journal_snapshots",
+        sql: r"
         CREATE TABLE IF NOT EXISTS devices (
             physical_serial       TEXT PRIMARY KEY COLLATE BINARY,
             last_transport_serial TEXT NOT NULL,
@@ -142,7 +143,47 @@ const MIGRATIONS: &[Migration] = &[Migration {
             ON operation_items (status)
             WHERE status IN ('Executing', 'Uncertain', 'Interrupted');
     ",
-}];
+    },
+    Migration {
+        version: 2,
+        name: "intelligent_management_tame_and_bisect",
+        sql: r"
+        -- Pre-tame baseline state per (physical_serial, user_id, package_id).
+        -- Preserves exact pre-tame AppOps, Runtime Permissions, and Standby Bucket
+        -- without ever overwriting the baseline when switching TameLevel.
+        CREATE TABLE IF NOT EXISTS tame_baselines (
+            physical_serial           TEXT NOT NULL COLLATE BINARY,
+            user_id                   INTEGER NOT NULL,
+            package_id                TEXT NOT NULL COLLATE BINARY,
+            current_tame_level        TEXT NOT NULL,
+            baseline_standby_bucket   TEXT,
+            baseline_app_ops_json     TEXT NOT NULL,
+            baseline_permissions_json TEXT NOT NULL,
+            applied_actions_json      TEXT NOT NULL,
+            created_at                TEXT NOT NULL,
+            updated_at                TEXT NOT NULL,
+            PRIMARY KEY (physical_serial, user_id, package_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_tame_baselines_device_user
+            ON tame_baselines (physical_serial, user_id);
+
+        -- Durable binary-search culprit finder sessions (supports cancel, resume,
+        -- multi-culprit detection, flaky/non-deterministic outcomes, and Inconclusive verdicts).
+        CREATE TABLE IF NOT EXISTS bisect_sessions (
+            session_id       TEXT PRIMARY KEY COLLATE BINARY,
+            physical_serial  TEXT NOT NULL COLLATE BINARY,
+            user_id          INTEGER NOT NULL,
+            source_op_id     TEXT NOT NULL COLLATE BINARY,
+            status           TEXT NOT NULL CHECK (status IN ('Active', 'Completed', 'Cancelled')),
+            state_json       TEXT NOT NULL,
+            created_at       TEXT NOT NULL,
+            updated_at       TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_bisect_sessions_device_user
+            ON bisect_sessions (physical_serial, user_id, updated_at DESC);
+    ",
+    },
+];
 
 /// Configures SQLite durability PRAGMAs and applies all pending schema migrations atomically.
 pub fn configure_and_migrate(conn: &mut Connection) -> StoreResult<i64> {

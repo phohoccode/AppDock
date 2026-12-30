@@ -24,7 +24,7 @@ import type {
   PackageDetailsDto,
   PackageRowDto,
 } from '../../types/ipc';
-import { AppleButton, AppleDisclosure } from '../AppleControls';
+import { AppleButton, AppleDisclosure, PillBadge } from '../AppleControls';
 import type { ContextMenuItem } from '../ContextMenu';
 import { InspectorKvRow } from './InspectorKvRow';
 
@@ -327,6 +327,59 @@ export function OverviewTab({
                 </button>
               )}
             </section>
+
+            {/* Dependency Analyzer Summary */}
+            {details?.dependencies && (
+              <section className="pt-3 border-t border-[var(--border)] flex flex-col gap-2">
+                <h3 className="type-caption uppercase tracking-wide text-[var(--text-muted)]">
+                  {t(lang, 'Dependencies & Coupling', 'Phụ thuộc & Liên kết')}
+                </h3>
+                {details.dependencies.edges.length === 0 ? (
+                  <p className="type-footnote text-[var(--text-muted)]">
+                    {t(
+                      lang,
+                      'No direct manifest library, overlay, or sharedUserId coupling detected.',
+                      'Không phát hiện phụ thuộc thư viện manifest, overlay hay liên kết sharedUserId.',
+                    )}
+                  </p>
+                ) : (
+                  <ul className="flex flex-col gap-1.5 text-[12.5px]">
+                    {details.dependencies.edges.slice(0, 6).map((edge, idx) => (
+                      <li
+                        key={`${edge.targetPackage}-${edge.direction}-${idx}`}
+                        className="rounded-[var(--radius-inner)] bg-[var(--bg-elevated)] border border-[var(--border)] px-2.5 py-1.5 flex flex-col gap-0.5"
+                      >
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className="font-mono-code text-[12px] text-[var(--text-primary)] truncate">
+                            {edge.direction === 'dependsOn' ? '→ ' : '← '}
+                            {edge.targetPackage}
+                          </span>
+                          <PillBadge
+                            label={
+                              edge.confidence === 'confirmedDependency'
+                                ? t(lang, 'Confirmed', 'Xác nhận')
+                                : edge.confidence === 'potentialDependency'
+                                  ? t(lang, 'Potential', 'Tiềm ẩn')
+                                  : t(lang, 'Unknown', 'Chưa rõ')
+                            }
+                            tone={
+                              edge.confidence === 'confirmedDependency'
+                                ? 'warning'
+                                : edge.confidence === 'potentialDependency'
+                                  ? 'neutral'
+                                  : 'neutral'
+                            }
+                          />
+                        </div>
+                        <span className="text-[11.5px] text-[var(--text-muted)] leading-snug">
+                          {lang === 'vi' ? edge.reasonVi : edge.reasonEn}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            )}
 
             {/* Technical Details Disclosure */}
             <section className="pt-3 border-t border-[var(--border)]">

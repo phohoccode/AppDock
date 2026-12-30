@@ -11,17 +11,24 @@ pub mod apk_label;
 pub mod app_update;
 pub mod commands;
 pub mod controls;
+pub mod culprit_bisect;
 pub mod curated_profiles;
+pub mod dependency;
 pub mod dex_helper;
 pub mod error;
 pub mod executor;
+pub mod health_check;
 pub mod icons;
+pub mod multi_profile;
+pub mod oem_assistant;
 pub mod ota_guard;
 pub mod planner;
 pub mod profile;
 pub mod recovery;
 pub mod risk;
 pub mod snapshot;
+pub mod tame;
+pub mod tv_wizard;
 
 pub use apk_export::{ApkExportFormat, ApkExportReport, ApkExporter, ExportedApkFile};
 pub use apk_install::{
@@ -45,8 +52,18 @@ pub use controls::{
     build_control_commands, build_control_preview, build_tweak_preview, execute_control_plan,
     execute_tweak_plan, open_app_info_settings,
 };
+pub use culprit_bisect::{
+    BisectCandidateAction, BisectSessionState, BisectSessionStatus, BisectStepRecord,
+    BisectVerdict, advance_bisect_session, cancel_bisect_session, continue_bisect_multi_culprit,
+    list_bisect_sessions_for_device, load_bisect_session, resume_bisect_session,
+    start_bisect_session,
+};
 pub use curated_profiles::{
     CuratedProfileSummary, list_curated_profiles, resolve_curated_profile_candidates,
+};
+pub use dependency::{
+    CatalogDependencyHint, DependencyConfidence, DependencyDirection, DependencyEdge,
+    PackageDependencyReport, analyze_package_dependencies, enrich_plan_requests_with_dependencies,
 };
 pub use dex_helper::{
     DEX_HELPER_ENTRY_CLASS, DEX_HELPER_MAX_RESPONSE_BYTES, DEX_HELPER_PROTOCOL_VERSION,
@@ -59,6 +76,9 @@ pub use executor::{
     BatchExecutionReport, BatchExecutor, BatchProgressUpdate, BatchStepPhase, DeviceLockRegistry,
     ExecutionOptions, StepExecutionOutcome, StepExecutionRecord,
 };
+pub use health_check::{
+    HealthCheckItem, HealthCheckStatus, PostDebloatHealthReport, run_post_debloat_health_check,
+};
 pub use icons::{
     AUTO_ICON_MAX_APK_USB_BYTES, AUTO_ICON_MAX_APK_WIFI_BYTES, DecodedAppIcon, ExtractedApkVisuals,
     ICON_CACHE_MAX_BYTES, ICON_CACHE_MAX_ENTRIES, ICON_NORMALIZED_PX, MANUAL_ICON_MAX_APK_BYTES,
@@ -68,7 +88,15 @@ pub use icons::{
     extract_icon_from_split_apk_file, load_cached_app_label, load_cached_icon_png,
     load_cached_icon_png_bytes, verify_cached_icon_png_file,
 };
-pub use ota_guard::{OtaDriftItem, detect_ota_drift};
+pub use multi_profile::{
+    DualAppSharedWarning, MultiProfileAuditReport, MultiProfileGhostFinding, ProfileAuditSummary,
+    run_multi_profile_audit,
+};
+pub use oem_assistant::{AdvisorySeverity, OemAdvisory, OemAssistantReport, build_oem_advisories};
+pub use ota_guard::{
+    OtaDriftItem, PRE_OTA_SNAPSHOT_PREFIX, PostOtaReapplyProposal, PreOtaRestoreMode,
+    build_post_ota_reapply_requests, build_pre_ota_restore_requests, detect_ota_drift,
+};
 pub use planner::{DryRunOutput, DryRunPlanner, DryRunReport, DryRunStepPreview};
 pub use profile::{
     DebloatProfile, ProfileEngine, ProfileEntry, ProfileEvaluation, ProfilePortabilityWarning,
@@ -79,3 +107,8 @@ pub use recovery::{
 };
 pub use risk::{AppRiskReport, RiskFinding, RiskLevel, analyze_app_risk};
 pub use snapshot::{SnapshotDiff, SnapshotEngine, SnapshotStateChange, UnrestorableUserApp};
+pub use tame::{
+    TameExecutionReport, TameStepFailure, UntameExternalDrift, UntameReport,
+    apply_tame_for_package, untame_package,
+};
+pub use tv_wizard::{TvLauncherCandidate, TvLauncherWizardReport, inspect_tv_launcher_wizard};

@@ -4,17 +4,22 @@ use super::DesktopActor;
 use crate::dto::{
     BatchFinishedDto, BatchProgressDto, BatchRestrictErrorDto, BatchRestrictInput,
     BatchRestrictReportDto, ControlPlanRequestInput, DryRunReportDto, DryRunRequestInput,
-    ExecuteControlPlanInput, ExecutePlanInput, NoticeDto, PackageDeltaDto, action_str, origin_str,
-    parse_package_action, parse_safety_mode, state_str,
+    ExecuteControlPlanInput, ExecutePlanInput, NoticeDto, PackageDeltaDto, TameBatchReportDto,
+    TamePackagesInput, TamePreviewDto, UntameBatchReportDto, UntamePackagesInput, action_str,
+    origin_str, parse_package_action, parse_safety_mode, state_str,
 };
 use appdock_android::{PackageId, ScannedPackage, StandbyBucket, inspect_package_details};
+use appdock_classify::ClassificationSource;
 use appdock_core::{
-    BatchExecutor, DryRunPlanner, ExecutionOptions, SinglePackageLiveState, SnapshotEngine,
-    StepExecutionOutcome, build_control_preview, execute_control_plan, verify_single_package_state,
+    BatchExecutor, CatalogDependencyHint, DryRunPlanner, ExecutionOptions, SinglePackageLiveState,
+    SnapshotEngine, StepExecutionOutcome, apply_tame_for_package, build_control_preview,
+    enrich_plan_requests_with_dependencies, execute_control_plan, untame_package,
+    verify_single_package_state,
 };
 use appdock_safety::{
     AppOpMode, ControlAcknowledgments, ControlAction, ControlPlanPreview, ManagedAppOp,
-    OperationTarget, PlanItemRequest, PlanRequest, probe_dynamic_protections,
+    OperationTarget, PlanItemRequest, PlanRequest, TameLevel, build_tame_action_sequence,
+    inspect_tame_capabilities, probe_dynamic_protections, probe_dynamic_protections_for_device,
     validate_control_plan,
 };
 use std::collections::HashMap;
@@ -476,12 +481,16 @@ impl DesktopActor {
                 format!("Turned off permission for {display}."),
                 format!("Đã tắt quyền của {display}."),
             ),
+            ControlAction::AllowRestrictedSettings => (
+                format!("Unlocked Restricted Settings toggle for {display}."),
+                format!("Đã mở khóa Cài đặt bị hạn chế cho {display}."),
+            ),
             _ => (
                 format!("Updated {display}."),
                 format!("Đã cập nhật {display} thành công."),
             ),
         };
-        let res = execute_control_plan(
+        let res = match execute_control_plan(
             self.transport.as_ref(),
             &mut self.store,
             &self.locks,
@@ -491,7 +500,17 @@ impl DesktopActor {
             Duration::from_secs(20),
         )
         .await
-        .map_err(|e| e.to_string())?;
+        {
+            Ok(v) => v,
+            Err(e) => {
+                let msg = e.to_string();
+                if self.recent_error_notes.len() >= 10 {
+                    self.recent_error_notes.remove(0);
+                }
+                self.recent_error_notes.push(msg.clone());
+                return Err(msg);
+            }
+        };
         self.emit("appdock://notice", &NoticeDto::success(done_en, done_vi));
         self.cmd_inspect_package(pid);
         self.cmd_refresh_history();
@@ -511,6 +530,7 @@ impl DesktopActor {
         }
 
         let mut items = Vec::with_capacity(input.items.len());
+        let mut catalog_hints = HashMap::new();
         for raw in &input.items {
             let package_id = PackageId::parse(&raw.package_id)
                 .map_err(|e| format!("Invalid package ID '{}': {e}", raw.package_id))?;
@@ -518,12 +538,31 @@ impl DesktopActor {
             let cls = self
                 .classify
                 .classify(&package_id, &dev, self.last_dynamic.as_ref());
+            catalog_hints.insert(
+                package_id.as_str().to_string(),
+                CatalogDependencyHint {
+                    needed_by: cls.needed_by.clone(),
+                    verified_source: matches!(
+                        cls.source,
+                        ClassificationSource::AppDockCatalog { .. }
+                            | ClassificationSource::HardBlocklist
+                            | ClassificationSource::DynamicProtection
+                    ),
+                },
+            );
             items.push(PlanItemRequest {
                 package_id,
                 action,
                 known_needed_by: cls.needed_by,
             });
         }
+        enrich_plan_requests_with_dependencies(
+            &mut items,
+            &self.cached_details,
+            &self.last_packages,
+            self.last_dynamic.as_ref(),
+            &catalog_hints,
+        );
 
         let req = PlanRequest {
             target: OperationTarget {
@@ -770,6 +809,324 @@ impl DesktopActor {
                 }
             }
         }
+    }
+
+    pub(super) fn cmd_preview_tame_packages(
+        &self,
+        input: TamePackagesInput,
+    ) -> Result<TamePreviewDto, String> {
+        let Some(dev) = self.selected_device.as_ref() else {
+            return Err("Connect a device first.".into());
+        };
+        let level = TameLevel::parse(&input.level)
+            .ok_or_else(|| format!("Unsupported Tame level '{}'", input.level))?;
+        let Some(dynamic) = self.last_dynamic.as_ref() else {
+            return Err("Device protection probes are not loaded yet.".into());
+        };
+        let pkg_index: HashMap<&str, &ScannedPackage> = self
+            .last_packages
+            .iter()
+            .map(|p| (p.package_id.as_str(), p))
+            .collect();
+
+        let mut eligible_packages = Vec::new();
+        let mut blocked = Vec::new();
+        let mut requires_aggressive_ack = false;
+        let mut warnings_en = Vec::new();
+        let mut warnings_vi = Vec::new();
+        let mut planned_actions = Vec::new();
+        let caps = inspect_tame_capabilities(dev, None);
+
+        for raw_pid in input.package_ids.into_iter().take(60) {
+            let Some(&pkg) = pkg_index.get(raw_pid.as_str()) else {
+                blocked.push(BatchRestrictErrorDto {
+                    package_id: raw_pid,
+                    reason: "Not found on active profile".into(),
+                });
+                continue;
+            };
+            let det = self.cached_details.get(raw_pid.as_str());
+            match build_tame_action_sequence(level, dev, pkg, det, dynamic) {
+                Ok(prop) => {
+                    eligible_packages.push(raw_pid);
+                    if prop.requires_aggressive_ack {
+                        requires_aggressive_ack = true;
+                    }
+                    for w in prop.warnings_en {
+                        if !warnings_en.contains(&w) {
+                            warnings_en.push(w);
+                        }
+                    }
+                    for w in prop.warnings_vi {
+                        if !warnings_vi.contains(&w) {
+                            warnings_vi.push(w);
+                        }
+                    }
+                    for a in prop.actions {
+                        let lbl = a.as_journal_label();
+                        if !planned_actions.contains(&lbl) {
+                            planned_actions.push(lbl);
+                        }
+                    }
+                }
+                Err(e) => blocked.push(BatchRestrictErrorDto {
+                    package_id: raw_pid,
+                    reason: e.to_string(),
+                }),
+            }
+        }
+
+        Ok(TamePreviewDto {
+            level: level.as_str().to_string(),
+            eligible_packages,
+            blocked,
+            requires_aggressive_ack,
+            capabilities_notes: caps.notes,
+            warnings_en,
+            warnings_vi,
+            planned_actions,
+        })
+    }
+
+    pub(super) async fn cmd_apply_tame_packages(
+        &mut self,
+        input: TamePackagesInput,
+    ) -> Result<TameBatchReportDto, String> {
+        let (Some(dev), Some(uid)) = (self.selected_device.clone(), self.selected_user_id) else {
+            return Err("Connect a device and profile first.".into());
+        };
+        if input.package_ids.is_empty() {
+            return Err("Select at least one app first.".into());
+        }
+        let level = TameLevel::parse(&input.level)
+            .ok_or_else(|| format!("Unsupported Tame level '{}'", input.level))?;
+        let mode = parse_safety_mode(&input.mode)?;
+        if level == TameLevel::Aggressive && !input.aggressive_acknowledged {
+            return Err("Aggressive Tamed Mode requires explicit confirmation.".into());
+        }
+
+        let dynamic = probe_dynamic_protections_for_device(
+            self.transport.as_ref(),
+            &dev.transport_serial,
+            uid,
+            dev.sdk_int,
+            dev.is_tv_environment(),
+            self.view_cancel.clone(),
+        )
+        .await
+        .map_err(|e| format!("Dynamic safety check failed: {e}"))?;
+        self.last_dynamic = Some(dynamic.clone());
+
+        let cur_sess = self.session_gen.load(Ordering::SeqCst);
+        let pkg_index: HashMap<String, ScannedPackage> = self
+            .last_packages
+            .iter()
+            .map(|p| (p.package_id.as_str().to_string(), p.clone()))
+            .collect();
+
+        let ack = ControlAcknowledgments {
+            data_loss_acknowledged: false,
+            expert_acknowledged: input.aggressive_acknowledged
+                || mode == appdock_safety::SafetyMode::Expert,
+        };
+        let mut succeeded = Vec::new();
+        let mut blocked = Vec::new();
+        let mut failed = Vec::new();
+
+        for raw_pid in input.package_ids.into_iter().take(60) {
+            let Some(live_pkg) = pkg_index.get(&raw_pid) else {
+                blocked.push(BatchRestrictErrorDto {
+                    package_id: raw_pid,
+                    reason: "Not found on active profile".into(),
+                });
+                continue;
+            };
+            let target = OperationTarget {
+                physical_serial: dev.physical_serial.clone(),
+                transport_serial: dev.transport_serial.clone(),
+                session_generation: cur_sess,
+                user_id: uid,
+            };
+            match apply_tame_for_package(
+                self.transport.as_ref(),
+                &mut self.store,
+                &self.locks,
+                &target,
+                mode,
+                &dev,
+                live_pkg,
+                &dynamic,
+                level,
+                &ack,
+                cur_sess,
+                Duration::from_secs(15),
+            )
+            .await
+            {
+                Ok(rep) => {
+                    if let Ok(pid) = PackageId::parse(&raw_pid) {
+                        self.cmd_inspect_package(pid);
+                    }
+                    succeeded.push(rep);
+                }
+                Err(e) => {
+                    let msg = e.to_string();
+                    if msg.contains("Protected")
+                        || msg.contains("Hard-blocked")
+                        || msg.contains("cannot be tamed")
+                        || msg.contains("Fail-closed")
+                    {
+                        blocked.push(BatchRestrictErrorDto {
+                            package_id: raw_pid,
+                            reason: msg,
+                        });
+                    } else {
+                        if self.recent_error_notes.len() >= 10 {
+                            self.recent_error_notes.remove(0);
+                        }
+                        self.recent_error_notes.push(msg.clone());
+                        failed.push(BatchRestrictErrorDto {
+                            package_id: raw_pid,
+                            reason: msg,
+                        });
+                    }
+                }
+            }
+        }
+
+        let ok_n = succeeded.len();
+        let err_n = failed.len();
+        let blk_n = blocked.len();
+        if ok_n > 0 {
+            self.emit(
+                "appdock://notice",
+                &NoticeDto::success(
+                    format!("Applied Tamed Mode ({}) to {ok_n} app(s).", level.as_str()),
+                    format!(
+                        "Đã áp dụng Thuần hóa ({}) cho {ok_n} ứng dụng.",
+                        level.as_str()
+                    ),
+                ),
+            );
+        } else if err_n > 0 || blk_n > 0 {
+            let reason = failed
+                .first()
+                .or_else(|| blocked.first())
+                .map(|e| e.reason.clone())
+                .unwrap_or_default();
+            self.emit(
+                "appdock://notice",
+                &NoticeDto::error(
+                    format!("Tamed Mode skipped/failed: {reason}"),
+                    format!("Không thể thuần hóa: {reason}"),
+                ),
+            );
+        }
+        self.cmd_refresh_history();
+        Ok(TameBatchReportDto {
+            level: level.as_str().to_string(),
+            succeeded,
+            blocked,
+            failed,
+        })
+    }
+
+    pub(super) async fn cmd_untame_packages(
+        &mut self,
+        input: UntamePackagesInput,
+    ) -> Result<UntameBatchReportDto, String> {
+        let (Some(dev), Some(uid)) = (self.selected_device.clone(), self.selected_user_id) else {
+            return Err("Connect a device and profile first.".into());
+        };
+        if input.package_ids.is_empty() {
+            return Err("Select at least one app first.".into());
+        }
+        let mode = parse_safety_mode(&input.mode)?;
+        let dynamic = probe_dynamic_protections_for_device(
+            self.transport.as_ref(),
+            &dev.transport_serial,
+            uid,
+            dev.sdk_int,
+            dev.is_tv_environment(),
+            self.view_cancel.clone(),
+        )
+        .await
+        .map_err(|e| format!("Dynamic safety check failed: {e}"))?;
+        self.last_dynamic = Some(dynamic.clone());
+
+        let cur_sess = self.session_gen.load(Ordering::SeqCst);
+        let pkg_index: HashMap<String, ScannedPackage> = self
+            .last_packages
+            .iter()
+            .map(|p| (p.package_id.as_str().to_string(), p.clone()))
+            .collect();
+
+        let mut reports = Vec::new();
+        let mut failed = Vec::new();
+
+        for raw_pid in input.package_ids.into_iter().take(60) {
+            let Some(live_pkg) = pkg_index.get(&raw_pid) else {
+                failed.push(BatchRestrictErrorDto {
+                    package_id: raw_pid,
+                    reason: "Not found on active profile".into(),
+                });
+                continue;
+            };
+            let target = OperationTarget {
+                physical_serial: dev.physical_serial.clone(),
+                transport_serial: dev.transport_serial.clone(),
+                session_generation: cur_sess,
+                user_id: uid,
+            };
+            match untame_package(
+                self.transport.as_ref(),
+                &mut self.store,
+                &self.locks,
+                &target,
+                mode,
+                &dev,
+                live_pkg,
+                &dynamic,
+                input.overwrite_external_drift,
+                cur_sess,
+                Duration::from_secs(15),
+            )
+            .await
+            {
+                Ok(rep) => {
+                    if let Ok(pid) = PackageId::parse(&raw_pid) {
+                        self.cmd_inspect_package(pid);
+                    }
+                    reports.push(rep);
+                }
+                Err(e) => failed.push(BatchRestrictErrorDto {
+                    package_id: raw_pid,
+                    reason: e.to_string(),
+                }),
+            }
+        }
+
+        let ok_n = reports.iter().filter(|r| r.failed_items.is_empty()).count();
+        let drift_n: usize = reports.iter().map(|r| r.external_drift_items.len()).sum();
+        if ok_n > 0 {
+            self.emit(
+                "appdock://notice",
+                &NoticeDto::success(
+                    format!("Untamed {ok_n} app(s) back to saved pre-tame baseline ({drift_n} external change(s) preserved)."),
+                    format!("Đã gỡ thuần hóa {ok_n} ứng dụng về đúng trạng thái gốc ({drift_n} thay đổi ngoài được giữ nguyên)."),
+                ),
+            );
+        } else if let Some(first) = failed.first() {
+            self.emit(
+                "appdock://notice",
+                &NoticeDto::error(
+                    format!("Untame failed: {}", first.reason),
+                    format!("Gỡ thuần hóa thất bại: {}", first.reason),
+                ),
+            );
+        }
+        self.cmd_refresh_history();
+        Ok(UntameBatchReportDto { reports, failed })
     }
 }
 

@@ -7,9 +7,10 @@ pub mod fs;
 pub mod migrations;
 
 pub use db::{
-    AppDockStore, CacheLookupKey, CachedPackageEntry, IconCacheEntry, IconEvictionStats,
-    JournalItemRecord, JournalItemStatus, JournalOperationRecord, JournalOperationStatus,
-    JournalPruneStats, NewJournalItem, PackageSnapshotEntry, PackageStateSnapshot,
+    AppDockStore, BisectSessionRecord, CacheLookupKey, CachedPackageEntry, IconCacheEntry,
+    IconEvictionStats, JournalItemRecord, JournalItemStatus, JournalOperationRecord,
+    JournalOperationStatus, JournalPruneStats, NewJournalItem, PackageSnapshotEntry,
+    PackageStateSnapshot, TameBaselineRecord,
 };
 pub use error::{StoreError, StoreResult};
 pub use fs::{

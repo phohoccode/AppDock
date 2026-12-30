@@ -1,13 +1,16 @@
+import { useState } from 'react';
 import {
   BatteryCharging,
   Cpu,
   HardDrive,
+  Loader2,
   Plug,
   ShieldCheck,
   Smartphone,
   Tablet,
   Tv,
 } from 'lucide-react';
+import { desktopApi } from '../../api/tauri';
 import {
   formatBatteryHealth,
   formatBatteryStatus,
@@ -16,7 +19,8 @@ import {
   t,
 } from '../../lib/i18n';
 import { useAppStore } from '../../store/useAppStore';
-import { AppleCard } from '../../components/AppleControls';
+import type { HealthCheckStatus, PostDebloatHealthReportDto } from '../../types/ipc';
+import { AppleButton, AppleCard, PillBadge } from '../../components/AppleControls';
 import {
   formatCryptoState,
   formatDisplaySummary,
@@ -52,6 +56,50 @@ export function DeviceVitalsPanel() {
     activeDevice?.capabilities?.hasBattery === false && deviceHealth?.batteryLevel == null;
   const formFactor = activeDevice?.formFactor ?? 'unknown';
   const isTv = Boolean(activeDevice?.isTvEnvironment) || isTvFormFactor(formFactor);
+  const pushToast = useAppStore((s) => s.pushToast);
+  const [healthCheckBusy, setHealthCheckBusy] = useState(false);
+  const [healthReport, setHealthReport] = useState<PostDebloatHealthReportDto | null>(null);
+
+  const runHealthCheck = async () => {
+    if (!activeDevice || healthCheckBusy) return;
+    setHealthCheckBusy(true);
+    try {
+      const rep = await desktopApi.runPostDebloatHealthCheck();
+      setHealthReport(rep);
+    } catch (e) {
+      pushToast({ level: 'error', en: String(e), vi: String(e) });
+    } finally {
+      setHealthCheckBusy(false);
+    }
+  };
+
+  const healthTone = (status: HealthCheckStatus) => {
+    switch (status) {
+      case 'healthy':
+        return 'success' as const;
+      case 'warning':
+        return 'warning' as const;
+      case 'critical':
+        return 'danger' as const;
+      default:
+        return 'neutral' as const;
+    }
+  };
+
+  const healthLabel = (status: HealthCheckStatus) => {
+    switch (status) {
+      case 'healthy':
+        return t(lang, 'Healthy', 'Ổn định');
+      case 'warning':
+        return t(lang, 'Warning', 'Cảnh báo');
+      case 'critical':
+        return t(lang, 'Critical', 'Nghiêm trọng');
+      case 'unsupported':
+        return t(lang, 'Unsupported', 'Không áp dụng');
+      default:
+        return t(lang, 'Unknown', 'Chưa rõ');
+    }
+  };
 
   const memUsedKb =
     deviceHealth?.memTotalKb != null && deviceHealth?.memAvailableKb != null
@@ -135,6 +183,76 @@ export function DeviceVitalsPanel() {
       aria-label={t(lang, 'Device Health', 'Sức khỏe thiết bị')}
       className="flex-1 min-h-0 overflow-y-auto pb-4 flex flex-col gap-4"
     >
+      {/* Post-Debloat Health Check (top of Device Health for immediate visibility) */}
+      <div>
+        <h2 className="type-section-label px-1 mb-1.5">
+          {t(lang, 'Post-Debloat Health Check', 'Kiểm tra ổn định sau dọn dẹp')}
+        </h2>
+        <AppleCard padded={false} className="divide-y divide-[var(--border)]">
+          <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="min-w-0 flex-1">
+              <div className="type-body font-medium text-[var(--text-primary)]">
+                {t(
+                  lang,
+                  'Verify Launcher, Keyboard, WebView, Installer & System Capabilities',
+                  'Kiểm tra Launcher, Bàn phím, WebView, Trình cài APK & Vai trò hệ thống',
+                )}
+              </div>
+              <p className="type-footnote text-[var(--text-muted)] mt-0.5">
+                {t(
+                  lang,
+                  'Separates package state from live runtime capability and marks unverified areas as Unknown/Unsupported.',
+                  'Tách bạch trạng thái gói với khả năng hoạt động thực tế; mục chưa thể kiểm chứng qua ADB sẽ ghi rõ Chưa rõ / Không áp dụng.',
+                )}
+              </p>
+            </div>
+            <AppleButton
+              variant="primary"
+              size="compact"
+              disabled={healthCheckBusy || !activeDevice}
+              icon={
+                healthCheckBusy ? (
+                  <Loader2 size={13} className="animate-spin" />
+                ) : (
+                  <ShieldCheck size={13} />
+                )
+              }
+              onClick={() => void runHealthCheck()}
+            >
+              {healthCheckBusy
+                ? t(lang, 'Checking...', 'Đang kiểm tra...')
+                : t(lang, 'Run Health Check', 'Kiểm tra ngay')}
+            </AppleButton>
+          </div>
+          {healthReport && (
+            <div className="divide-y divide-[var(--border)]">
+              {healthReport.items.map((it) => (
+                <div key={it.id} className="px-4 py-2.5 flex flex-col gap-1 text-[12.5px]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-[var(--text-primary)]">
+                      {lang === 'vi' ? it.titleVi : it.titleEn}
+                    </span>
+                    <PillBadge label={healthLabel(it.status)} tone={healthTone(it.status)} />
+                  </div>
+                  <div className="text-[var(--text-muted)]">
+                    <strong className="font-medium text-[var(--text-primary)]">
+                      {t(lang, 'Package', 'Gói')}:
+                    </strong>{' '}
+                    {lang === 'vi' ? it.packageStateVi : it.packageStateEn}
+                  </div>
+                  <div className="text-[var(--text-muted)]">
+                    <strong className="font-medium text-[var(--text-primary)]">
+                      {t(lang, 'Capability', 'Thực tế')}:
+                    </strong>{' '}
+                    {lang === 'vi' ? it.runtimeCapabilityVi : it.runtimeCapabilityEn}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </AppleCard>
+      </div>
+
       {/* Card 1: Core Vitals (Battery, RAM, Storage + Hardware Strip) */}
       <div>
         <h2 className="type-section-label px-1 mb-1.5">
