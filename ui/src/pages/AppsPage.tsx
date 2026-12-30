@@ -35,7 +35,7 @@ import {
   DEFAULT_INSPECTOR_WIDTH,
   useAppStore,
 } from '../store/useAppStore';
-import type { ActionItemInput, ClassificationTier } from '../types/ipc';
+import type { ActionItemInput, ClassificationTier, PackageRowDto } from '../types/ipc';
 import {
   AppleButton,
   AppleCheckbox,
@@ -88,6 +88,30 @@ function compactSearchText(normalized: string): string {
   return normalized.replace(/\s+/g, '');
 }
 
+const EMPTY_ICON_STATES: Record<string, { status: string; cacheKey?: string; sizeBytes?: number }> = {};
+const EMPTY_DETAILS_CACHE: Record<string, { totalApkSizeBytes?: number | null }> = {};
+
+const ROW_SEARCH_CACHE = new WeakMap<
+  PackageRowDto,
+  { spaced: string; compact: string; pkgLower: string; nameLower: string }
+>();
+
+function getRowSearchEntry(row: PackageRowDto) {
+  let entry = ROW_SEARCH_CACHE.get(row);
+  if (!entry) {
+    const combined = `${row.friendlyName} ${row.packageId} ${row.summaryEn} ${row.summaryVi}`;
+    const spaced = normalizeSearchText(combined);
+    entry = {
+      spaced,
+      compact: compactSearchText(spaced),
+      pkgLower: row.packageId.toLowerCase(),
+      nameLower: row.friendlyName.toLowerCase(),
+    };
+    ROW_SEARCH_CACHE.set(row, entry);
+  }
+  return entry;
+}
+
 export function AppsPage({
   onRequestDryRun,
 }: {
@@ -98,8 +122,12 @@ export function AppsPage({
   const rows = useAppStore((s) => s.rows);
   const counts = useAppStore((s) => s.counts);
   const loadingPackages = useAppStore((s) => s.loadingPackages);
-  const detailsCache = useAppStore((s) => s.detailsCache);
-  const iconStates = useAppStore((s) => s.iconStates);
+  const detailsCache = useAppStore((s) =>
+    s.sortCol === 'apkSize' ? s.detailsCache : EMPTY_DETAILS_CACHE,
+  );
+  const iconStates = useAppStore((s) =>
+    s.sortCol === 'apkSize' ? s.iconStates : EMPTY_ICON_STATES,
+  );
   const searchQuery = useAppStore((s) => s.searchQuery);
   const categoryFilter = useAppStore((s) => s.categoryFilter);
   const setCategoryFilter = useAppStore((s) => s.setCategoryFilter);
@@ -239,20 +267,10 @@ export function AppsPage({
     return enabled.length === 1 ? enabled[0] : null;
   }, [tierFilters]);
 
-  const searchIndex = useMemo(() => {
-    const map = new Map<string, { spaced: string; compact: string }>();
-    for (const r of rows) {
-      const combined = `${r.friendlyName} ${r.packageId} ${r.summaryEn} ${r.summaryVi}`;
-      const spaced = normalizeSearchText(combined);
-      map.set(r.packageId, { spaced, compact: compactSearchText(spaced) });
-    }
-    return map;
-  }, [rows]);
-
   const filteredRows = useMemo(() => {
     const qRaw = searchQuery.trim().toLowerCase();
-    const qNorm = normalizeSearchText(searchQuery);
-    const qCompact = compactSearchText(qNorm);
+    const qNorm = qRaw ? normalizeSearchText(searchQuery) : '';
+    const qCompact = qNorm ? compactSearchText(qNorm) : '';
 
     const list = rows.filter((r) => {
       if (categoryFilter === 'launcher' && !r.hasLauncher) return false;
@@ -274,14 +292,10 @@ export function AppsPage({
       }
 
       if (!qRaw) return true;
-      if (
-        r.packageId.toLowerCase().includes(qRaw) ||
-        r.friendlyName.toLowerCase().includes(qRaw)
-      ) {
+      const idx = getRowSearchEntry(r);
+      if (idx.pkgLower.includes(qRaw) || idx.nameLower.includes(qRaw)) {
         return true;
       }
-      const idx = searchIndex.get(r.packageId);
-      if (!idx) return false;
       if (qNorm && idx.spaced.includes(qNorm)) return true;
       if (qCompact.length >= 2 && idx.compact.includes(qCompact)) return true;
       return false;
@@ -320,7 +334,6 @@ export function AppsPage({
     return list;
   }, [
     rows,
-    searchIndex,
     searchQuery,
     categoryFilter,
     originFilter,

@@ -1,4 +1,5 @@
 import {
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -78,10 +79,7 @@ export function PackageTable({
   const toggleSelectPackage = useAppStore((s) => s.toggleSelectPackage);
   const selectVisibleEligible = useAppStore((s) => s.selectVisibleEligible);
   const clearSelection = useAppStore((s) => s.clearSelection);
-  const focusedPackage = useAppStore((s) => s.focusedPackage);
   const setFocusedPackage = useAppStore((s) => s.setFocusedPackage);
-  const iconStates = useAppStore((s) => s.iconStates);
-  const detailsCache = useAppStore((s) => s.detailsCache);
   const activeViewGen = useAppStore((s) => s.activeViewGen);
   const batchRunning = useAppStore((s) => s.batchProgress.running);
   const loadingPackages = useAppStore((s) => s.loadingPackages);
@@ -133,14 +131,15 @@ export function PackageTable({
 
   // Lazily queue real APK icon & stat size extraction for visible rows
   useEffect(() => {
+    const currentIcons = useAppStore.getState().iconStates;
     for (const v of virtualItems) {
       const row = rows[v.index];
       if (!row || !row.baseApkPath) continue;
-      if (iconStates[row.packageId] || requestedSetRef.current.has(row.packageId)) continue;
+      if (currentIcons[row.packageId] || requestedSetRef.current.has(row.packageId)) continue;
       requestedSetRef.current.add(row.packageId);
       void desktopApi.requestPackageIcon(row.packageId, row.baseApkPath, false);
     }
-  }, [virtualItems, rows, iconStates]);
+  }, [virtualItems, rows, activeViewGen]);
 
   const sortIcon = (col: SortColumn) => {
     if (sortCol !== col) return null;
@@ -159,7 +158,8 @@ export function PackageTable({
   const handleTableKeyDown = useCallback(
     (e: KeyboardEvent<HTMLDivElement>) => {
       if (rows.length === 0) return;
-      const curIdx = rows.findIndex((r) => r.packageId === focusedPackage);
+      const state = useAppStore.getState();
+      const curIdx = rows.findIndex((r) => r.packageId === state.focusedPackage);
 
       if (e.key === 'ArrowDown') {
         e.preventDefault();
@@ -189,20 +189,25 @@ export function PackageTable({
           e.preventDefault();
           setFocusedPackage(cur.packageId, true);
         }
-      } else if (e.key === 'Escape' && Object.keys(selectedPackages).length > 0) {
+      } else if (e.key === 'Escape' && Object.keys(state.selectedPackages).length > 0) {
         e.preventDefault();
         clearSelection();
       }
     },
-    [
-      rows,
-      focusedPackage,
-      setFocusedPackage,
-      virtualizer,
-      toggleSelectPackage,
-      selectedPackages,
-      clearSelection,
-    ],
+    [rows, setFocusedPackage, virtualizer, toggleSelectPackage, clearSelection],
+  );
+
+  const handleRowContextMenu = useCallback(
+    (packageId: string, x: number, y: number) => {
+      setFocusedPackage(packageId);
+      setCtxMenu({
+        x,
+        y,
+        packageId,
+        viewGen: useAppStore.getState().activeViewGen,
+      });
+    },
+    [setFocusedPackage],
   );
 
   // Resolve active context menu target against live rows + activeViewGen
@@ -488,178 +493,19 @@ export function PackageTable({
           <div style={{ height: totalHeight, position: 'relative', width: '100%' }}>
             {virtualItems.map((vRow) => {
               const row = rows[vRow.index];
-              const isFocused = focusedPackage === row.packageId;
-              const isSelected = Boolean(selectedPackages[row.packageId]);
-              const iconInfo = iconStates[row.packageId];
-              const det = detailsCache[row.packageId];
-              const apkBytes = det?.totalApkSizeBytes ?? iconInfo?.sizeBytes ?? row.apkSizeBytes ?? null;
-              const statusDotCls =
-                row.state === 'enabled'
-                  ? 'bg-[var(--success)]'
-                  : row.state === 'disabled'
-                    ? 'bg-[var(--text-tertiary)]'
-                    : 'bg-[var(--danger)]';
-              const statusTextCls =
-                row.state === 'enabled'
-                  ? 'text-[var(--text-secondary)]'
-                  : row.state === 'disabled'
-                    ? 'text-[var(--text-muted)]'
-                    : 'text-[var(--danger)]';
-              const badgeTone = rowBadgeTone(row);
-              const safetyDotCls =
-                badgeTone === 'success'
-                  ? 'bg-[var(--recommended)]'
-                  : badgeTone === 'danger'
-                    ? 'bg-[var(--protected)]'
-                    : badgeTone === 'accent'
-                      ? 'bg-[var(--accent-bright)]'
-                      : badgeTone === 'warning' || badgeTone === 'expert'
-                        ? 'bg-[var(--warning)]'
-                        : 'bg-[var(--text-tertiary)]';
-              const safetyTextCls =
-                badgeTone === 'success'
-                  ? 'text-[var(--recommended)]'
-                  : badgeTone === 'danger'
-                    ? 'text-[var(--protected)]'
-                    : badgeTone === 'accent'
-                      ? 'text-[var(--accent-text)]'
-                      : badgeTone === 'warning' || badgeTone === 'expert'
-                        ? 'text-[var(--warning)]'
-                        : 'text-[var(--text-muted)]';
-
               return (
-                <div
+                <PackageTableRow
                   key={row.packageId}
-                  role="row"
-                  aria-selected={isFocused}
-                  tabIndex={isFocused ? 0 : -1}
-                  onClick={() => setFocusedPackage(row.packageId, true)}
-                  onContextMenu={(e) => {
-                    e.preventDefault();
-                    setFocusedPackage(row.packageId);
-                    setCtxMenu({
-                      x: e.clientX,
-                      y: e.clientY,
-                      packageId: row.packageId,
-                      viewGen: activeViewGen,
-                    });
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      setFocusedPackage(row.packageId, true);
-                    }
-                  }}
-                  style={{
-                    position: 'absolute',
-                    top: 0,
-                    left: 0,
-                    width: '100%',
-                    height: vRow.size,
-                    transform: `translateY(${vRow.start}px)`,
-                    gridTemplateColumns: gridTemplate,
-                  }}
-                  className={`grid items-center px-3 border-b border-[var(--hairline)] cursor-pointer transition-colors duration-100 ${
-                    isFocused
-                      ? 'bg-[var(--bg-row-selected)] shadow-[inset_2px_0_0_var(--accent-bright)]'
-                      : isSelected
-                        ? 'bg-[var(--accent-soft)]/55'
-                        : 'bg-transparent hover:bg-[var(--bg-row-hover)]'
-                  }`}
-                >
-                  {/* Selection Checkbox or Subtle Protection Lock */}
-                  <div
-                    className="flex items-center justify-center"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    {row.safetyLocked ? (
-                      <span
-                        title={
-                          row.lockReason ??
-                          t(lang, 'Essential system app', 'Ứng dụng quan trọng của máy')
-                        }
-                        className="w-[20px] h-[20px] rounded-[4px] bg-[var(--protected-soft)] text-[var(--protected)] inline-flex items-center justify-center"
-                      >
-                        <Lock size={11.5} strokeWidth={2} />
-                      </span>
-                    ) : (
-                      <AppleCheckbox
-                        size="sm"
-                        ariaLabel={`${t(lang, 'Select', 'Chọn')} ${row.friendlyName}`}
-                        checked={isSelected}
-                        onChange={() => toggleSelectPackage(row.packageId)}
-                      />
-                    )}
-                  </div>
-
-                  {/* App Icon + Friendly Name + Monospace Package ID */}
-                  <div className="px-2 flex items-center gap-2.5 min-w-0">
-                    <AppIcon
-                      packageId={row.packageId}
-                      friendlyName={row.friendlyName}
-                      origin={row.origin}
-                      cacheKey={iconInfo?.status === 'ready' ? iconInfo.cacheKey : undefined}
-                      size={28}
-                    />
-                    <div className="min-w-0 flex flex-col justify-center">
-                      <span
-                        title={row.friendlyName}
-                        className={`text-[13.5px] font-medium leading-tight truncate ${
-                          isFocused ? 'text-[var(--text-primary)] font-semibold' : 'text-[var(--text-primary)]'
-                        }`}
-                      >
-                        {row.friendlyName}
-                      </span>
-                      <span
-                        title={row.packageId}
-                        className="text-[11px] text-[var(--text-muted)] leading-tight truncate mt-0.5"
-                      >
-                        <span className="font-mono-code text-[11px]">{row.packageId}</span>
-                        <span className="mx-1 opacity-55">·</span>
-                        <span>{shortOriginLabel(row.origin, lang)}</span>
-                      </span>
-                    </div>
-                  </div>
-
-                  {showApkSize && (
-                    <div className="px-2 text-right font-mono-code text-[11.5px] text-[var(--text-muted)] tabular-nums truncate">
-                      {apkBytes != null && apkBytes > 0 ? formatBytes(apkBytes) : '—'}
-                    </div>
-                  )}
-
-                  {/* Semantic Status Dot + Label */}
-                  <div className="px-2 flex items-center gap-1.5 min-w-0">
-                    <span
-                      aria-hidden="true"
-                      className={`w-[5.5px] h-[5.5px] rounded-full shrink-0 ${statusDotCls}`}
-                    />
-                    <span className={`text-[12px] font-medium truncate ${statusTextCls}`}>
-                      {stateLabel(row.state, lang)}
-                    </span>
-                  </div>
-
-                  {/* Quiet Precision Safety Indicator (dot + semantic ink; zero noisy badge wall) */}
-                  <div className="px-2 flex items-center min-w-0">
-                    {row.safetyLocked ? (
-                      <PillBadge
-                        label={rowTierLabel(row, lang)}
-                        tone="danger"
-                        title={rowTierTooltip(row, lang)}
-                      />
-                    ) : (
-                      <span
-                        title={rowTierTooltip(row, lang)}
-                        className={`inline-flex items-center gap-1.5 text-[12px] font-medium truncate ${safetyTextCls}`}
-                      >
-                        <span
-                          aria-hidden="true"
-                          className={`w-[5.5px] h-[5.5px] rounded-full shrink-0 ${safetyDotCls}`}
-                        />
-                        <span className="truncate">{rowTierLabel(row, lang)}</span>
-                      </span>
-                    )}
-                  </div>
-                </div>
+                  row={row}
+                  start={vRow.start}
+                  size={vRow.size}
+                  gridTemplate={gridTemplate}
+                  showApkSize={showApkSize}
+                  lang={lang}
+                  onFocusPackage={setFocusedPackage}
+                  onToggleSelect={toggleSelectPackage}
+                  onContextMenu={handleRowContextMenu}
+                />
               );
             })}
           </div>
@@ -682,3 +528,191 @@ export function PackageTable({
     </div>
   );
 }
+
+const PackageTableRow = memo(function PackageTableRow({
+  row,
+  start,
+  size,
+  gridTemplate,
+  showApkSize,
+  lang,
+  onFocusPackage,
+  onToggleSelect,
+  onContextMenu,
+}: {
+  row: PackageRowDto;
+  start: number;
+  size: number;
+  gridTemplate: string;
+  showApkSize: boolean;
+  lang: 'en' | 'vi';
+  onFocusPackage: (pid: string | null, openInspector?: boolean) => void;
+  onToggleSelect: (pid: string) => void;
+  onContextMenu: (pid: string, x: number, y: number) => void;
+}) {
+  const isFocused = useAppStore((s) => s.focusedPackage === row.packageId);
+  const isSelected = useAppStore((s) => Boolean(s.selectedPackages[row.packageId]));
+  const iconInfo = useAppStore((s) => s.iconStates[row.packageId]);
+  const detApkSize = useAppStore((s) => s.detailsCache[row.packageId]?.totalApkSizeBytes);
+  const apkBytes = detApkSize ?? iconInfo?.sizeBytes ?? row.apkSizeBytes ?? null;
+
+  const statusDotCls =
+    row.state === 'enabled'
+      ? 'bg-[var(--success)]'
+      : row.state === 'disabled'
+        ? 'bg-[var(--text-tertiary)]'
+        : 'bg-[var(--danger)]';
+  const statusTextCls =
+    row.state === 'enabled'
+      ? 'text-[var(--text-secondary)]'
+      : row.state === 'disabled'
+        ? 'text-[var(--text-muted)]'
+        : 'text-[var(--danger)]';
+  const badgeTone = rowBadgeTone(row);
+  const safetyDotCls =
+    badgeTone === 'success'
+      ? 'bg-[var(--recommended)]'
+      : badgeTone === 'danger'
+        ? 'bg-[var(--protected)]'
+        : badgeTone === 'accent'
+          ? 'bg-[var(--accent-bright)]'
+          : badgeTone === 'warning' || badgeTone === 'expert'
+            ? 'bg-[var(--warning)]'
+            : 'bg-[var(--text-tertiary)]';
+  const safetyTextCls =
+    badgeTone === 'success'
+      ? 'text-[var(--recommended)]'
+      : badgeTone === 'danger'
+        ? 'text-[var(--protected)]'
+        : badgeTone === 'accent'
+          ? 'text-[var(--accent-text)]'
+          : badgeTone === 'warning' || badgeTone === 'expert'
+            ? 'text-[var(--warning)]'
+            : 'text-[var(--text-muted)]';
+
+  return (
+    <div
+      role="row"
+      aria-selected={isFocused}
+      tabIndex={isFocused ? 0 : -1}
+      onClick={() => onFocusPackage(row.packageId, true)}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        onContextMenu(row.packageId, e.clientX, e.clientY);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          onFocusPackage(row.packageId, true);
+        }
+      }}
+      style={{
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        width: '100%',
+        height: size,
+        transform: `translateY(${start}px)`,
+        gridTemplateColumns: gridTemplate,
+      }}
+      className={`grid items-center px-3 border-b border-[var(--hairline)] cursor-pointer transition-colors duration-100 ${
+        isFocused
+          ? 'bg-[var(--bg-row-selected)] shadow-[inset_2px_0_0_var(--accent-bright)]'
+          : isSelected
+            ? 'bg-[var(--accent-soft)]/55'
+            : 'bg-transparent hover:bg-[var(--bg-row-hover)]'
+      }`}
+    >
+      {/* Selection Checkbox or Subtle Protection Lock */}
+      <div className="flex items-center justify-center" onClick={(e) => e.stopPropagation()}>
+        {row.safetyLocked ? (
+          <span
+            title={
+              row.lockReason ?? t(lang, 'Essential system app', 'Ứng dụng quan trọng của máy')
+            }
+            className="w-[20px] h-[20px] rounded-[4px] bg-[var(--protected-soft)] text-[var(--protected)] inline-flex items-center justify-center"
+          >
+            <Lock size={11.5} strokeWidth={2} />
+          </span>
+        ) : (
+          <AppleCheckbox
+            size="sm"
+            ariaLabel={`${t(lang, 'Select', 'Chọn')} ${row.friendlyName}`}
+            checked={isSelected}
+            onChange={() => onToggleSelect(row.packageId)}
+          />
+        )}
+      </div>
+
+      {/* App Icon + Friendly Name + Monospace Package ID */}
+      <div className="px-2 flex items-center gap-2.5 min-w-0">
+        <AppIcon
+          packageId={row.packageId}
+          friendlyName={row.friendlyName}
+          origin={row.origin}
+          cacheKey={iconInfo?.status === 'ready' ? iconInfo.cacheKey : undefined}
+          size={28}
+        />
+        <div className="min-w-0 flex flex-col justify-center">
+          <span
+            title={row.friendlyName}
+            className={`text-[13.5px] font-medium leading-tight truncate ${
+              isFocused
+                ? 'text-[var(--text-primary)] font-semibold'
+                : 'text-[var(--text-primary)]'
+            }`}
+          >
+            {row.friendlyName}
+          </span>
+          <span
+            title={row.packageId}
+            className="text-[11px] text-[var(--text-muted)] leading-tight truncate mt-0.5"
+          >
+            <span className="font-mono-code text-[11px]">{row.packageId}</span>
+            <span className="mx-1 opacity-55">·</span>
+            <span>{shortOriginLabel(row.origin, lang)}</span>
+          </span>
+        </div>
+      </div>
+
+      {showApkSize && (
+        <div className="px-2 text-right font-mono-code text-[11.5px] text-[var(--text-muted)] tabular-nums truncate">
+          {apkBytes != null && apkBytes > 0 ? formatBytes(apkBytes) : '—'}
+        </div>
+      )}
+
+      {/* Semantic Status Dot + Label */}
+      <div className="px-2 flex items-center gap-1.5 min-w-0">
+        <span
+          aria-hidden="true"
+          className={`w-[5.5px] h-[5.5px] rounded-full shrink-0 ${statusDotCls}`}
+        />
+        <span className={`text-[12px] font-medium truncate ${statusTextCls}`}>
+          {stateLabel(row.state, lang)}
+        </span>
+      </div>
+
+      {/* Quiet Precision Safety Indicator (dot + semantic ink; zero noisy badge wall) */}
+      <div className="px-2 flex items-center min-w-0">
+        {row.safetyLocked ? (
+          <PillBadge
+            label={rowTierLabel(row, lang)}
+            tone="danger"
+            title={rowTierTooltip(row, lang)}
+          />
+        ) : (
+          <span
+            title={rowTierTooltip(row, lang)}
+            className={`inline-flex items-center gap-1.5 text-[12px] font-medium truncate ${safetyTextCls}`}
+          >
+            <span
+              aria-hidden="true"
+              className={`w-[5.5px] h-[5.5px] rounded-full shrink-0 ${safetyDotCls}`}
+            />
+            <span className="truncate">{rowTierLabel(row, lang)}</span>
+          </span>
+        )}
+      </div>
+    </div>
+  );
+});

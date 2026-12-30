@@ -4,6 +4,28 @@ All notable changes to **AppDock** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.1.0] - 2026-12-30
+
+### Highlights
+- **Major Runtime Performance Optimization (Rust Core + React 19 UI):** Eliminated icon-burst UI jank, SQLite connection churn, unbounded protocol threads, and background warmup contention across large package lists (500 to 5,000 packages), verified with symmetric Release benchmarks and a 10-minute interactive soak test on real Android hardware.
+- **Formatted Markdown Release Notes in Settings:** Rendered GitHub release notes cleanly as structured Markdown directly inside the Settings update checker.
+- **Clean Modular Architecture (Zero API/Safety Regression):** Decomposed monolithic Rust desktop/store/core/CLI modules and React store/pages/components into focused, domain-oriented modules while preserving 100% of IPC contracts, event payloads, UI design, and non-bypassable Safety Engine invariants.
+
+### Performance Improvements (Release Profile, 3-Run Medians)
+- **Smooth Icon Burst & Scroll Pacing (5,000 packages):** Chromium compositor `rAF` frame interval dropped from **34.6 ms → 7.1 ms (P50)** and **48.6 ms → 14.1 ms (P95/P99)** with **0 dropped frames > 33.3 ms** (down from 8), while React icon-burst render count dropped **95%** (`202 → 10`) and total commit duration improved **102×** (`11,201 ms → 108.8 ms`).
+- **Bounded Icon Pipeline & Persistent SQLite Worker:** Replaced per-request `std::thread::spawn` in `appdock-icon://` with bounded async concurrency (`Semaphore(16)`, queue cap `256`), introduced a single persistent `IconDbWorker` connection (**125× faster** icon cache touches on a real 4.5 MB DB copy, eliminating 99.5% of SQLite opens), and throttled background icon warmup (**4.4× faster** cold icon loading and **91.5% fewer** ADB `sync:STA2` calls at 5,000 packages).
+- **Lower Desktop Memory & Thread Footprint:** Reduced live Windows Release process-tree memory (including WebView2) by **17 MB Working Set** (`450.8 → 433.7 MB`) and **14.6 MB Private Memory** (`239.7 → 225.1 MB`) with fewer OS threads (`177.5 → 172.9`).
+
+### Fixed & Hardened
+- **HTTP 503 Icon Recovery:** Added bounded backoff retry (`250ms` → `750ms`) with timer cleanup in `AppIcon` so transient `appdock-icon://` backpressure never leaves icons stuck on fallback placeholders.
+- **Graceful Worker Shutdown & Disconnect Cleanup:** Broke the `DesktopActor` shutdown reference cycle so `IconDbWorker` drains pending SQLite writes and joins its OS thread cleanly on exit; cancelled live Ad Trap and released cached labels, package buffers, and `IconStore` registrations on device disconnect.
+- **Self-Healing PNG Cache Integrity:** Added structural PNG header + `IEND` trailer validation (`verify_cached_icon_png_file`) that automatically removes and unregisters truncated or corrupted cache files without full-file decode overhead.
+- **Rules of Hooks Fix:** Removed a latent conditional `useMemo` call in `SystemPage` by moving process PSS calculation into `ProcessesPanel`.
+
+### Architecture & Maintainability
+- Modularized `appdock-desktop` (`bridge/` 9 modules, `dto/` 7 modules), `appdock-store` (`db/` 6 modules), `appdock-core` (`apk_label/` 4 modules + `executor.rs` helpers), `appdock-android` (`system_tools/` 5 modules), and `appdock-cli` (`main.rs`, `args.rs`, `handlers.rs`).
+- Modularized React UI into unified 5-slice Zustand store (`ui/src/store/slices/*`), custom app hooks (`useDesktopEvents`, `useWindowChrome`, `useGlobalShortcuts`), and domain panels/components for `SystemPage`, `SettingsPage`, `PackageInspector`, and `TitleBar`.
+
 ## [1.0.0] - 2026-12-30
 
 ### Highlights

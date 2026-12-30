@@ -27,6 +27,9 @@ pub const MANUAL_ICON_MAX_APK_BYTES: u64 = 180 * 1024 * 1024;
 
 const MAX_ZIP_ENTRIES_SCAN: usize = 12_000;
 const MAX_SINGLE_ICON_BYTES: u64 = 4 * 1024 * 1024;
+const MIN_VALID_PNG_BYTES: u64 = 45; // 8B sig + 25B IHDR + 12B IEND
+const PNG_SIGNATURE: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
+const PNG_IEND_CHUNK: &[u8; 12] = b"\x00\x00\x00\x00IEND\xae\x42\x60\x82";
 
 #[derive(Debug, Clone)]
 pub struct DecodedAppIcon {
@@ -100,15 +103,64 @@ pub fn compute_icon_cache_key_scoped(
     hex
 }
 
-/// Reads raw cached PNG bytes directly from disk with strict size bounds (zero decode overhead
-/// for Tauri custom `appdock-icon://` URI responses).
+/// Verifies PNG structural integrity (bounds, signature, `IHDR` header, and `IEND` trailer)
+/// without allocating the full file into memory. Removes corrupted/truncated cache files best-effort
+/// so callers automatically self-heal via re-extraction.
+pub fn verify_cached_icon_png_file(path: &Path) -> bool {
+    use std::io::{Seek, SeekFrom};
+    let Ok(mut f) = std::fs::File::open(path) else {
+        return false;
+    };
+    let Ok(meta) = f.metadata() else {
+        return false;
+    };
+    let len = meta.len();
+    if !(MIN_VALID_PNG_BYTES..=MAX_SINGLE_ICON_BYTES).contains(&len) {
+        let _ = std::fs::remove_file(path);
+        return false;
+    }
+    let mut header = [0u8; 16];
+    if f.read_exact(&mut header).is_err()
+        || &header[..8] != PNG_SIGNATURE
+        || &header[12..16] != b"IHDR"
+    {
+        let _ = std::fs::remove_file(path);
+        return false;
+    }
+    let mut trailer = [0u8; 12];
+    if f.seek(SeekFrom::End(-12)).is_err()
+        || f.read_exact(&mut trailer).is_err()
+        || &trailer != PNG_IEND_CHUNK
+    {
+        let _ = std::fs::remove_file(path);
+        return false;
+    }
+    true
+}
+
+/// Reads raw cached PNG bytes directly from disk with strict size & structural integrity bounds
+/// (PNG signature + `IHDR` header, plus `IEND` trailer check for full PNG payloads; removes
+/// corrupted/truncated files best-effort).
 pub fn load_cached_icon_png_bytes(path: &Path) -> Option<Vec<u8>> {
-    let png_bytes = std::fs::read(path).ok()?;
-    if png_bytes.len() < 8 || png_bytes.len() as u64 > MAX_SINGLE_ICON_BYTES {
+    let meta = std::fs::metadata(path).ok()?;
+    let len = meta.len();
+    if !(16..=MAX_SINGLE_ICON_BYTES).contains(&len) {
+        let _ = std::fs::remove_file(path);
         return None;
     }
-    // Verify PNG magic signature before serving bytes.
-    if &png_bytes[..8] != b"\x89PNG\r\n\x1a\n" {
+    let png_bytes = std::fs::read(path).ok()?;
+    if png_bytes.len() < 16
+        || (png_bytes.len() as u64) > MAX_SINGLE_ICON_BYTES
+        || &png_bytes[..8] != PNG_SIGNATURE
+        || &png_bytes[12..16] != b"IHDR"
+    {
+        let _ = std::fs::remove_file(path);
+        return None;
+    }
+    if (png_bytes.len() as u64) >= MIN_VALID_PNG_BYTES
+        && &png_bytes[png_bytes.len() - 12..] != PNG_IEND_CHUNK
+    {
+        let _ = std::fs::remove_file(path);
         return None;
     }
     Some(png_bytes)
@@ -434,5 +486,40 @@ mod tests {
         assert_ne!(k1, k3);
         assert_ne!(k1, k4);
         assert_ne!(k1, k5);
+    }
+
+    #[test]
+    fn cached_png_verification_rejects_and_heals_truncated_or_corrupt_files() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let valid_path = dir.path().join("valid.png");
+        let img = image::RgbaImage::from_pixel(64, 64, image::Rgba([10, 120, 240, 255]));
+        let mut png_buf = Vec::new();
+        image::DynamicImage::ImageRgba8(img)
+            .write_to(
+                &mut std::io::Cursor::new(&mut png_buf),
+                image::ImageFormat::Png,
+            )
+            .unwrap();
+        std::fs::write(&valid_path, &png_buf).unwrap();
+
+        assert!(verify_cached_icon_png_file(&valid_path));
+        assert!(load_cached_icon_png_bytes(&valid_path).is_some());
+
+        // Truncated PNG (valid magic header, missing IEND trailer) must be rejected & deleted.
+        let truncated_path = dir.path().join("truncated.png");
+        std::fs::write(&truncated_path, &png_buf[..png_buf.len() - 6]).unwrap();
+        assert!(!verify_cached_icon_png_file(&truncated_path));
+        assert!(!truncated_path.exists());
+
+        // Corrupt bytes with valid length must be rejected & deleted.
+        let corrupt_path = dir.path().join("corrupt.png");
+        std::fs::write(&corrupt_path, vec![0xAAu8; 128]).unwrap();
+        assert!(load_cached_icon_png_bytes(&corrupt_path).is_none());
+        assert!(!corrupt_path.exists());
+
+        // Missing file returns false / None cleanly.
+        let missing_path = dir.path().join("missing.png");
+        assert!(!verify_cached_icon_png_file(&missing_path));
+        assert!(load_cached_icon_png_bytes(&missing_path).is_none());
     }
 }

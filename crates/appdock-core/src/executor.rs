@@ -243,93 +243,10 @@ impl BatchExecutor {
 
         // 6. Re-verify dynamic protection conditions immediately before execution (TOCTOU guard)
         // for any plan that contains destructive actions.
-        if plan
-            .steps()
-            .iter()
-            .any(|s| s.effective_action.is_destructive())
-        {
-            let live_dyn = probe_dynamic_protections(
-                transport,
-                &target.transport_serial,
-                target.user_id,
-                plan.device_sdk(),
-                cancel.clone(),
-            )
-            .await?;
-            if !live_dyn.health.all_mandatory_verified() {
-                return Err(CoreError::PreExecutionSafetyDegraded {
-                    reason: format!(
-                        "mandatory protection probes could not be verified: {}",
-                        live_dyn.health.unverified_domains().join(", ")
-                    ),
-                });
-            }
-            let mut rem_launchers = live_dyn.all_launchers.clone();
-            let mut rem_imes = live_dyn.enabled_imes.clone();
-            let mut rem_webviews = live_dyn.valid_webviews.clone();
-            for step in plan
-                .steps()
-                .iter()
-                .filter(|s| s.effective_action.is_destructive())
-            {
-                let pkg = &step.package_id;
-                let removes_last_launcher = rem_launchers.contains(pkg) && rem_launchers.len() <= 1;
-                let removes_last_ime = rem_imes.contains(pkg) && rem_imes.len() <= 1;
-                let removes_last_webview = rem_webviews.contains(pkg) && rem_webviews.len() <= 1;
-                if live_dyn.is_mdm_owner(pkg)
-                    || live_dyn.active_launcher.as_ref() == Some(pkg)
-                    || live_dyn.active_ime.as_ref() == Some(pkg)
-                    || live_dyn.active_webview.as_ref() == Some(pkg)
-                    || removes_last_launcher
-                    || removes_last_ime
-                    || removes_last_webview
-                {
-                    return Err(CoreError::PreExecutionSafetyDegraded {
-                        reason: format!(
-                            "package '{pkg}' became dynamically protected or last-remaining (Launcher/IME/WebView/MDM) after Dry Run"
-                        ),
-                    });
-                }
-                rem_launchers.remove(pkg);
-                rem_imes.remove(pkg);
-                rem_webviews.remove(pkg);
-            }
-        }
+        verify_pre_execution_dynamic_protections(transport, plan, cancel.clone()).await?;
 
         // 7. Create durable SQLite WAL operation & all Pending items BEFORE any ADB mutation.
-        let op_id = plan.plan_id().to_string();
-        store.create_operation(&JournalOperationRecord {
-            op_id: op_id.clone(),
-            physical_serial: target.physical_serial.clone(),
-            transport_serial: target.transport_serial.clone(),
-            user_id: target.user_id,
-            device_model: plan.device_model().to_string(),
-            snapshot_id: options.snapshot_id.clone(),
-            status: JournalOperationStatus::Running,
-            created_at: Timestamp::now().to_string(),
-            finished_at: None,
-        })?;
-
-        let mut planned_rows: Vec<(i64, &ValidatedStep, Vec<String>)> =
-            Vec::with_capacity(plan.steps().len());
-        for (idx, step) in plan.steps().iter().enumerate() {
-            let cmds = build_action_commands(
-                step.effective_action,
-                &step.package_id,
-                target.user_id,
-                plan.device_sdk(),
-            );
-            let item_id = store.append_operation_item(&NewJournalItem {
-                op_id: &op_id,
-                seq_no: i64::try_from(idx + 1).unwrap_or(i64::MAX),
-                package_id: step.package_id.as_str(),
-                action: step.effective_action.as_label(),
-                before_state: install_state_label(step.expected_before_state),
-                wanted_state: install_state_label(step.expected_after_state),
-                adb_commands: &cmds,
-            })?;
-            planned_rows.push((item_id, step, cmds));
-        }
+        let (op_id, planned_rows) = seed_journal_operation(store, plan, &options)?;
 
         // 8. Execute sequentially with cancellation, TOCTOU checks, write-ahead journal, and post-checks.
         let total_steps = planned_rows.len();
@@ -528,49 +445,18 @@ impl BatchExecutor {
             // verification on cooperative batch cancellation — let the in-flight step conclude
             // cleanly under `per_command_timeout`, then cancel before starting the next step.
             let step_cancel = CancellationToken::new();
-            let mut combined_stdout = String::new();
-            let mut cmd_error: Option<String> = None;
-            let mut uncertain_transport_err: Option<String> = None;
-
-            for (cmd_idx, cmd) in cmds.iter().enumerate() {
-                match transport
-                    .shell(
-                        &target.transport_serial,
-                        cmd,
-                        Some(options.per_command_timeout),
-                        step_cancel.clone(),
-                    )
-                    .await
-                {
-                    Ok(out) => {
-                        if !combined_stdout.is_empty() {
-                            combined_stdout.push('\n');
-                        }
-                        combined_stdout.push_str(out.stdout.trim());
-                        // Primary state-changing command is always cmds[0].
-                        if cmd_idx == 0
-                            && let Some(err) =
-                                classify_oem_command_error(&out.stdout, &out.stderr, out.exit_code)
-                        {
-                            cmd_error = Some(err);
-                            break;
-                        }
-                    }
-                    Err(adb_err) => {
-                        if is_uncertain_transport_error(&adb_err) {
-                            // CRITICAL INVARIANT: Command may have executed on the device!
-                            // NEVER retry! Mark Uncertain and halt the batch for live reconciliation.
-                            uncertain_transport_err = Some(format!(
-                                "ADB transport interrupted/timed out during '{cmd}' (outcome unknown, NOT retried): {adb_err}"
-                            ));
-                        } else {
-                            cmd_error =
-                                Some(format!("ADB command rejected for '{cmd}': {adb_err}"));
-                        }
-                        break;
-                    }
-                }
-            }
+            let StepCommandRun {
+                combined_stdout,
+                cmd_error,
+                uncertain_transport_err,
+            } = run_step_adb_commands(
+                transport,
+                &target.transport_serial,
+                cmds,
+                options.per_command_timeout,
+                step_cancel.clone(),
+            )
+            .await;
 
             if let Some(uncertain_msg) = uncertain_transport_err {
                 warn!(op_id = %op_id, pkg = %step.package_id, "{uncertain_msg}");
@@ -766,6 +652,175 @@ impl BatchExecutor {
             status: final_status,
             records,
         })
+    }
+}
+
+type PlannedJournalRow<'a> = (i64, &'a ValidatedStep, Vec<String>);
+
+struct StepCommandRun {
+    combined_stdout: String,
+    cmd_error: Option<String>,
+    uncertain_transport_err: Option<String>,
+}
+
+async fn verify_pre_execution_dynamic_protections<T: AdbTransport + ?Sized>(
+    transport: &T,
+    plan: &ValidatedExecutionPlan,
+    cancel: CancellationToken,
+) -> CoreResult<()> {
+    if !plan
+        .steps()
+        .iter()
+        .any(|s| s.effective_action.is_destructive())
+    {
+        return Ok(());
+    }
+    let target = plan.target();
+    let live_dyn = probe_dynamic_protections(
+        transport,
+        &target.transport_serial,
+        target.user_id,
+        plan.device_sdk(),
+        cancel,
+    )
+    .await?;
+    if !live_dyn.health.all_mandatory_verified() {
+        return Err(CoreError::PreExecutionSafetyDegraded {
+            reason: format!(
+                "mandatory protection probes could not be verified: {}",
+                live_dyn.health.unverified_domains().join(", ")
+            ),
+        });
+    }
+    let mut rem_launchers = live_dyn.all_launchers.clone();
+    let mut rem_imes = live_dyn.enabled_imes.clone();
+    let mut rem_webviews = live_dyn.valid_webviews.clone();
+    for step in plan
+        .steps()
+        .iter()
+        .filter(|s| s.effective_action.is_destructive())
+    {
+        let pkg = &step.package_id;
+        let removes_last_launcher = rem_launchers.contains(pkg) && rem_launchers.len() <= 1;
+        let removes_last_ime = rem_imes.contains(pkg) && rem_imes.len() <= 1;
+        let removes_last_webview = rem_webviews.contains(pkg) && rem_webviews.len() <= 1;
+        if live_dyn.is_mdm_owner(pkg)
+            || live_dyn.active_launcher.as_ref() == Some(pkg)
+            || live_dyn.active_ime.as_ref() == Some(pkg)
+            || live_dyn.active_webview.as_ref() == Some(pkg)
+            || removes_last_launcher
+            || removes_last_ime
+            || removes_last_webview
+        {
+            return Err(CoreError::PreExecutionSafetyDegraded {
+                reason: format!(
+                    "package '{pkg}' became dynamically protected or last-remaining (Launcher/IME/WebView/MDM) after Dry Run"
+                ),
+            });
+        }
+        rem_launchers.remove(pkg);
+        rem_imes.remove(pkg);
+        rem_webviews.remove(pkg);
+    }
+    Ok(())
+}
+
+fn seed_journal_operation<'a>(
+    store: &mut AppDockStore,
+    plan: &'a ValidatedExecutionPlan,
+    options: &ExecutionOptions,
+) -> CoreResult<(String, Vec<PlannedJournalRow<'a>>)> {
+    let target = plan.target();
+    let op_id = plan.plan_id().to_string();
+    store.create_operation(&JournalOperationRecord {
+        op_id: op_id.clone(),
+        physical_serial: target.physical_serial.clone(),
+        transport_serial: target.transport_serial.clone(),
+        user_id: target.user_id,
+        device_model: plan.device_model().to_string(),
+        snapshot_id: options.snapshot_id.clone(),
+        status: JournalOperationStatus::Running,
+        created_at: Timestamp::now().to_string(),
+        finished_at: None,
+    })?;
+
+    let mut planned_rows: Vec<(i64, &'a ValidatedStep, Vec<String>)> =
+        Vec::with_capacity(plan.steps().len());
+    for (idx, step) in plan.steps().iter().enumerate() {
+        let cmds = build_action_commands(
+            step.effective_action,
+            &step.package_id,
+            target.user_id,
+            plan.device_sdk(),
+        );
+        let item_id = store.append_operation_item(&NewJournalItem {
+            op_id: &op_id,
+            seq_no: i64::try_from(idx + 1).unwrap_or(i64::MAX),
+            package_id: step.package_id.as_str(),
+            action: step.effective_action.as_label(),
+            before_state: install_state_label(step.expected_before_state),
+            wanted_state: install_state_label(step.expected_after_state),
+            adb_commands: &cmds,
+        })?;
+        planned_rows.push((item_id, step, cmds));
+    }
+    Ok((op_id, planned_rows))
+}
+
+async fn run_step_adb_commands<T: AdbTransport + ?Sized>(
+    transport: &T,
+    transport_serial: &str,
+    cmds: &[String],
+    per_command_timeout: Duration,
+    step_cancel: CancellationToken,
+) -> StepCommandRun {
+    let mut combined_stdout = String::new();
+    let mut cmd_error: Option<String> = None;
+    let mut uncertain_transport_err: Option<String> = None;
+
+    for (cmd_idx, cmd) in cmds.iter().enumerate() {
+        match transport
+            .shell(
+                transport_serial,
+                cmd,
+                Some(per_command_timeout),
+                step_cancel.clone(),
+            )
+            .await
+        {
+            Ok(out) => {
+                if !combined_stdout.is_empty() {
+                    combined_stdout.push('\n');
+                }
+                combined_stdout.push_str(out.stdout.trim());
+                // Primary state-changing command is always cmds[0].
+                if cmd_idx == 0
+                    && let Some(err) =
+                        classify_oem_command_error(&out.stdout, &out.stderr, out.exit_code)
+                {
+                    cmd_error = Some(err);
+                    break;
+                }
+            }
+            Err(adb_err) => {
+                if is_uncertain_transport_error(&adb_err) {
+                    // CRITICAL INVARIANT: Command may have executed on the device!
+                    // NEVER retry! Mark Uncertain and halt the batch for live reconciliation.
+                    uncertain_transport_err = Some(format!(
+                        "ADB transport interrupted/timed out during '{cmd}' (outcome unknown, NOT retried): {adb_err}"
+                    ));
+                } else {
+                    cmd_error = Some(format!("ADB command rejected for '{cmd}': {adb_err}"));
+                }
+                break;
+            }
+        }
+    }
+
+    StepCommandRun {
+        combined_stdout,
+        cmd_error,
+        uncertain_transport_err,
     }
 }
 

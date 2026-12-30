@@ -1,0 +1,88 @@
+import type { NavTab, SafetyMode, UtilitySheet } from '../../types/ipc';
+import {
+  clampInspectorWidth,
+  extractPrefs,
+  INITIAL_PREFS,
+  nextNotificationId,
+  savePersistedPrefs,
+} from '../persistence';
+import type {
+  AppSliceCreator,
+  PersistedPrefs,
+  PrefsSlice,
+  SettingsSectionId,
+  SystemToolId,
+  ToastItem,
+} from '../types';
+
+export function initialPrefsState(overrides?: Partial<PersistedPrefs>) {
+  return {
+    lang: overrides?.lang ?? INITIAL_PREFS.lang,
+    theme: overrides?.theme ?? INITIAL_PREFS.theme,
+    reducedEffects: overrides?.reducedEffects ?? INITIAL_PREFS.reducedEffects,
+    windowFocused: true,
+    windowMaximized: false,
+    activeTab: 'apps' as NavTab,
+    activeUtilitySheet: null as UtilitySheet,
+    safetyMode: 'safe' as SafetyMode,
+    includeCommunitySafeToClean:
+      overrides?.includeCommunitySafeToClean ?? INITIAL_PREFS.includeCommunitySafeToClean,
+    sidebarCollapsed: overrides?.sidebarCollapsed ?? INITIAL_PREFS.sidebarCollapsed,
+    inspectorOpen: overrides?.inspectorOpen ?? INITIAL_PREFS.inspectorOpen,
+    inspectorWidth: overrides?.inspectorWidth ?? INITIAL_PREFS.inspectorWidth,
+    systemTool: 'lag' as SystemToolId,
+    settingsSection: 'general' as SettingsSectionId,
+    toasts: [] as ToastItem[],
+  };
+}
+
+export const createPrefsSlice: AppSliceCreator<PrefsSlice> = (set) => ({
+  ...initialPrefsState(),
+
+  setLang: (lang) =>
+    set((s) => {
+      savePersistedPrefs(extractPrefs(s, { lang }));
+      return { lang };
+    }),
+  setTheme: (theme) =>
+    set((s) => {
+      savePersistedPrefs(extractPrefs(s, { theme }));
+      return { theme };
+    }),
+  setWindowFocused: (windowFocused) => set({ windowFocused }),
+  setWindowMaximized: (windowMaximized) => set({ windowMaximized }),
+  setActiveTab: (activeTab) => set({ activeTab }),
+  setActiveUtilitySheet: (activeUtilitySheet) => set({ activeUtilitySheet }),
+  setSafetyMode: (safetyMode) => set({ safetyMode }),
+  setIncludeCommunitySafeToClean: (includeCommunitySafeToClean) =>
+    set((s) => {
+      savePersistedPrefs(extractPrefs(s, { includeCommunitySafeToClean }));
+      return { includeCommunitySafeToClean };
+    }),
+  setSidebarCollapsed: (sidebarCollapsed) =>
+    set((s) => {
+      savePersistedPrefs(extractPrefs(s, { sidebarCollapsed }));
+      return { sidebarCollapsed };
+    }),
+  setInspectorOpen: (inspectorOpen) =>
+    set((s) => {
+      savePersistedPrefs(extractPrefs(s, { inspectorOpen }));
+      return { inspectorOpen };
+    }),
+  setInspectorWidth: (w) =>
+    set((s) => {
+      const inspectorWidth = clampInspectorWidth(w);
+      savePersistedPrefs(extractPrefs(s, { inspectorWidth }));
+      return { inspectorWidth };
+    }),
+  setSystemTool: (systemTool) => set({ systemTool }),
+  setSettingsSection: (settingsSection) => set({ settingsSection }),
+  pushToast: (notice) =>
+    set((s) => {
+      const id = nextNotificationId();
+      const next = [...s.toasts.slice(-3), { id, ...notice }];
+      return { toasts: next };
+    }),
+  dismissToast: (id) =>
+    set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
+});
