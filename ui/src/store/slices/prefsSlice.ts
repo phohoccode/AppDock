@@ -21,7 +21,6 @@ export function initialPrefsState(overrides?: Partial<PersistedPrefs>) {
     lang: overrides?.lang ?? INITIAL_PREFS.lang,
     theme: overrides?.theme ?? INITIAL_PREFS.theme,
     fontScale: (overrides?.fontScale ?? INITIAL_PREFS.fontScale) as FontScale,
-    soundEnabled: overrides?.soundEnabled ?? INITIAL_PREFS.soundEnabled,
     reducedEffects: overrides?.reducedEffects ?? INITIAL_PREFS.reducedEffects,
     windowFocused: true,
     windowMaximized: false,
@@ -56,11 +55,6 @@ export const createPrefsSlice: AppSliceCreator<PrefsSlice> = (set) => ({
     set((s) => {
       savePersistedPrefs(extractPrefs(s, { fontScale }));
       return { fontScale };
-    }),
-  setSoundEnabled: (soundEnabled) =>
-    set((s) => {
-      savePersistedPrefs(extractPrefs(s, { soundEnabled }));
-      return { soundEnabled };
     }),
   setWindowFocused: (windowFocused) => set({ windowFocused }),
   setWindowMaximized: (windowMaximized) => set({ windowMaximized }),

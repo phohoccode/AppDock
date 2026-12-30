@@ -3,7 +3,14 @@ import { RotateCcw, SearchCheck, ShieldCheck, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { desktopApi } from '../api/tauri';
 import { actionLabel, formatFriendlyDate, historyActionLabel, t } from '../lib/i18n';
-import { INSTANT_TRANSITION, SPRING_SHEET, TRANSITION_FAST_FADE } from '../lib/motion';
+import {
+  INSTANT_TRANSITION,
+  MODAL_ANIMATE,
+  MODAL_EXIT,
+  MODAL_INITIAL,
+  SPRING_SHEET,
+  TRANSITION_FAST_FADE,
+} from '../lib/motion';
 import { useFocusTrap } from '../lib/useFocusTrap';
 import { useAppStore } from '../store/useAppStore';
 import type { ActionItemInput, BisectViewDto, SnapshotDto } from '../types/ipc';
@@ -196,9 +203,9 @@ export function RecoverySheet({
           <motion.div
             ref={sheetRef}
             tabIndex={-1}
-            initial={reduced ? false : { opacity: 0, scale: 0.97, y: 8 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={reduced ? undefined : { opacity: 0, scale: 0.97, y: 8 }}
+            initial={reduced ? false : MODAL_INITIAL}
+            animate={MODAL_ANIMATE}
+            exit={reduced ? undefined : MODAL_EXIT}
             transition={reduced ? INSTANT_TRANSITION : SPRING_SHEET}
             className="apple-glass-sheet relative z-10 w-full max-w-[640px] max-h-[82vh] flex flex-col rounded-[var(--radius-sheet)] border overflow-hidden focus:outline-none"
           >

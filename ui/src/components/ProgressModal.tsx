@@ -14,11 +14,13 @@ import { desktopApi } from '../api/tauri';
 import { actionLabel, progressVerb, t } from '../lib/i18n';
 import {
   INSTANT_TRANSITION,
+  MODAL_ANIMATE,
+  MODAL_EXIT,
+  MODAL_INITIAL,
   SPRING_GENTLE,
   SPRING_SHEET,
   TRANSITION_FAST_FADE,
 } from '../lib/motion';
-import { playFeedbackSound } from '../lib/soundEffects';
 import { useFocusTrap } from '../lib/useFocusTrap';
 import { useAppStore } from '../store/useAppStore';
 import { AppIcon } from './AppIcon';
@@ -42,27 +44,17 @@ export function ProgressModal({
   const iconStates = useAppStore((s) => s.iconStates);
   const setCancelRequested = useAppStore((s) => s.setCancelRequested);
   const reduced = useAppStore((s) => s.reducedEffects);
-  const soundEnabled = useAppStore((s) => s.soundEnabled);
 
   const isRunning = bp.running || apkInstall.running;
   const showingCompletion = !isRunning && Boolean(actionCompletion);
   const open = isRunning || showingCompletion;
   const sheetRef = useRef<HTMLDivElement>(null);
-  const lastSoundedIdRef = useRef<number | null>(null);
   const [techOpen, setTechOpen] = useState(false);
   useFocusTrap(sheetRef, open);
 
   useEffect(() => {
     setTechOpen(false);
-    if (!actionCompletion || !soundEnabled || reduced) return;
-    if (lastSoundedIdRef.current === actionCompletion.id) return;
-    lastSoundedIdRef.current = actionCompletion.id;
-    if (actionCompletion.outcome === 'success') {
-      playFeedbackSound('success');
-    } else if (actionCompletion.outcome === 'error' || actionCompletion.outcome === 'partial') {
-      playFeedbackSound('error');
-    }
-  }, [actionCompletion, soundEnabled, reduced]);
+  }, [actionCompletion]);
 
   // Allow instant Escape / Enter dismissal when in the Completion View
   useEffect(() => {
@@ -122,14 +114,22 @@ export function ProgressModal({
           <motion.div
             ref={sheetRef}
             tabIndex={-1}
-            initial={reduced ? false : { opacity: 0, scale: 0.96, y: 10 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={reduced ? undefined : { opacity: 0, scale: 0.96, y: 8 }}
+            initial={reduced ? false : MODAL_INITIAL}
+            animate={MODAL_ANIMATE}
+            exit={reduced ? undefined : MODAL_EXIT}
             transition={reduced ? INSTANT_TRANSITION : SPRING_SHEET}
             className="apple-glass-sheet relative z-10 w-full max-w-[480px] max-h-[84vh] flex flex-col rounded-[var(--radius-sheet)] border p-5 focus:outline-none"
           >
-            {isRunning ? (
-              <>
+            <AnimatePresence mode="wait" initial={false}>
+              {isRunning ? (
+                <motion.div
+                  key="progress-running"
+                  initial={reduced ? false : { opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={reduced ? undefined : { opacity: 0, y: -6 }}
+                  transition={reduced ? INSTANT_TRANSITION : SPRING_GENTLE}
+                  className="flex flex-col min-h-0"
+                >
                 <h2
                   id="progress-modal-title"
                   className="type-title-2 text-center text-[var(--text-primary)]"
@@ -265,10 +265,17 @@ export function ProgressModal({
                     </div>
                   </div>
                 )}
-              </>
-            ) : actionCompletion ? (
-              /* Rewarding Completion View with Animated Checkmark + Itemized List */
-              <div className="flex flex-col min-h-0">
+                </motion.div>
+              ) : actionCompletion ? (
+                /* Rewarding Completion View with Animated Checkmark + Itemized List */
+                <motion.div
+                  key={`progress-done-${actionCompletion.id}`}
+                  initial={reduced ? false : { opacity: 0, y: 8, scale: 0.98 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={reduced ? undefined : { opacity: 0, y: -6 }}
+                  transition={reduced ? INSTANT_TRANSITION : SPRING_GENTLE}
+                  className="flex flex-col min-h-0"
+                >
                 <div className="flex flex-col items-center text-center pt-1">
                   {actionCompletion.outcome === 'success' ? (
                     <SuccessCheckmark size="lg" />
@@ -482,8 +489,9 @@ export function ProgressModal({
                     {t(lang, 'Done', 'Xong')}
                   </AppleButton>
                 </div>
-              </div>
-            ) : null}
+                </motion.div>
+              ) : null}
+            </AnimatePresence>
           </motion.div>
         </div>
       )}

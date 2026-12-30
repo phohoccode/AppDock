@@ -167,7 +167,7 @@ export function App() {
             {/* Subtle GPU-only space transition */}
             <motion.div
               key={activeTab}
-              initial={reducedEffects ? false : { opacity: 0, y: 3 }}
+              initial={reducedEffects ? false : { opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
               transition={reducedEffects ? INSTANT_TRANSITION : SPRING_GENTLE}
               className="flex-1 min-h-0 flex overflow-hidden"

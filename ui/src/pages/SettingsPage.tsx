@@ -1,5 +1,7 @@
 import { Database, RefreshCw, Sliders, Wifi } from 'lucide-react';
+import { motion } from 'motion/react';
 import { t } from '../lib/i18n';
+import { INSTANT_TRANSITION, SPRING_GENTLE } from '../lib/motion';
 import { useAppStore, type SettingsSectionId } from '../store/useAppStore';
 import { CatalogSettingsSection } from './settings/CatalogSettingsSection';
 import { DiagnosticsSettingsSection } from './settings/DiagnosticsSettingsSection';
@@ -8,6 +10,7 @@ import { WirelessSettingsSection } from './settings/WirelessSettingsSection';
 
 export function SettingsPage() {
   const lang = useAppStore((s) => s.lang);
+  const reduced = useAppStore((s) => s.reducedEffects);
   const settingsSection = useAppStore((s) => s.settingsSection);
   const setSettingsSection = useAppStore((s) => s.setSettingsSection);
 
@@ -62,10 +65,17 @@ export function SettingsPage() {
           </div>
 
           <div className="flex-1 min-h-0 overflow-y-auto pb-4">
-            {settingsSection === 'general' && <GeneralSettingsSection />}
-            {settingsSection === 'wireless' && <WirelessSettingsSection />}
-            {settingsSection === 'catalog' && <CatalogSettingsSection />}
-            {settingsSection === 'diagnostics' && <DiagnosticsSettingsSection />}
+            <motion.div
+              key={settingsSection}
+              initial={reduced ? false : { opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={reduced ? INSTANT_TRANSITION : SPRING_GENTLE}
+            >
+              {settingsSection === 'general' && <GeneralSettingsSection />}
+              {settingsSection === 'wireless' && <WirelessSettingsSection />}
+              {settingsSection === 'catalog' && <CatalogSettingsSection />}
+              {settingsSection === 'diagnostics' && <DiagnosticsSettingsSection />}
+            </motion.div>
           </div>
         </div>
       </div>

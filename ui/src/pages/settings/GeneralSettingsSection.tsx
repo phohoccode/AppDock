@@ -1,6 +1,6 @@
 import { t } from '../../lib/i18n';
 import { useAppStore } from '../../store/useAppStore';
-import { AppleCard, AppleSwitch, FormRow, SegmentedControl } from '../../components/AppleControls';
+import { AppleCard, FormRow, SegmentedControl } from '../../components/AppleControls';
 
 export function GeneralSettingsSection() {
   const lang = useAppStore((s) => s.lang);
@@ -9,8 +9,6 @@ export function GeneralSettingsSection() {
   const setTheme = useAppStore((s) => s.setTheme);
   const fontScale = useAppStore((s) => s.fontScale);
   const setFontScale = useAppStore((s) => s.setFontScale);
-  const soundEnabled = useAppStore((s) => s.soundEnabled);
-  const setSoundEnabled = useAppStore((s) => s.setSoundEnabled);
   const safetyMode = useAppStore((s) => s.safetyMode);
   const setSafetyMode = useAppStore((s) => s.setSafetyMode);
 
@@ -63,18 +61,6 @@ export function GeneralSettingsSection() {
                   ]}
                 />
               </FormRow>
-            </div>
-            <div className="px-4 py-3">
-              <AppleSwitch
-                checked={soundEnabled}
-                onChange={setSoundEnabled}
-                label={t(lang, 'Feedback Sounds', 'Âm thanh phản hồi')}
-                description={t(
-                  lang,
-                  'Play a subtle chime when a task completes or encounters an error (never on ordinary clicks).',
-                  'Phát âm báo nhẹ khi tác vụ hoàn thành hoặc gặp lỗi (không phát tiếng khi bấm nút thường).',
-                )}
-              />
             </div>
             <div className="px-4 py-3 flex flex-col gap-1.5">
               <FormRow label={t(lang, 'Protection Mode', 'Chế độ bảo vệ')}>

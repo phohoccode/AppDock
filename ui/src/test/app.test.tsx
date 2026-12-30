@@ -634,8 +634,10 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
 
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText(/Older version than installed/i)).toBeInTheDocument();
-    expect(within(dialog).getByText(/v0\.118\.1 \(118\)/)).toBeInTheDocument();
-    expect(within(dialog).getByText(/v0\.117 \(100\)/)).toBeInTheDocument();
+    expect(within(dialog).getByText('v0.118.1')).toBeInTheDocument();
+    expect(within(dialog).getByText('Build 118')).toBeInTheDocument();
+    expect(within(dialog).getByText('v0.117')).toBeInTheDocument();
+    expect(within(dialog).getByText('Build 100')).toBeInTheDocument();
 
     await user.click(within(dialog).getByRole('button', { name: /Try downgrade/i }));
     await waitFor(() => {
@@ -2797,7 +2799,7 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     expect(warnDialog.querySelector('[data-status-icon="partial"]')).toBeInTheDocument();
   });
 
-  it('persists Feedback Sounds toggle, removes duplicate Recovery row in Settings, and shows clear toast on empty Refresh', async () => {
+  it('removes duplicate Recovery row in Settings, omits Feedback Sounds, and shows clear toast on empty Refresh', async () => {
     const user = userEvent.setup();
     vi.spyOn(desktopApi, 'refreshDevices').mockResolvedValue();
 
@@ -2810,15 +2812,10 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     await user.click(screen.getByRole('button', { name: 'Refresh' }));
     expect(await screen.findByText(/No Android devices found over USB or Wi-Fi/i)).toBeInTheDocument();
 
-    // Settings -> General has Feedback Sounds switch (persisted) and no duplicate Recovery row
+    // Settings -> General has no duplicate Recovery row and no Feedback Sounds toggle
     await user.click(screen.getByRole('button', { name: /^Settings$/i }));
     expect(screen.queryByText(/Restore removed system apps or undo recent operations/i)).not.toBeInTheDocument();
-    const soundSwitch = screen.getByRole('switch', { name: /Feedback Sounds/i });
-    expect(soundSwitch).toHaveAttribute('aria-checked', 'true');
-    await user.click(soundSwitch);
-    expect(useAppStore.getState().soundEnabled).toBe(false);
-    const saved = JSON.parse(window.localStorage.getItem('appdock.ui.prefs.v2') ?? '{}');
-    expect(saved.soundEnabled).toBe(false);
+    expect(screen.queryByRole('switch', { name: /Feedback Sounds/i })).not.toBeInTheDocument();
   });
 
   it('displays Deep Sleep badge and Open App Settings action for auto-disabled Samsung apps', async () => {

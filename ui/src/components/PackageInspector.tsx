@@ -10,7 +10,7 @@ import {
   t,
 } from '../lib/i18n';
 import { formatInstallerName } from '../lib/installers';
-import { INSTANT_TRANSITION, SPRING_SHEET } from '../lib/motion';
+import { INSTANT_TRANSITION, SPRING_GENTLE, SPRING_SHEET } from '../lib/motion';
 import { useAppStore } from '../store/useAppStore';
 import type { ActionItemInput, ControlAction } from '../types/ipc';
 import { AppIcon } from './AppIcon';
@@ -392,60 +392,67 @@ export function PackageInspector({
 
       {/* Scrollable Inspector Body */}
       <div className="flex-1 min-h-0 overflow-y-auto px-4 py-4">
-        {subTab === 'controls' && (
-          <ControlsTab
-            lang={lang}
-            row={row}
-            details={details}
-            isRestricted={isRestricted}
-            restricting={restricting}
-            controlBusy={controlBusy}
-            busy={busy}
-            lockedOrBusy={lockedOrBusy}
-            apkBytes={apkBytes}
-            totalStorage={totalStorage}
-            onRestrictBackground={handleRestrictBackground}
-            onRequestControl={requestControl}
-          />
-        )}
+        <motion.div
+          key={subTab}
+          initial={reduced ? false : { opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={reduced ? INSTANT_TRANSITION : SPRING_GENTLE}
+        >
+          {subTab === 'controls' && (
+            <ControlsTab
+              lang={lang}
+              row={row}
+              details={details}
+              isRestricted={isRestricted}
+              restricting={restricting}
+              controlBusy={controlBusy}
+              busy={busy}
+              lockedOrBusy={lockedOrBusy}
+              apkBytes={apkBytes}
+              totalStorage={totalStorage}
+              onRestrictBackground={handleRestrictBackground}
+              onRequestControl={requestControl}
+            />
+          )}
 
-        {subTab === 'overview' && (
-          <OverviewTab
-            lang={lang}
-            row={row}
-            details={details}
-            detailsError={detailsError}
-            isInspecting={isInspecting}
-            busy={busy}
-            lockedOrBusy={lockedOrBusy}
-            loadingPackages={loadingPackages}
-            batchRunning={batchRunning}
-            summary={summary}
-            impact={impact}
-            friendlyInstaller={friendlyInstaller}
-            apkBytes={apkBytes}
-            techOpen={techOpen}
-            setTechOpen={setTechOpen}
-            setSubTab={setSubTab}
-            moreBtnRef={moreBtnRef}
-            moreActionItems={moreActionItems}
-            moreMenuPos={moreMenuPos}
-            onOpenMoreMenu={openMoreMenu}
-            onExportApk={handleExportApk}
-            onRequestDryRun={onRequestDryRun}
-            onRetryInspect={() => {
-              clearDetailsError(row.packageId);
-              markInspecting(row.packageId);
-              void desktopApi.inspectPackage(row.packageId).catch((e) => {
-                useAppStore.getState().onPackageDetailsError({
-                  viewGen: useAppStore.getState().activeViewGen,
-                  packageId: row.packageId,
-                  error: String(e),
+          {subTab === 'overview' && (
+            <OverviewTab
+              lang={lang}
+              row={row}
+              details={details}
+              detailsError={detailsError}
+              isInspecting={isInspecting}
+              busy={busy}
+              lockedOrBusy={lockedOrBusy}
+              loadingPackages={loadingPackages}
+              batchRunning={batchRunning}
+              summary={summary}
+              impact={impact}
+              friendlyInstaller={friendlyInstaller}
+              apkBytes={apkBytes}
+              techOpen={techOpen}
+              setTechOpen={setTechOpen}
+              setSubTab={setSubTab}
+              moreBtnRef={moreBtnRef}
+              moreActionItems={moreActionItems}
+              moreMenuPos={moreMenuPos}
+              onOpenMoreMenu={openMoreMenu}
+              onExportApk={handleExportApk}
+              onRequestDryRun={onRequestDryRun}
+              onRetryInspect={() => {
+                clearDetailsError(row.packageId);
+                markInspecting(row.packageId);
+                void desktopApi.inspectPackage(row.packageId).catch((e) => {
+                  useAppStore.getState().onPackageDetailsError({
+                    viewGen: useAppStore.getState().activeViewGen,
+                    packageId: row.packageId,
+                    error: String(e),
+                  });
                 });
-              });
-            }}
-          />
-        )}
+              }}
+            />
+          )}
+        </motion.div>
       </div>
 
       {/* More Actions Menu */}

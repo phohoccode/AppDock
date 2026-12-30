@@ -3,19 +3,23 @@ import { AnimatePresence, motion } from 'motion/react';
 import { AlertTriangle, ArrowDownCircle, ArrowUpCircle, PackageCheck, RefreshCw, X } from 'lucide-react';
 import { desktopApi } from '../api/tauri';
 import { formatBytes, t } from '../lib/i18n';
-import { INSTANT_TRANSITION, SPRING_SHEET } from '../lib/motion';
+import {
+  INSTANT_TRANSITION,
+  MODAL_ANIMATE,
+  MODAL_EXIT,
+  MODAL_INITIAL,
+  SPRING_SHEET,
+  TRANSITION_FAST_FADE,
+} from '../lib/motion';
 import { useAppStore } from '../store/useAppStore';
 import { AppleButton } from './AppleControls';
 
-function formatVersion(versionName: string | null, versionCode: number | null, lang: 'en' | 'vi'): string {
-  if (versionName && versionCode !== null) {
-    return `v${versionName} (${versionCode})`;
-  }
+function formatVersionName(versionName: string | null, versionCode: number | null, lang: 'en' | 'vi'): string {
   if (versionName) {
-    return `v${versionName}`;
+    return /^\d/.test(versionName) ? `v${versionName}` : versionName;
   }
   if (versionCode !== null) {
-    return `${t(lang, 'Build', 'Bản')} ${versionCode}`;
+    return `${t(lang, 'Build', 'Mã bản')} ${versionCode}`;
   }
   return t(lang, 'Unknown version', 'Không rõ phiên bản');
 }
@@ -86,7 +90,7 @@ export function ApkInstallConfirmModal() {
           initial={reducedEffects ? false : { opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={reducedEffects ? undefined : { opacity: 0 }}
-          transition={reducedEffects ? INSTANT_TRANSITION : { duration: 0.16 }}
+          transition={reducedEffects ? INSTANT_TRANSITION : TRANSITION_FAST_FADE}
           onClick={() => {
             if (!submitting) setPending(null);
           }}
@@ -96,9 +100,9 @@ export function ApkInstallConfirmModal() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="apk-confirm-title"
-            initial={reducedEffects ? false : { opacity: 0, scale: 0.96, y: 8 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={reducedEffects ? undefined : { opacity: 0, scale: 0.97, y: 6 }}
+            initial={reducedEffects ? false : MODAL_INITIAL}
+            animate={MODAL_ANIMATE}
+            exit={reducedEffects ? undefined : MODAL_EXIT}
             transition={reducedEffects ? INSTANT_TRANSITION : SPRING_SHEET}
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-[460px] rounded-[var(--radius-sheet)] bg-[var(--bg-card)] border border-[var(--border)] shadow-xl overflow-hidden"
@@ -109,10 +113,10 @@ export function ApkInstallConfirmModal() {
                 <div
                   className={`mt-0.5 w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
                     isDowngrade
-                      ? 'bg-[var(--caution-bg)] text-[var(--caution-text)]'
+                      ? 'bg-[var(--warning-soft)] text-[var(--warning)]'
                       : isUpgrade
                         ? 'bg-[var(--accent-soft)] text-[var(--accent-text)]'
-                        : 'bg-[var(--bg-muted)] text-[var(--text-secondary)]'
+                        : 'bg-[var(--bg-control)] text-[var(--text-secondary)]'
                   }`}
                 >
                   {isDowngrade ? (
@@ -142,7 +146,7 @@ export function ApkInstallConfirmModal() {
                 aria-label={t(lang, 'Close', 'Đóng')}
                 disabled={submitting}
                 onClick={() => setPending(null)}
-                className="p-1.5 rounded-full text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+                className="p-1.5 rounded-full text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-control-hover)] transition-colors cursor-pointer"
               >
                 <X size={16} />
               </button>
@@ -151,7 +155,7 @@ export function ApkInstallConfirmModal() {
             {/* Body */}
             <div className="px-5 pb-4 space-y-3">
               {/* File info */}
-              <div className="text-[12px] text-[var(--text-secondary)] flex items-center justify-between gap-2 px-3 py-2 rounded-[var(--radius-md)] bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
+              <div className="text-[12px] text-[var(--text-secondary)] flex items-center justify-between gap-2 px-3 py-2 rounded-[var(--radius-inner)] bg-[var(--bg-surface)] border border-[var(--border)]">
                 <span className="truncate font-medium text-[var(--text-primary)]" title={pending.sourceLabel}>
                   {pending.sourceLabel}
                 </span>
@@ -165,41 +169,51 @@ export function ApkInstallConfirmModal() {
 
               {/* Side-by-side version comparison */}
               <div className="grid grid-cols-2 gap-2.5">
-                <div className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+                <div className="rounded-[var(--radius-inner)] border border-[var(--border)] bg-[var(--bg-surface)] p-3">
                   <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)] flex items-center justify-between gap-1">
                     <span>{t(lang, 'Installed on device', 'Đang cài trên máy')}</span>
                     {pending.installedState === 'disabled' && (
-                      <span className="px-1.5 py-0.5 rounded bg-[var(--caution-bg)] text-[var(--caution-text)] normal-case tracking-normal font-medium">
+                      <span className="px-1.5 py-0.5 rounded bg-[var(--warning-soft)] text-[var(--warning)] normal-case tracking-normal font-medium">
                         {t(lang, 'Disabled', 'Đang tắt')}
                       </span>
                     )}
                   </div>
-                  <div className="mt-1 text-[13px] font-semibold text-[var(--text-primary)] tabular-nums break-all">
-                    {formatVersion(pending.installedVersionName, pending.installedVersionCode, lang)}
+                  <div className="mt-1 text-[13px] font-semibold text-[var(--text-primary)] tabular-nums break-words">
+                    {formatVersionName(pending.installedVersionName, pending.installedVersionCode, lang)}
                   </div>
+                  {pending.installedVersionName && pending.installedVersionCode !== null && (
+                    <div className="mt-0.5 text-[11.5px] text-[var(--text-muted)] tabular-nums whitespace-nowrap">
+                      {t(lang, 'Build', 'Mã bản')} {pending.installedVersionCode}
+                    </div>
+                  )}
                 </div>
 
                 <div
-                  className={`rounded-[var(--radius-md)] border p-3 ${
+                  className={`rounded-[var(--radius-inner)] border p-3 ${
                     isDowngrade
-                      ? 'border-[var(--caution-text)]/35 bg-[var(--caution-bg)]/45'
+                      ? 'border-[var(--warning-border)] bg-[var(--warning-soft)]'
                       : isUpgrade
-                        ? 'border-[var(--accent)]/35 bg-[var(--accent-soft)]/50'
-                        : 'border-[var(--border-subtle)] bg-[var(--bg-surface)]'
+                        ? 'border-[var(--accent-border)] bg-[var(--accent-soft)]'
+                        : 'border-[var(--border)] bg-[var(--bg-surface)]'
                   }`}
                 >
                   <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
                     {t(lang, 'In APK file', 'Trong tệp APK')}
                   </div>
-                  <div className="mt-1 text-[13px] font-semibold text-[var(--text-primary)] tabular-nums break-all">
-                    {formatVersion(pending.apkVersionName, pending.apkVersionCode, lang)}
+                  <div className="mt-1 text-[13px] font-semibold text-[var(--text-primary)] tabular-nums break-words">
+                    {formatVersionName(pending.apkVersionName, pending.apkVersionCode, lang)}
                   </div>
+                  {pending.apkVersionName && pending.apkVersionCode !== null && (
+                    <div className="mt-0.5 text-[11.5px] text-[var(--text-muted)] tabular-nums whitespace-nowrap">
+                      {t(lang, 'Build', 'Mã bản')} {pending.apkVersionCode}
+                    </div>
+                  )}
                 </div>
               </div>
 
               {/* Contextual guidance */}
               {isDowngrade ? (
-                <div className="rounded-[var(--radius-md)] border border-[var(--caution-text)]/30 bg-[var(--caution-bg)] px-3.5 py-2.5 flex items-start gap-2.5 text-[12.5px] text-[var(--caution-text)] leading-relaxed">
+                <div className="rounded-[var(--radius-inner)] border border-[var(--warning-border)] bg-[var(--warning-soft)] px-3.5 py-2.5 flex items-start gap-2.5 text-[12.5px] text-[var(--warning)] leading-relaxed">
                   <AlertTriangle size={16} className="shrink-0 mt-0.5" />
                   <span>
                     {t(
@@ -237,7 +251,7 @@ export function ApkInstallConfirmModal() {
             </div>
 
             {/* Footer */}
-            <div className="px-5 py-3.5 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] flex items-center justify-end gap-2">
+            <div className="px-5 py-3.5 border-t border-[var(--hairline)] bg-[var(--bg-surface)] flex items-center justify-end gap-2">
               <AppleButton
                 variant="secondary"
                 size="default"

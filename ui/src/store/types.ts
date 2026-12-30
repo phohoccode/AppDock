@@ -120,7 +120,6 @@ export interface PersistedPrefs {
   lang: Language;
   theme: ThemeMode;
   fontScale: FontScale;
-  soundEnabled: boolean;
   reducedEffects: boolean;
   sidebarCollapsed: boolean;
   inspectorOpen: boolean;
@@ -182,7 +181,6 @@ export interface PrefsSlice {
   lang: Language;
   theme: ThemeMode;
   fontScale: FontScale;
-  soundEnabled: boolean;
   reducedEffects: boolean;
   windowFocused: boolean;
   windowMaximized: boolean;
@@ -200,7 +198,6 @@ export interface PrefsSlice {
   setLang: (lang: Language) => void;
   setTheme: (theme: ThemeMode) => void;
   setFontScale: (scale: FontScale) => void;
-  setSoundEnabled: (v: boolean) => void;
   setWindowFocused: (v: boolean) => void;
   setWindowMaximized: (v: boolean) => void;
   setActiveTab: (tab: NavTab) => void;

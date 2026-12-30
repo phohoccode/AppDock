@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Play, Power, Smartphone, Tv } from 'lucide-react';
+import { motion } from 'motion/react';
 import { desktopApi } from '../api/tauri';
 import { formatFormFactor, isTvFormFactor, t } from '../lib/i18n';
+import { INSTANT_TRANSITION, SPRING_GENTLE } from '../lib/motion';
 import { useAppStore } from '../store/useAppStore';
 import type { ActionItemInput, SystemTweakAction, TvLauncherWizardReportDto } from '../types/ipc';
 import { AppleButton, AppleCard, PillBadge } from '../components/AppleControls';
@@ -18,6 +20,7 @@ export function SystemPage({
   onRequestDryRun: (items: ActionItemInput[]) => void;
 }) {
   const lang = useAppStore((s) => s.lang);
+  const reduced = useAppStore((s) => s.reducedEffects);
   const activeDevice = useAppStore((s) => s.activeDevice);
   const rows = useAppStore((s) => s.rows);
   const deviceHealth = useAppStore((s) => s.deviceHealth);
@@ -196,8 +199,15 @@ export function SystemPage({
             </div>
           </div>
 
-          {systemTool === 'lag' && (
-            <div className="flex-1 min-h-0 overflow-y-auto pb-4 flex flex-col gap-4">
+          <motion.div
+            key={systemTool}
+            initial={reduced ? false : { opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={reduced ? INSTANT_TRANSITION : SPRING_GENTLE}
+            className="flex-1 min-h-0 flex flex-col overflow-hidden"
+          >
+            {systemTool === 'lag' && (
+              <div className="flex-1 min-h-0 overflow-y-auto pb-4 flex flex-col gap-4">
               {isTvDevice && (
                 <div>
                   <h2 className="type-section-label px-1 mb-1.5">
@@ -341,14 +351,15 @@ export function SystemPage({
             />
           )}
 
-          {systemTool === 'dns' && (
-            <PrivateDnsPanel
-              customDns={customDns}
-              setCustomDns={setCustomDns}
-              tweakBusy={tweakBusy}
-              onRequestTweak={requestTweak}
-            />
-          )}
+            {systemTool === 'dns' && (
+              <PrivateDnsPanel
+                customDns={customDns}
+                setCustomDns={setCustomDns}
+                tweakBusy={tweakBusy}
+                onRequestTweak={requestTweak}
+              />
+            )}
+          </motion.div>
         </div>
       </div>
     </div>

@@ -102,10 +102,10 @@ export function OverviewTab({
 
             {/* Samsung / Android Deep Sleep (DISABLED_UNTIL_USED) Advisory */}
             {row.state === 'disabled' && details?.deepSleeping && (
-              <div className="rounded-[var(--radius-panel)] bg-[var(--caution-bg)] border border-[color-mix(in_srgb,var(--caution-text)_28%,transparent)] px-3.5 py-2.5 flex items-start gap-2.5">
-                <Moon size={14} className="text-[var(--caution-text)] shrink-0 mt-0.5" />
+              <div className="rounded-[var(--radius-panel)] bg-[var(--warning-soft)] border border-[var(--warning-border)] px-3.5 py-2.5 flex items-start gap-2.5">
+                <Moon size={14} className="text-[var(--warning)] shrink-0 mt-0.5" />
                 <div className="min-w-0 flex-1 space-y-1.5">
-                  <div className="type-subheadline font-semibold text-[var(--caution-text)]">
+                  <div className="type-subheadline font-semibold text-[var(--warning)]">
                     {t(lang, 'In Deep Sleep Mode', 'Đang ở chế độ Nghỉ sâu')}
                   </div>
                   <p className="type-footnote text-[var(--text-primary)] leading-snug">

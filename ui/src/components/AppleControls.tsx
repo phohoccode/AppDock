@@ -55,7 +55,7 @@ export const AppleButton = forwardRef<HTMLButtonElement, ButtonProps>(function A
         type="button"
         disabled={isDisabled}
         aria-busy={loading || undefined}
-        className={`inline-flex items-center justify-center gap-1.5 ${linkHeightCls} rounded-full font-medium leading-none whitespace-nowrap text-[var(--accent-text)] hover:bg-[var(--accent-soft)] transition-colors duration-100 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.98] ${className}`}
+        className={`inline-flex items-center justify-center gap-1.5 ${linkHeightCls} rounded-full font-medium leading-none whitespace-nowrap text-[var(--accent-text)] hover:bg-[var(--accent-soft)] transition-[background-color,color,transform] duration-150 ease-out cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.965] ${className}`}
         {...rest}
       >
         {resolvedIcon && (
@@ -70,7 +70,7 @@ export const AppleButton = forwardRef<HTMLButtonElement, ButtonProps>(function A
     size === 'compact'
       ? 'h-[var(--control-h-sm)] px-3 text-[12.5px]'
       : 'h-[var(--control-h-md)] px-3.5 text-[13px]';
-  const base = `inline-flex items-center justify-center gap-1.5 ${heightCls} rounded-full font-medium leading-none whitespace-nowrap transition-[background-color,border-color,color,box-shadow,transform] duration-100 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.98] focus-visible:outline-none`;
+  const base = `inline-flex items-center justify-center gap-1.5 ${heightCls} rounded-full font-medium leading-none whitespace-nowrap transition-[background-color,border-color,color,box-shadow,transform] duration-150 ease-out cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.965] focus-visible:outline-none`;
 
   let style = '';
   if (variant === 'primary') {

@@ -2,7 +2,6 @@ import { useEffect, useRef } from 'react';
 import { Info, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { INSTANT_TRANSITION, SPRING_SNAPPY } from '../lib/motion';
-import { playFeedbackSound } from '../lib/soundEffects';
 import { useAppStore } from '../store/useAppStore';
 import { AppleIconButton } from './AppleControls';
 import { ErrorCrossmark, SuccessCheckmark } from './SuccessCheckmark';
@@ -12,11 +11,9 @@ export function ToastStack() {
   const dismissToast = useAppStore((s) => s.dismissToast);
   const lang = useAppStore((s) => s.lang);
   const reduced = useAppStore((s) => s.reducedEffects);
-  const soundEnabled = useAppStore((s) => s.soundEnabled);
 
   // Independent per-toast timers so new toasts never reset the lifetime of existing toasts.
   const timersRef = useRef<Map<number, number>>(new Map());
-  const soundedRef = useRef<Set<number>>(new Set());
 
   useEffect(() => {
     const activeIds = new Set(toasts.map((toast) => toast.id));
@@ -29,12 +26,6 @@ export function ToastStack() {
     }
 
     for (const toast of toasts) {
-      if (!soundedRef.current.has(toast.id)) {
-        soundedRef.current.add(toast.id);
-        if (soundEnabled && !reduced && (toast.level === 'success' || toast.level === 'error')) {
-          playFeedbackSound(toast.level);
-        }
-      }
       if (!timersRef.current.has(toast.id)) {
         const ms = toast.level === 'error' ? 9500 : 4500;
         const timerId = window.setTimeout(() => {
@@ -44,7 +35,7 @@ export function ToastStack() {
         timersRef.current.set(toast.id, timerId);
       }
     }
-  }, [toasts, dismissToast, soundEnabled, reduced]);
+  }, [toasts, dismissToast]);
 
   useEffect(() => {
     const map = timersRef.current;
@@ -70,9 +61,10 @@ export function ToastStack() {
           return (
             <motion.div
               key={toast.id}
-              initial={reduced ? false : { opacity: 0, y: 12, scale: 0.96 }}
+              layout={!reduced}
+              initial={reduced ? false : { opacity: 0, y: 16, scale: 0.94 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={reduced ? undefined : { opacity: 0, y: 8, scale: 0.96 }}
+              exit={reduced ? undefined : { opacity: 0, y: 10, scale: 0.95 }}
               transition={reduced ? INSTANT_TRANSITION : SPRING_SNAPPY}
               className={`apple-glass-popover pointer-events-auto flex items-start gap-2.5 px-3 py-2.5 rounded-[var(--radius-menu)] border text-[13px] overflow-hidden ${
                 isSuccess
