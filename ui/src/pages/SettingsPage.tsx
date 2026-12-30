@@ -32,6 +32,7 @@ import {
   SegmentedControl,
 } from '../components/AppleControls';
 import { ContextMenu, type ContextMenuItem } from '../components/ContextMenu';
+import { SimpleMarkdown } from '../components/SimpleMarkdown';
 
 export function SettingsPage() {
   const lang = useAppStore((s) => s.lang);
@@ -683,7 +684,7 @@ export function SettingsPage() {
             </div>
 
             {updateResult && (
-              <div className="pt-2 border-t border-[var(--border)] text-[13.5px] flex flex-col gap-1">
+              <div className="pt-3 border-t border-[var(--border)] text-[13.5px] flex flex-col gap-2.5">
                 <div className="font-semibold text-[var(--text-primary)]">
                   {updateResult.updateAvailable
                     ? t(
@@ -698,13 +699,22 @@ export function SettingsPage() {
                       )}
                 </div>
                 {updateResult.changelogExcerpt && (
-                  <p className="text-[var(--text-muted)] whitespace-pre-line leading-snug">
-                    {updateResult.changelogExcerpt}
-                  </p>
+                  <SimpleMarkdown
+                    content={updateResult.changelogExcerpt}
+                    onOpenLink={(url) => void desktopApi.openExternalUrl(url)}
+                  />
                 )}
-                <div className="text-[12.5px] text-[var(--text-muted)] break-all">
-                  {updateResult.releaseUrl}
-                </div>
+                {updateResult.releaseUrl && (
+                  <div className="pt-1">
+                    <button
+                      type="button"
+                      onClick={() => void desktopApi.openExternalUrl(updateResult.releaseUrl)}
+                      className="text-[12.5px] text-[var(--accent-text)] hover:underline break-all text-left cursor-pointer"
+                    >
+                      {updateResult.releaseUrl}
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>

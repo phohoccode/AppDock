@@ -2223,4 +2223,57 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     await user.click(mixedBox);
     expect(useAppStore.getState().selectedPackages).toEqual({});
   });
+
+  it('renders GitHub release changelogExcerpt as formatted Markdown in Settings Software Updates', async () => {
+    const user = userEvent.setup();
+    const openSpy = vi.spyOn(desktopApi, 'openExternalUrl').mockResolvedValue();
+
+    act(() => {
+      useAppStore.getState().setActiveTab('settings');
+      useAppStore.getState().setUpdateCheckResult({
+        currentVersion: '1.0.0',
+        latestVersion: 'v1.0.0',
+        updateAvailable: false,
+        releaseUrl: 'https://github.com/phohoccode/AppDock/releases/tag/v1.0.0',
+        changelogExcerpt: [
+          '### Highlights',
+          '- **Official v1.0.0 Release:** Built with `v1.0.0` and [Release Notes](https://github.com/phohoccode/AppDock/releases).',
+          '> Portable ZIP verified with `SHA256SUMS.txt`.',
+        ].join('\n'),
+        publishedAt: '2026-12-30T00:00:00Z',
+        sourceNote: 'GitHub Releases API',
+      });
+    });
+
+    render(<App />);
+
+    // Switch Settings left sub-nav to Software Updates
+    const updatesNav = screen.getByRole('button', { name: /Software Updates/i });
+    await user.click(updatesNav);
+
+    // Heading, list item, bold text, and inline code rendered as semantic HTML (no raw ### or **)
+    const heading = screen.getByRole('heading', { name: 'Highlights' });
+    expect(heading).toBeInTheDocument();
+    expect(screen.queryByText(/### Highlights/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/\*\*Official v1\.0\.0 Release:\*\*/)).not.toBeInTheDocument();
+
+    const boldNode = screen.getByText('Official v1.0.0 Release:');
+    expect(boldNode.tagName).toBe('STRONG');
+
+    const codeNode = screen.getByText('SHA256SUMS.txt');
+    expect(codeNode.tagName).toBe('CODE');
+
+    // Inline markdown link and footer release URL both open via desktopApi.openExternalUrl
+    await user.click(screen.getByRole('button', { name: 'Release Notes' }));
+    expect(openSpy).toHaveBeenCalledWith('https://github.com/phohoccode/AppDock/releases');
+
+    await user.click(
+      screen.getByRole('button', {
+        name: 'https://github.com/phohoccode/AppDock/releases/tag/v1.0.0',
+      }),
+    );
+    expect(openSpy).toHaveBeenCalledWith(
+      'https://github.com/phohoccode/AppDock/releases/tag/v1.0.0',
+    );
+  });
 });
