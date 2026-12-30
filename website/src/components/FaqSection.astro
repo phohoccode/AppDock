@@ -17,10 +17,10 @@ const { copy } = Astro.props;
         <h2 class="display-section mt-3 text-[var(--text)]">{copy.heading}</h2>
       </div>
 
-      <!-- Native Accessible Zero-JS Accordion Ledger -->
-      <div class="lg:col-span-8 divide-y divide-[var(--border)] border-y border-[var(--border)] reveal-up">
+      <!-- Native Accessible Zero-JS Accordion Ledger (Staggered Reveal) -->
+      <div class="lg:col-span-8 divide-y divide-[var(--border)] border-y border-[var(--border)]">
         {copy.items.map((item, idx) => (
-          <details class="group" open={idx === 0}>
+          <details class="group reveal-up" style={`--reveal-delay: ${idx * 65}ms;`} open={idx === 0}>
             <summary class="font-display py-5 flex items-center justify-between gap-4 text-left list-none cursor-pointer select-none text-[16.5px] sm:text-[18px] font-semibold tracking-[-0.015em] text-[var(--text)] hover:text-[var(--accent)] transition-colors [&::-webkit-details-marker]:hidden">
               <span>{item.q}</span>
               <span

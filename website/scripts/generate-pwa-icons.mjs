@@ -8,9 +8,66 @@ const rootDir = path.resolve(__dirname, '..');
 const srcLogo = path.join(rootDir, 'src', 'assets', 'logo.png');
 const outDir = path.join(rootDir, 'public', 'icons');
 
-const DARK_BG = { r: 9, g: 11, b: 14, alpha: 1 }; // #090B0E
+/**
+ * Full-bleed vertical gradient matching the exact top-to-bottom blue of logo.png
+ * (#1389ff -> #0a7cee -> #016fe3) so iOS apple-touch-icon and Android maskable
+ * icons have zero dark border or double-rounded corner artifacts.
+ */
+function createBlueGradientCanvas(size) {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1389ff" />
+      <stop offset="50%" stop-color="#0a7cee" />
+      <stop offset="100%" stop-color="#016fe3" />
+    </linearGradient>
+  </defs>
+  <rect width="${size}" height="${size}" fill="url(#g)" />
+</svg>`;
+  return Buffer.from(svg, 'utf8');
+}
+
+/**
+ * Extracts only the crisp anti-aliased white AppDock emblem from logo.png
+ * (ignoring the outer rounded squircle alpha boundary so there is zero seam/halo
+ * when composited onto full-bleed iOS/Android canvases).
+ */
+async function extractWhiteEmblemPng() {
+  const { data, info } = await sharp(srcLogo)
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+
+  const out = Buffer.alloc(info.width * info.height * 4);
+  for (let y = 0; y < info.height; y++) {
+    for (let x = 0; x < info.width; x++) {
+      const idx = (y * info.width + x) * 4;
+      const r = data[idx];
+      const a = data[idx + 3];
+      // Outside the inner emblem region or non-opaque squircle rim -> fully transparent
+      if (a < 250 || x < 42 || x > info.width - 42 || y < 32 || y > info.height - 32) {
+        continue;
+      }
+      // Inside the opaque blue squircle, background blue has R <= 22 while white emblem has R = 255.
+      const normalized = Math.max(0, Math.min(255, Math.round(((r - 22) / (255 - 22)) * 255)));
+      if (normalized > 0) {
+        out[idx] = 255;
+        out[idx + 1] = 255;
+        out[idx + 2] = 255;
+        out[idx + 3] = normalized;
+      }
+    }
+  }
+
+  return sharp(out, {
+    raw: { width: info.width, height: info.height, channels: 4 },
+  })
+    .png()
+    .toBuffer();
+}
 
 await mkdir(outDir, { recursive: true });
+const whiteEmblem = await extractWhiteEmblemPng();
 
 // 1. Standard transparent-corner PNG icons (purpose: "any")
 for (const size of [192, 512]) {
@@ -20,40 +77,28 @@ for (const size of [192, 512]) {
     .toFile(path.join(outDir, `icon-${size}.png`));
 }
 
-// 2. Maskable 512x512 icon (logo centered inside 76% safe zone over #090B0E canvas)
-const maskableInner = await sharp(srcLogo)
-  .resize(388, 388, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
+// 2. Maskable 512x512 icon (opaque full-bleed blue gradient, emblem scaled safely inside 80% circle)
+const maskableEmblem = await sharp(whiteEmblem)
+  .resize(448, 448, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
   .png()
   .toBuffer();
 
-await sharp({
-  create: {
-    width: 512,
-    height: 512,
-    channels: 4,
-    background: DARK_BG,
-  },
-})
-  .composite([{ input: maskableInner, gravity: 'center' }])
+await sharp(createBlueGradientCanvas(512))
+  .composite([{ input: maskableEmblem, gravity: 'center' }])
+  .removeAlpha()
   .png({ compressionLevel: 9 })
   .toFile(path.join(outDir, 'icon-maskable-512.png'));
 
-// 3. Apple Touch Icon 180x180 (opaque #090B0E background, slight breathing room)
-const appleInner = await sharp(srcLogo)
-  .resize(152, 152, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
+// 3. Apple Touch Icon 180x180 (opaque full-bleed blue gradient, zero black border — iOS masks to squircle)
+const appleEmblem = await sharp(whiteEmblem)
+  .resize(180, 180, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
   .png()
   .toBuffer();
 
-await sharp({
-  create: {
-    width: 180,
-    height: 180,
-    channels: 4,
-    background: DARK_BG,
-  },
-})
-  .composite([{ input: appleInner, gravity: 'center' }])
+await sharp(createBlueGradientCanvas(180))
+  .composite([{ input: appleEmblem, gravity: 'center' }])
+  .removeAlpha()
   .png({ compressionLevel: 9 })
   .toFile(path.join(outDir, 'apple-touch-icon.png'));
 
-console.log('Generated PWA icons in website/public/icons/: icon-192.png, icon-512.png, icon-maskable-512.png, apple-touch-icon.png');
+console.log('Generated seamless full-bleed PWA icons in website/public/icons/');

@@ -2,19 +2,21 @@ import type { SiteCopy } from './types';
 
 export const vi: SiteCopy = {
   meta: {
-    title: 'AppDock — Điện thoại Android của bạn. Quyền kiểm soát của bạn.',
+    title: 'AppDock — Trải nghiệm Android. Theo cách của bạn.',
     description:
-      'Phần mềm miễn phí, mã nguồn mở cho Windows giúp quản lý ứng dụng Android, gỡ ứng dụng rác an toàn, tìm app gây quảng cáo nổi và cài/xuất APK không cần root.',
-    ogTitle: 'AppDock — Quản lý gọn hơn. Dọn rác an toàn hơn.',
+      'Phần mềm miễn phí trên Windows giúp tắt ứng dụng cài sẵn không dùng, tìm thủ phạm gây quảng cáo tự bật, làm nhẹ điện thoại và quản lý APK an toàn — không cần root.',
+    ogTitle: 'AppDock — Trải nghiệm Android. Theo cách của bạn.',
     ogDescription:
-      'Phần mềm quản lý và dọn ứng dụng rác Android miễn phí cho Windows. Không cần root, không theo dõi, kiểm tra an toàn trước khi chạy.',
+      'Dọn ứng dụng rác cài sẵn, bắt quảng cáo tự bật toàn màn hình và quản lý ứng dụng Android an toàn từ Windows. Miễn phí, riêng tư, không cần root.',
   },
   nav: {
     skipToContent: 'Chuyển tới nội dung chính',
-    features: 'Tính năng',
-    safety: 'An toàn',
-    docs: 'Tài liệu',
-    changelog: 'Changelog',
+    problems: 'Giải pháp',
+    showcase: 'Xem trước',
+    why: 'An toàn',
+    start: 'Bắt đầu',
+    docs: 'Hướng dẫn',
+    changelog: 'Cập nhật',
     github: 'GitHub',
     download: 'Tải về',
     themeLabel: 'Giao diện màu',
@@ -26,301 +28,307 @@ export const vi: SiteCopy = {
     closeMenu: 'Đóng menu điều hướng',
   },
   hero: {
-    slogan: '',
-    headline: 'Android của bạn.\nQuyền của bạn.',
+    headline: 'Trải nghiệm Android.\nTheo cách của bạn.',
     supporting:
-      'Quản lý ứng dụng Android, dọn ứng dụng rác cài sẵn an toàn và kiểm tra tình trạng máy từ Windows — không cần root.',
-    primaryCta: 'Tải cho Windows',
-    secondaryCta: 'Xem trên GitHub',
-    metaLine: 'Windows 10/11 (64-bit) · Mã nguồn mở · Không theo dõi',
+      'Phần mềm miễn phí trên Windows giúp bạn tắt ứng dụng cài sẵn không dùng, tìm đúng app gây quảng cáo tự bật và quản lý ứng dụng Android an toàn — không cần root.',
+    primaryCta: 'Tải miễn phí cho Windows',
+    secondaryCta: 'Xem cách hoạt động',
+    metaLine: 'Windows 10 / 11 (64-bit) · Miễn phí trọn đời · Kết nối USB hoặc Wi-Fi',
     screenshotAlt:
       'Màn hình chính AppDock hiển thị danh sách ứng dụng Android, nhãn Nên dọn và chi tiết từng ứng dụng',
     zoomHint: 'Bấm vào ảnh để phóng to',
     trust: [
-      { label: 'Mã nguồn mở', detail: 'MIT & Apache-2.0' },
-      { label: 'Không cần Root', detail: 'Kết nối qua USB & Wi-Fi' },
-      { label: 'Chạy cục bộ', detail: 'Lưu ngay trên máy tính' },
-      { label: 'Nhẹ và mượt', detail: 'Ứng dụng Windows gọn nhẹ' },
-      { label: 'Không theo dõi', detail: 'Không thu thập dữ liệu' },
+      { label: 'Miễn phí 100%', detail: 'Không quảng cáo, không tài khoản' },
+      { label: 'Không cần Root', detail: 'Giữ nguyên bảo hành máy' },
+      { label: 'Dễ dàng bật lại', detail: 'Khôi phục app hệ thống 1 bấm' },
+      { label: 'Riêng tư tuyệt đối', detail: 'Mọi dữ liệu nằm trên máy bạn' },
+    ],
+  },
+  problems: {
+    eyebrow: 'AppDock giúp bạn giải quyết gì?',
+    heading: 'Xử lý gọn những phiền toái quen thuộc trên Android.',
+    subheading:
+      'Không còn cảnh điện thoại đầy app rác không xóa được, quảng cáo nhảy bất ngờ hay máy chạy ì ạch vì ứng dụng ngầm.',
+    items: [
+      {
+        pain: 'App cài sẵn quá nhiều mà không xóa được',
+        title: 'Tắt sạch app rác trong vài bấm',
+        description:
+          'AppDock tự lọc sẵn danh sách Nên dọn an toàn kèm giải thích tiếng Việt dễ hiểu, giúp bạn chọn và tắt hàng loạt mà không phải đoán mò.',
+      },
+      {
+        pain: 'Quảng cáo tự nhảy đầy màn hình không rõ thủ phạm',
+        title: 'Tóm đúng app gây quảng cáo & chặn toàn máy',
+        description:
+          'Bắt ngay ứng dụng đang lén bật quảng cáo đè lên màn hình trong vài giây, đồng thời bật chặn quảng cáo toàn máy 1 bấm mà không cần cài VPN.',
+      },
+      {
+        pain: 'Máy càng dùng càng lag, tụt pin ngầm',
+        title: 'Kiểm tra máy chậm & giải phóng RAM',
+        description:
+          'Tự động tìm ứng dụng cài sẵn đang ngốn RAM và app chạy nền nặng, đồng thời đo rõ lượng RAM trống tăng thêm ngay sau khi dọn.',
+      },
+      {
+        pain: 'Muốn cài hoặc lưu lại file APK từ máy tính',
+        title: 'Kéo-thả cài APK & sao lưu bộ cài nhanh',
+        description:
+          'Kéo thả tệp .apk trực tiếp từ Windows vào điện thoại để cài, hoặc xuất tệp cài đặt của ứng dụng bất kỳ về máy tính để lưu trữ.',
+      },
     ],
   },
   showcase: {
-    eyebrow: 'Bên trong AppDock',
-    heading: 'Xem nhanh từng màn hình làm gì.',
+    eyebrow: 'Xem trực tiếp giao diện',
+    heading: 'Mọi thao tác đều trực quan, dễ hiểu.',
     subheading:
-      'Chuyển qua các công cụ chính ngoài danh sách Ứng dụng. Bấm vào ảnh để phóng to xem rõ chữ.',
-    simulatedNote:
-      'Ảnh chụp thật từ AppDock v1.0.0 để xem trước (trình duyệt không kết nối điện thoại).',
+      'Khám phá nhanh các công cụ chính bên trong AppDock. Bấm vào bất kỳ ảnh nào để phóng to xem rõ.',
     zoomLabel: 'Phóng to',
     closeZoomLabel: 'Đóng ảnh phóng to',
     tabs: [
       {
         id: 'system',
-        label: 'Bắt quảng cáo & RAM',
+        label: 'Bắt quảng cáo nổi',
+        eyebrow: 'Bắt quảng cáo nổi',
+        title: 'Tìm đúng ứng dụng đang tự bật quảng cáo.',
         caption:
-          'Tìm đúng ứng dụng vừa bật quảng cáo toàn màn hình, xem pin, RAM, ứng dụng đang chạy hoặc bật Private DNS (chặn quảng cáo) chỉ với một bấm.',
+          'Không cần đoán mò xem ứng dụng nào vừa đẩy quảng cáo toàn màn hình lên điện thoại của bạn.',
+        bullets: [
+          'Bấm "Watch for Ads (30s)" để canh trực tiếp hoặc "Scan Now" ngay lúc quảng cáo vừa hiện.',
+          'Chỉ rõ ứng dụng đang mở trên cùng và app đang vẽ đè lớp phủ màn hình.',
+          'Nhấn "Inspect App" để nhảy thẳng sang màn hình tắt hoặc gỡ ngay lập tức.',
+        ],
       },
       {
         id: 'safety',
         label: 'Xem lại thay đổi',
+        eyebrow: 'Xem lại thay đổi',
+        title: 'Duyệt rõ mọi thay đổi trước khi áp dụng.',
         caption:
-          'Trước khi tắt hay gỡ app, AppDock luôn hiện bảng xem trước: ứng dụng hệ thống quan trọng được bỏ qua tự động, kèm lệnh sao chép được.',
+          'Mọi thao tác tắt hoặc gỡ đều mở bảng tóm tắt này trước — chưa có gì thay đổi trên máy cho tới khi bạn bấm xác nhận.',
+        bullets: [
+          'Liệt kê từng ứng dụng sắp xử lý kèm nhãn khả năng bật lại rõ ràng.',
+          'Tự động bỏ qua thành phần lõi quan trọng (như Android System WebView) ở mục Protected (Skipped).',
+          'Ưu tiên Tắt an toàn để dễ bật lại và cho phép mở xem lệnh kỹ thuật khi cần.',
+        ],
       },
       {
         id: 'recovery',
         label: 'Khôi phục & Hoàn tác',
+        eyebrow: 'Khôi phục & Hoàn tác',
+        title: 'Bật lại app hệ thống chỉ với một bấm.',
         caption:
-          'Các ứng dụng hệ thống đã tắt hoặc gỡ được lưu trong lịch sử ngay trên máy để bật lại từng app hoặc hoàn tác cả nhóm bất cứ lúc nào.',
+          'Các ứng dụng hệ thống đã gỡ và lịch sử thao tác gần đây được lưu sẵn để bạn khôi phục bất cứ lúc nào.',
+        bullets: [
+          'Tách rõ 2 mục App hệ thống đã gỡ (Removed System Apps) và Hoàn tác gần đây (Recent Undo).',
+          'Bấm "Restore" cho từng ứng dụng riêng lẻ hoặc "Restore All" để khôi phục tất cả cùng lúc.',
+          'Ghi chú minh bạch rằng dữ liệu của app người dùng tự cài không thể khôi phục sau khi gỡ.',
+        ],
       },
       {
         id: 'settings',
-        label: 'Kết nối Wi-Fi',
+        label: 'Kết nối Wi-Fi & QR',
+        eyebrow: 'Kết nối không dây',
+        title: 'Kết nối qua Wi-Fi không cần dây cáp.',
         caption:
-          'Ghép đôi điện thoại Android 11+ qua Wi-Fi bằng mã 6 số. Dùng chung kết nối ADB hiện có, không xung đột với Android Studio hay công cụ khác.',
+          'Ghép đôi và quản lý điện thoại Android 11+ ngay trong cùng mạng Wi-Fi gia đình chỉ trong vài giây.',
+        bullets: [
+          'Bấm "Scan Wi-Fi Devices" để tự tìm điện thoại cùng mạng hoặc nhập trực tiếp địa chỉ IP:Port.',
+          'Ghép đôi lần đầu nhanh gọn bằng nút "Pair with QR Code" hoặc nhập mã 6 số.',
+          'Tích hợp sẵn hướng dẫn 3 bước ngay trên màn hình để ai cũng tự làm theo được.',
+        ],
       },
     ],
   },
-  features: {
-    eyebrow: 'Tính năng chính',
-    heading: 'AppDock giúp bạn làm được gì.',
-    items: [
-      {
-        tag: 'Dọn Bloatware',
-        title: 'Danh mục Nên dọn chọn lọc kỹ',
-        description:
-          'Mặc định chỉ gợi ý 416 ứng dụng rác đã kiểm chứng sẵn. Gợi ý cộng đồng (UAD-NG) tách riêng và chỉ bật khi bạn đồng ý.',
-      },
-      {
-        tag: 'Chẩn đoán',
-        title: 'Bắt quảng cáo nổi & kiểm tra RAM',
-        description:
-          'Tìm đúng ứng dụng đang hiện đè lên màn hình khi quảng cáo bật lên, xem ứng dụng ngốn nhiều RAM nhất, buộc dừng hoặc chặn chạy ngầm.',
-      },
-      {
-        tag: 'Tệp APK',
-        title: 'Cài & xuất .apk, .apks, .xapk, .apkm',
-        description:
-          'Kiểm tra tệp cài đặt an toàn trước khi cài, hỗ trợ cả gói nhiều phần (.apks, .xapk, .apkm). Xuất nhanh tệp APK về máy tính.',
-      },
-      {
-        tag: 'Quyền ứng dụng',
-        title: 'Bật/tắt quyền & xóa bộ nhớ tạm',
-        description:
-          'Bật hoặc tắt quyền truy cập của từng ứng dụng, cảnh báo app cài ngoài có quyền vẽ đè màn hình và xóa riêng bộ nhớ tạm trên Android 13+ không mất dữ liệu.',
-      },
-      {
-        tag: 'Kết nối',
-        title: 'USB & Kết nối Wi-Fi Android 11+',
-        description:
-          'Tự tìm điện thoại chung mạng Wi-Fi, không bị hiện trùng khi vừa cắm cáp vừa bật Wi-Fi và tách rõ hồ sơ cá nhân với Hồ sơ công việc.',
-      },
-      {
-        tag: 'Nâng cao',
-        title: 'Hỗ trợ dòng lệnh (CLI)',
-        description:
-          'Dành cho người dùng thích thao tác nhanh bằng dòng lệnh: quét máy, xem trước thay đổi, tắt/gỡ ứng dụng và xuất APK với cùng lớp bảo vệ an toàn.',
-      },
-    ],
-  },
-  safetySection: {
-    eyebrow: 'An toàn & Khôi phục',
-    heading: 'Kiểm tra kỹ trước khi chạy.',
+  whyAppDock: {
+    eyebrow: 'Tại sao nên chọn AppDock?',
+    heading: 'An toàn cho điện thoại. Riêng tư cho bạn.',
     subheading:
-      'Mọi thao tác thay đổi ứng dụng đều đi qua bước kiểm tra an toàn trước khi tác động lên điện thoại.',
-    pipeline: [
-      { step: '01', title: 'Quét máy', detail: 'Đọc danh sách ứng dụng và hồ sơ trên máy.' },
-      { step: '02', title: 'Kiểm tra', detail: 'Đối chiếu danh sách chặn và dịch vụ đang dùng.' },
-      { step: '03', title: 'Xem trước', detail: 'Hiện rõ từng thay đổi và mục được bảo vệ.' },
-      { step: '04', title: 'Thực hiện', detail: 'Lưu trạng thái trước rồi mới chạy thay đổi.' },
-      { step: '05', title: 'Xác nhận', detail: 'Đọc lại kết quả thật và báo nếu hãng máy chặn.' },
-      { step: '06', title: 'Khôi phục', detail: 'Bật lại app hệ thống hoặc hoàn tác (Ctrl+H).' },
+      'Thiết kế để ai cũng có thể tự dọn dẹp điện thoại Android an tâm — không lo hỏng máy, không bị thu thập dữ liệu.',
+    reasons: [
+      {
+        title: 'Không sợ xóa nhầm làm hỏng máy',
+        description:
+          'Các thành phần sống còn của điện thoại luôn được khóa bảo vệ tự động nên bạn không thể tắt nhầm.',
+        chips: ['Màn hình chính', 'Bàn phím', 'Nghe gọi & Cài đặt'],
+        badge: 'Tự động khóa',
+      },
+      {
+        title: 'Luôn xem trước & bật lại dễ dàng',
+        description:
+          'Không có gì thay đổi cho tới khi bạn duyệt. App cài sẵn đã tắt luôn bật lại được chỉ với 1 bấm.',
+        chips: ['Xem trước', 'Áp dụng', 'Khôi phục (Ctrl+H)'],
+      },
+      {
+        title: '100% riêng tư trên máy tính của bạn',
+        description:
+          'Danh sách ứng dụng và lịch sử khôi phục nằm gọn trên máy tính, không gửi bất kỳ dữ liệu nào ra ngoài.',
+        chips: ['Không tài khoản', 'Không quảng cáo', '0 dữ liệu gửi đi'],
+      },
+      {
+        title: 'Dùng qua USB hoặc Wi-Fi — không cần Root',
+        description:
+          'Chỉ sử dụng kết nối tiêu chuẩn có sẵn của Android, không can thiệp sâu hệ thống và giữ nguyên bảo hành.',
+        chips: ['Cáp USB', 'Wi-Fi / Mã QR', 'Giữ nguyên bảo hành'],
+      },
     ],
-    pillars: [
-      {
-        title: 'Khóa ứng dụng cốt lõi',
-        description:
-          'Các thành phần thiết yếu — khởi động máy, giao diện hệ thống, Cài đặt, Nghe gọi và dịch vụ lõi của hãng — luôn bị khóa, kể cả trong Chế độ Chuyên gia.',
-      },
-      {
-        title: 'Bảo vệ trực tiếp theo máy',
-        description:
-          'Trước mỗi lần dọn, AppDock kiểm tra màn hình chính, bàn phím, trình hiển thị web và quản lý máy đang dùng. Nếu không đọc được, các nút gỡ sẽ tự khóa.',
-      },
-      {
-        title: 'Tự lưu lịch sử chống gián đoạn',
-        description:
-          'Mọi thay đổi được ghi lại trước khi chạy. Nếu tụt cáp hoặc rớt Wi-Fi giữa chừng, AppDock dừng ngay và đánh dấu mục cần kiểm tra lại.',
-      },
-    ],
-    honestyTitle: 'Những giới hạn cần biết trước',
+    honestyTitle: 'Lưu ý minh bạch trước khi dùng',
     honestyItems: [
-      'Gỡ ứng dụng bạn tự cài sẽ xóa vĩnh viễn dữ liệu cá nhân bên trong ứng dụng, không thể hoàn tác.',
-      'Xuất APK chỉ lưu tệp cài đặt, không sao lưu tin nhắn, ảnh hay tài khoản đăng nhập.',
-      'Một số hãng (như OPPO) chặn gỡ hoặc chặn chạy ngầm app hệ thống. AppDock sẽ báo rõ lý do thay vì im lặng.',
+      'Gỡ bỏ ứng dụng bạn tự cài sẽ xóa dữ liệu bên trong ứng dụng đó (còn tắt app cài sẵn thì luôn bật lại được).',
+      'Xuất tệp APK chỉ lưu lại bộ cài ứng dụng, không sao lưu tin nhắn, ảnh hay tài khoản đăng nhập.',
+      'Một số hãng điện thoại khóa không cho tắt vài ứng dụng mặc định — AppDock sẽ báo rõ thay vì báo thành công ảo.',
     ],
   },
-  howItWorks: {
-    eyebrow: 'Bắt đầu',
-    heading: 'Dùng trong 3 bước.',
+  startDownload: {
+    eyebrow: 'Bắt đầu ngay',
+    heading: 'Chỉ 3 bước đơn giản để bắt đầu.',
+    subheading:
+      'Tải về một lần, kết nối điện thoại và dọn gọn những gì bạn không cần.',
     steps: [
       {
         number: '01',
-        title: 'Kết nối điện thoại',
+        title: 'Tải và mở AppDock trên Windows',
         description:
-          'Bật Gỡ lỗi USB rồi cắm cáp (chế độ Truyền tệp), hoặc ghép đôi qua Wi-Fi trên Android 11+.',
+          'Giải nén tệp ZIP và mở ngay appdock-desktop.exe — không cần cài đặt rườm rà hay quyền quản trị.',
       },
       {
         number: '02',
-        title: 'Xem và chọn ứng dụng',
+        title: 'Kết nối điện thoại Android',
         description:
-          'Lọc mục Nên dọn, đọc mô tả rõ ràng, xem quyền ứng dụng hoặc quét quảng cáo nổi và RAM.',
+          'Cắm cáp USB (đã bật Gỡ lỗi USB), hoặc kết nối không dây qua Wi-Fi bằng mã 6 số / mã QR trên Android 11+.',
       },
       {
         number: '03',
-        title: 'Kiểm tra rồi áp dụng',
+        title: 'Chọn ứng dụng & duyệt an toàn',
         description:
-          'Xem lại toàn bộ thay đổi trước khi áp dụng. Cần lấy lại app hệ thống chỉ cần mở Khôi phục (Ctrl+H).',
+          'Lọc mục Nên dọn hoặc bấm Kiểm tra máy chậm, xem lại danh sách thay đổi rồi bấm Áp dụng.',
       },
     ],
-    usbLinkLabel: 'Hướng dẫn bật Gỡ lỗi USB',
-    wirelessLinkLabel: 'Hướng dẫn Gỡ lỗi không dây (Android 11+)',
-  },
-  techPrivacy: {
-    eyebrow: 'Mã nguồn mở & Quyền riêng tư',
-    heading: 'Mã nguồn mở, chạy ngay trên máy tính.',
-    subheading:
-      'Giấy phép mở MIT & Apache-2.0. Danh sách ứng dụng, biểu tượng và lịch sử hoàn tác đều nằm trên máy tính của bạn.',
-    specs: [
-      { value: 'Nhẹ & nhanh', label: 'Xây dựng bằng Rust & Tauri' },
-      { value: '100% Cục bộ', label: 'Không cần mạng hay tài khoản' },
-      { value: 'Mã nguồn mở', label: 'Công khai theo MIT & Apache-2.0' },
-      { value: 'Không Root', label: 'Chỉ dùng kết nối chuẩn Android' },
-    ],
-    benchmarkNote:
-      'Tối ưu tốc độ: mở nhanh, tìm kiếm tức thì và cuộn mượt kể cả khi điện thoại có hàng trăm ứng dụng.',
-    networkTitle: 'Kết nối Internet (Không theo dõi)',
-    networkBadge: '100% Cục bộ',
-    networkItems: [
-      {
-        title: 'Không theo dõi, không quảng cáo, không cần tài khoản',
-        detail: 'AppDock không bao giờ gửi mã thiết bị, danh sách ứng dụng hay thói quen sử dụng ra ngoài.',
+    usbLinkLabel: 'Hướng dẫn bật kết nối USB từng bước',
+    wirelessLinkLabel: 'Hướng dẫn kết nối Wi-Fi (Android 11+)',
+    downloadEyebrow: 'Tải miễn phí',
+    downloadHeading: 'Tải AppDock cho Windows',
+    downloadSubtitle: 'Nếu đây là lần đầu dùng AppDock, hãy chọn bản Khuyên dùng bên dưới.',
+    requirementsLink: 'Xem yêu cầu trước khi tải',
+    recommendedBadge: 'Khuyên dùng',
+    downloadPrefix: 'Tải',
+    comingSoonBadge: 'Sắp có',
+    comingSoonCta: 'Sắp ra mắt',
+    cards: {
+      installer: {
+        title: 'Bộ cài đặt',
+        subtitle: 'Phù hợp cho hầu hết người dùng',
+        bullets: [
+          'Mở tệp vừa tải và làm theo các bước hướng dẫn.',
+          'Mở AppDock trực tiếp từ Windows Start Menu sau khi cài.',
+        ],
       },
-      {
-        title: 'Kiểm tra bản cập nhật mới từ GitHub (tùy chọn)',
-        detail: 'Chỉ kiểm tra xem có phiên bản mới hay không. Không tự tải hay tự cài đặt.',
+      portable: {
+        title: 'Bản Portable (ZIP)',
+        subtitle: 'Giải nén thư mục và mở ứng dụng ngay',
+        bullets: [
+          'Nhấn chuột phải vào tệp tải về và chọn Extract All (Giải nén).',
+          'Mở thư mục vừa giải nén và chạy appdock-desktop.exe.',
+        ],
       },
-      {
-        title: 'Tải thêm danh sách cộng đồng (UAD-NG) khi bạn chọn',
-        detail: 'Chỉ tải về khi bạn chủ động bật và đồng ý trong mục Cài đặt.',
+      singleFile: {
+        title: 'Tệp chạy đơn (.exe)',
+        subtitle: 'Tải về và mở trực tiếp',
+        bullets: [
+          'Mở thẳng tệp AppDock vừa tải về máy tính.',
+          'Không cần cài đặt hay giải nén thư mục.',
+        ],
       },
-    ],
-    links: {
-      repo: 'Mã nguồn trên GitHub',
-      contributing: 'Hướng dẫn đóng góp',
-      security: 'Chính sách bảo mật',
-      license: 'Giấy phép MIT / Apache-2.0',
     },
-  },
-  download: {
-    eyebrow: 'Tải về',
-    heading: 'Tải AppDock cho Windows.',
-    subheading:
-      'Lấy trực tiếp từ trang phát hành chính thức trên GitHub. Bạn có thể kiểm tra mã SHA-256 trước khi chạy.',
-    portableTitle: 'Windows Portable (ZIP)',
-    portableDesc: 'Giải nén và mở AppDock dùng ngay — không cần cài đặt hay quyền quản trị.',
-    installerTitle: 'Bộ cài Windows (.msi / .exe)',
-    installerDesc: 'Bộ cài đặt chuẩn dự kiến bổ sung ở các phiên bản sau.',
-    comingSoonBadge: 'Sắp ra mắt',
-    downloadZipCta: 'Tải bản Portable ZIP',
-    viewReleasesCta: 'Mở GitHub Releases',
-    buildSourceTitle: 'Tự biên dịch từ mã nguồn',
-    buildSourceDesc: 'Dành cho lập trình viên muốn tự build (cần Rust 1.89+ và Node.js 20+).',
-    versionLabel: 'Phiên bản',
-    releaseDateLabel: 'Ngày phát hành',
-    fileSizeLabel: 'Dung lượng',
+    betaBadge: 'Beta',
+    betaTitle: 'Dùng thử bản Beta mới nhất',
+    betaDesc: 'Trải nghiệm trước các tính năng sắp ra mắt. Bản thử nghiệm này vẫn đang được kiểm tra và có thể còn lỗi nhỏ.',
+    betaCta: 'Tải bản Beta',
+    stableBadge: 'Bản ổn định',
+    stableTitle: 'Phát hành chính thức trên GitHub',
+    stableDesc: 'Mọi bản tải đều được đóng gói tự động từ mã nguồn công khai và đi kèm mã kiểm tra toàn vẹn SHA-256.',
+    releaseNotesLink: 'Ghi chú phát hành',
+    requirementsTitle: 'Cần chuẩn bị trước khi tải',
+    requirements: [
+      'Máy tính Windows 10 hoặc Windows 11 (64-bit)',
+      'Điện thoại Android 8.0 trở lên (Android 11+ nếu dùng Wi-Fi)',
+      'Cáp USB hoặc chung mạng Wi-Fi',
+    ],
+    preReleaseNotice:
+      'Gói tải trực tiếp đang được đóng gói trên GitHub Releases. Bạn có thể mở trang GitHub Releases bên dưới để kiểm tra.',
+    devSummary: 'Dành cho lập trình viên & kiểm tra bảo mật (Mã SHA-256, CLI & mã nguồn)',
     checksumLabel: 'Mã kiểm tra toàn vẹn (SHA-256)',
     copyChecksum: 'Chép SHA-256',
     copiedChecksum: 'Đã chép',
-    releaseNotesTitle: 'Điểm mới trong bản này',
-    releaseHighlights: [
-      'Giao diện gọn gàng hỗ trợ Chế độ Sáng, Tối, Hệ thống và song ngữ Việt / Anh.',
-      'Danh mục Nên dọn chọn lọc kỹ, luôn có bước Xem lại thay đổi và Khôi phục nhanh.',
-      'Bắt ứng dụng gây quảng cáo nổi, theo dõi RAM, bật Private DNS một bấm và ghép đôi Wi-Fi Android 11+.',
-      'Kéo thả cài đặt tệp APK và gói nhiều phần kèm kiểm tra an toàn.',
-    ],
-    requirementsTitle: 'Yêu cầu hệ thống',
-    requirements: [
-      'Windows 10 hoặc 11 (64-bit)',
-      'WebView2 (có sẵn trên Windows 11)',
-      'Công cụ kết nối Android (ADB / Platform Tools)',
-      'Android 8.0+ bật Gỡ lỗi USB (hoặc Android 11+ để dùng Wi-Fi)',
-    ],
-    preReleaseNotice:
-      'Chưa có gói tải sẵn trên GitHub Releases. Mở trang GitHub Releases hoặc tự build bản v1.0.0 bên dưới.',
+    buildSourceTitle: 'Tự biên dịch từ mã nguồn (MIT / Apache-2.0)',
+    buildSourceDesc: 'Yêu cầu Rust 1.89+ và Node.js 20+. Bao gồm cả giao diện Desktop và công cụ dòng lệnh appdock-cli.',
     otherPlatformsNote:
-      'Hiện chưa có bản tải sẵn cho macOS và Linux — người dùng nâng cao có thể tự biên dịch từ mã nguồn.',
+      'Hiện chưa có gói tải sẵn cho macOS và Linux — lập trình viên có thể tự biên dịch từ mã nguồn trên GitHub.',
   },
   faq: {
-    eyebrow: 'FAQ',
-    heading: 'Câu hỏi thường gặp.',
+    eyebrow: 'Hỏi đáp nhanh',
+    heading: 'Những câu hỏi thường gặp trước khi tải.',
     items: [
       {
-        q: 'AppDock là gì?',
-        a: 'Phần mềm miễn phí, mã nguồn mở cho Windows giúp quản lý ứng dụng Android, dọn ứng dụng rác an toàn, tìm app bật quảng cáo nổi và cài/xuất tệp APK.',
+        q: 'AppDock có hoàn toàn miễn phí không?',
+        a: 'Có — hoàn toàn miễn phí và mã nguồn mở, không thu phí, không quảng cáo và không cần đăng ký tài khoản.',
       },
       {
-        q: 'Có cần root máy không?',
-        a: 'Không. AppDock chỉ dùng kết nối USB/Wi-Fi chuẩn có sẵn của Android (ADB), không root và không mở khóa hệ thống.',
+        q: 'Có cần root máy hay làm mất bảo hành không?',
+        a: 'Không. AppDock chỉ dùng kết nối USB hoặc Wi-Fi tiêu chuẩn có sẵn của Android, không root và không can thiệp sâu hệ thống.',
       },
       {
-        q: 'Có cần bật Gỡ lỗi USB không?',
-        a: 'Có. Bạn cần bật Tùy chọn nhà phát triển và Gỡ lỗi USB (hoặc Gỡ lỗi không dây trên Android 11+) rồi nhấn Cho phép khi điện thoại hỏi xác nhận.',
+        q: 'Lỡ tắt nhầm ứng dụng có làm hỏng điện thoại không?',
+        a: 'Các ứng dụng lõi quan trọng luôn được khóa bảo vệ tự động nên không thể tắt nhầm. Với các app cài sẵn khác, bạn có thể bật lại bất cứ lúc nào trong mục Khôi phục (Ctrl+H).',
       },
       {
-        q: 'Có kết nối qua Wi-Fi được không?',
-        a: 'Có. Máy Android 11 trở lên có thể ghép đôi bằng mã 6 số và dùng qua Wi-Fi trong nhà không cần cáp USB.',
+        q: 'Có thể dùng không cần dây cáp USB không?',
+        a: 'Có. Với điện thoại Android 11 trở lên, bạn có thể ghép đôi qua Wi-Fi bằng mã 6 số hoặc quét mã QR ngay trong mục Cài đặt.',
       },
       {
-        q: 'Dọn ứng dụng có làm hỏng điện thoại không?',
-        a: 'Gỡ nhầm app hệ thống quan trọng có thể gây lỗi. AppDock khóa sẵn thành phần cốt lõi, bảo vệ màn hình chính và bàn phím đang dùng, mặc định chọn Tắt (bật lại được) ở Chế độ An toàn và luôn cho xem trước trước khi áp dụng.',
+        q: 'AppDock có thu thập dữ liệu trên điện thoại của tôi không?',
+        a: 'Không bao giờ. Mọi thao tác diễn ra hoàn toàn trên máy tính Windows của bạn — danh sách ứng dụng và lịch sử khôi phục không bao giờ được gửi ra ngoài.',
       },
       {
-        q: 'Có khôi phục được app đã gỡ không?',
-        a: 'Ứng dụng hệ thống đã tắt hoặc gỡ có thể bật lại bất cứ lúc nào trong Khôi phục & Hoàn tác (Ctrl+H). Ứng dụng bạn tự cài sau khi gỡ sẽ xóa vĩnh viễn dữ liệu bên trong.',
-      },
-      {
-        q: 'Dữ liệu được xử lý ở đâu?',
-        a: 'Hoàn toàn trên máy tính của bạn. Danh sách app, biểu tượng và lịch sử hoàn tác nằm trên máy tính, không gửi dữ liệu theo dõi ra ngoài.',
-      },
-      {
-        q: 'Hỗ trợ phiên bản Android nào?',
-        a: 'Quản lý app cơ bản chạy trên Android 8.0 trở lên (đã kiểm thử trên OPPO, Samsung, Xiaomi, Pixel). Ghép đôi Wi-Fi cần Android 11+; xóa riêng bộ nhớ tạm cần Android 13+.',
-      },
-      {
-        q: 'AppDock có miễn phí không?',
-        a: 'Có — hoàn toàn miễn phí và mã nguồn mở theo giấy phép MIT & Apache-2.0, không quảng cáo và không cần tài khoản.',
+        q: 'Hỗ trợ những dòng điện thoại Android nào?',
+        a: 'Hoạt động trên hầu hết điện thoại Android 8.0 trở lên như Samsung, OPPO, Xiaomi, Vivo, Realme, OnePlus và Google Pixel.',
       },
     ],
   },
   footer: {
-    tagline: 'Phần mềm miễn phí, mã nguồn mở giúp quản lý ứng dụng và dọn rác Android trên Windows.',
+    tagline: 'Phần mềm miễn phí cho Windows giúp dọn app rác, bắt quảng cáo nổi và quản lý ứng dụng Android an toàn.',
     productHeading: 'Sản phẩm',
     resourcesHeading: 'Tài nguyên',
-    legalHeading: 'Pháp lý',
+    legalHeading: 'Mã nguồn mở',
     links: {
-      features: 'Tính năng',
+      features: 'Giải pháp',
       safety: 'An toàn',
       download: 'Tải về',
-      docs: 'Tài liệu',
-      changelog: 'Changelog',
+      docs: 'Hướng dẫn',
+      changelog: 'Cập nhật',
       releases: 'GitHub Releases',
       github: 'GitHub',
       license: 'MIT / Apache-2.0',
       privacy: 'Chính sách bảo mật',
       contributing: 'Đóng góp',
     },
+    moreProjectsHeading: 'Dự án khác',
+    moreProjects: [
+      {
+        name: 'iDock',
+        tag: 'iOS · Windows',
+        description:
+          'Phản chiếu màn hình, truyền âm thanh và điều khiển iPhone/iPad trực tiếp từ Windows.',
+        url: 'https://github.com/phohoccode/iDock',
+      },
+      {
+        name: 'gravity-quota',
+        tag: 'TUI & CLI · Windows',
+        description:
+          'Công cụ dòng lệnh theo dõi hạn mức sử dụng và quản lý đa hồ sơ độc lập trên Windows.',
+        url: 'https://github.com/phohoccode/gravity-quota',
+      },
+    ],
     copyright: '© phohoccode · MIT & Apache-2.0',
-    footerBadge: 'Chạy cục bộ · Không theo dõi · Mã nguồn mở',
+    footerBadge: 'Miễn phí · Riêng tư · Mã nguồn mở',
   },
   pwa: {
     installButton: 'Cài web app',
@@ -336,7 +344,7 @@ export const vi: SiteCopy = {
     offlineHome: 'Trang chủ',
     offlineCachedTitle: 'Đọc được khi ngoại tuyến',
     offlineHomeDesc: 'Tổng quan sản phẩm & cơ chế an toàn',
-    offlineDocsDesc: 'Hướng dẫn USB/Wi-Fi ADB và lệnh CLI',
+    offlineDocsDesc: 'Hướng dẫn kết nối USB & Wi-Fi',
     offlineChangelogDesc: 'Lịch sử phiên bản & ghi chú phát hành',
   },
 };

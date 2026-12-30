@@ -1,5 +1,5 @@
 ---
-import { getImage } from 'astro:assets';
+import type { ImageMetadata } from 'astro';
 import systemDark from '@/assets/screenshots/system-dark.png';
 import systemLight from '@/assets/screenshots/system-light.png';
 import safetyReviewDark from '@/assets/screenshots/safety-review.png';
@@ -8,12 +8,8 @@ import recoveryDark from '@/assets/screenshots/recovery-sheet.png';
 import recoveryLight from '@/assets/screenshots/recovery-sheet-light.png';
 import settingsDark from '@/assets/screenshots/settings-dark.png';
 import settingsLight from '@/assets/screenshots/settings-light.png';
+import ThemePicture from './ThemePicture.astro';
 import type { SiteCopy } from '@/i18n';
-import {
-  ProductShowcase,
-  type ShowcaseSlideMedia,
-  type ShowcaseTabId,
-} from './ProductShowcase';
 
 interface Props {
   copy: SiteCopy['showcase'];
@@ -21,58 +17,28 @@ interface Props {
 
 const { copy } = Astro.props;
 
-const [
-  sysDarkOpt,
-  sysLightOpt,
-  safeDarkOpt,
-  safeLightOpt,
-  recDarkOpt,
-  recLightOpt,
-  setDarkOpt,
-  setLightOpt,
-] = await Promise.all([
-  getImage({ src: systemDark, format: 'webp', width: 1600, quality: 88 }),
-  getImage({ src: systemLight, format: 'webp', width: 1600, quality: 88 }),
-  getImage({ src: safetyReviewDark, format: 'webp', width: 1600, quality: 90 }),
-  getImage({ src: safetyReviewLight, format: 'webp', width: 1600, quality: 90 }),
-  getImage({ src: recoveryDark, format: 'webp', width: 1600, quality: 90 }),
-  getImage({ src: recoveryLight, format: 'webp', width: 1600, quality: 90 }),
-  getImage({ src: settingsDark, format: 'webp', width: 1600, quality: 88 }),
-  getImage({ src: settingsLight, format: 'webp', width: 1600, quality: 88 }),
-]);
+type ShowcaseId = SiteCopy['showcase']['tabs'][number]['id'];
 
-const media: Record<ShowcaseTabId, ShowcaseSlideMedia> = {
+const mediaById: Record<ShowcaseId, { dark: ImageMetadata; light: ImageMetadata; alt: string }> = {
   system: {
-    id: 'system',
-    darkSrc: sysDarkOpt.src,
-    lightSrc: sysLightOpt.src,
-    width: 1600,
-    height: 1000,
-    alt: 'AppDock System screen showing Pop-up Ad Finder, caught overlay app, and Device Health tools',
+    dark: systemDark,
+    light: systemLight,
+    alt: 'AppDock Pop-up Ad Finder screen detecting Lock Screen Magazine drawing an overlay over the screen',
   },
   safety: {
-    id: 'safety',
-    darkSrc: safeDarkOpt.src,
-    lightSrc: safeLightOpt.src,
-    width: 1600,
-    height: 1000,
-    alt: 'AppDock Review Changes modal showing protected skipped packages and copyable ADB commands',
+    dark: safetyReviewDark,
+    light: safetyReviewLight,
+    alt: 'AppDock Review Changes dialog listing reversible app actions and automatically skipping protected Android System WebView',
   },
   recovery: {
-    id: 'recovery',
-    darkSrc: recDarkOpt.src,
-    lightSrc: recLightOpt.src,
-    width: 1600,
-    height: 1000,
-    alt: 'AppDock Recovery and Undo sheet listing removed system apps with one-click Restore',
+    dark: recoveryDark,
+    light: recoveryLight,
+    alt: 'AppDock Recovery and Undo sheet listing removed system apps with individual Restore and Restore All buttons',
   },
   settings: {
-    id: 'settings',
-    darkSrc: setDarkOpt.src,
-    lightSrc: setLightOpt.src,
-    width: 1600,
-    height: 1000,
-    alt: 'AppDock Settings screen showing Android 11+ Wireless Debugging pairing and Wi-Fi connection',
+    dark: settingsDark,
+    light: settingsLight,
+    alt: 'AppDock Wireless and QR settings screen with Scan Wi-Fi Devices, Pair with QR Code, and 6-digit pairing code',
   },
 };
 ---
@@ -85,14 +51,103 @@ const media: Record<ShowcaseTabId, ShowcaseSlideMedia> = {
       <p class="body-lead mt-3">{copy.subheading}</p>
     </div>
 
-    <div class="reveal-up">
-      <ProductShowcase
-        client:visible
-        tabs={copy.tabs}
-        simulatedNote={copy.simulatedNote}
-        zoomLabel={copy.zoomLabel}
-        media={media}
-      />
+    <!-- Alternating 7/5 Zigzag Showcase (Image Left / Text Right -> Text Left / Image Right) -->
+    <div class="mt-12 divide-y divide-[var(--border)] border-t border-[var(--border)]">
+      {copy.tabs.map((item, idx) => {
+        const media = mediaById[item.id];
+        const imageRight = idx % 2 === 1;
+        // Lightbox index 0 is Hero's Apps screen; showcase items map to 1..4
+        const lightboxIndex = idx + 1;
+        return (
+          <article class="py-12 sm:py-16 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
+            <!-- Screenshot Column (7 cols) — Glides in from its side -->
+            <div
+              class={`lg:col-span-7 ${imageRight ? 'showcase-media-right reveal-right' : 'reveal-left'}`}
+              style="--reveal-delay: 40ms;"
+            >
+              <button
+                type="button"
+                data-showcase-lightbox={lightboxIndex}
+                aria-label={`${copy.zoomLabel}: ${item.title}`}
+                class="group relative block w-full text-left product-frame aspect-[16/10] cursor-zoom-in focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--accent)]"
+              >
+                <ThemePicture
+                  dark={media.dark}
+                  light={media.light}
+                  widths={[640, 1024, 1440]}
+                  sizes="(max-width: 1024px) 100vw, 720px"
+                  alt={media.alt}
+                  loading="lazy"
+                  decoding="async"
+                />
+                <span class="pointer-events-none absolute bottom-3 right-3 px-2.5 py-1 rounded-[var(--radius-control)] border border-[var(--border-strong)] bg-[var(--surface)] text-[12px] font-medium text-[var(--text-secondary)] inline-flex items-center gap-1.5 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="m15 15 6 6" />
+                    <path d="m15 9 6-6" />
+                    <path d="M21 16v5h-5" />
+                    <path d="M21 8V3h-5" />
+                    <path d="M3 16v5h5" />
+                    <path d="m3 21 6-6" />
+                    <path d="M3 8V3h5" />
+                    <path d="M9 9 3 3" />
+                  </svg>
+                  <span>{copy.zoomLabel}</span>
+                </span>
+              </button>
+            </div>
+
+            <!-- Concise Description Column (5 cols) — Glides in gently from opposite side -->
+            <div
+              class={`lg:col-span-5 ${imageRight ? 'showcase-copy-left reveal-left' : 'reveal-right'}`}
+              style="--reveal-delay: 140ms;"
+            >
+              <p class="eyebrow">{item.eyebrow}</p>
+              <h3 class="mt-2.5 text-[24px] sm:text-[28px] font-bold tracking-[-0.025em] text-[var(--text)] leading-[1.2]">
+                {item.title}
+              </h3>
+              <p class="mt-3 text-[15.5px] leading-[1.64] text-[var(--text-muted)]">
+                {item.caption}
+              </p>
+
+              <ul class="mt-5 space-y-2.5">
+                {item.bullets.map((bullet) => (
+                  <li class="flex items-start gap-2.5 text-[14.5px] leading-[1.58] text-[var(--text-secondary)]">
+                    <span
+                      class="w-1.5 h-1.5 rounded-full bg-[var(--accent)] shrink-0 mt-2"
+                      aria-hidden="true"
+                    ></span>
+                    <span>{bullet}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </article>
+        );
+      })}
     </div>
   </div>
 </section>
+
+<style>
+  @media (min-width: 1024px) {
+    .showcase-media-right {
+      order: 2;
+    }
+    .showcase-copy-left {
+      order: 1;
+    }
+  }
+</style>
+
+<script is:inline>
+  (() => {
+    document.querySelectorAll('[data-showcase-lightbox]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.getAttribute('data-showcase-lightbox'));
+        if (Number.isFinite(idx) && typeof window.__openAppDockLightbox === 'function') {
+          window.__openAppDockLightbox(idx);
+        }
+      });
+    });
+  })();
+</script>

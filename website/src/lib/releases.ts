@@ -9,13 +9,23 @@ export interface ReleaseAssetInfo {
   sha256: string | null;
 }
 
+export interface BetaReleaseInfo {
+  tagName: string;
+  sizeFormatted: string | null;
+  downloadUrl: string;
+  releaseUrl: string;
+}
+
 export interface ReleaseInfo {
   hasPublishedRelease: boolean;
   version: string;
   tagName: string;
   publishedAt: string | null;
   releaseUrl: string;
+  installer: ReleaseAssetInfo | null;
   portableZip: ReleaseAssetInfo | null;
+  singleFile: ReleaseAssetInfo | null;
+  betaRelease: BetaReleaseInfo | null;
   checksumsUrl: string | null;
   highlights: string[];
   source: 'github-releases' | 'repository-fallback';
@@ -79,7 +89,10 @@ function readRepoFallback(): ReleaseInfo {
     tagName: `v${version}`,
     publishedAt,
     releaseUrl: RELEASES_PAGE_URL,
+    installer: null,
     portableZip: null,
+    singleFile: null,
+    betaRelease: null,
     checksumsUrl: null,
     highlights,
     source: 'repository-fallback',
@@ -96,6 +109,36 @@ function parseSha256Sums(text: string, targetFileName: string): string | null {
     }
   }
   return null;
+}
+
+interface RawGithubAsset {
+  name: string;
+  size: number;
+  browser_download_url: string;
+}
+
+interface RawGithubRelease {
+  tag_name?: string;
+  published_at?: string;
+  html_url?: string;
+  body?: string;
+  prerelease?: boolean;
+  draft?: boolean;
+  assets?: RawGithubAsset[];
+}
+
+function toAssetInfo(
+  asset: RawGithubAsset | undefined,
+  sumsText: string | null,
+): ReleaseAssetInfo | null {
+  if (!asset) return null;
+  return {
+    name: asset.name,
+    downloadUrl: asset.browser_download_url,
+    sizeBytes: asset.size,
+    sizeFormatted: formatBytes(asset.size),
+    sha256: sumsText ? parseSha256Sums(sumsText, asset.name) : null,
+  };
 }
 
 let cachedReleasePromise: Promise<ReleaseInfo> | null = null;
@@ -134,31 +177,22 @@ async function fetchLatestRelease(): Promise<ReleaseInfo> {
       return fallback;
     }
 
-    const data = (await res.json()) as {
-      tag_name?: string;
-      published_at?: string;
-      html_url?: string;
-      body?: string;
-      assets?: Array<{
-        name: string;
-        size: number;
-        browser_download_url: string;
-      }>;
-    };
-
+    const data = (await res.json()) as RawGithubRelease;
     const tagName = data.tag_name || fallback.tagName;
     const version = tagName.replace(/^v/i, '');
     const assets = data.assets || [];
 
-    const zipAsset = assets.find(
-      (a) =>
-        /windows/i.test(a.name) &&
-        /\.zip$/i.test(a.name),
+    const installerAsset = assets.find(
+      (a) => /\.msi$/i.test(a.name) || /(setup|installer).*\.exe$/i.test(a.name),
+    );
+    const zipAsset = assets.find((a) => /windows/i.test(a.name) && /\.zip$/i.test(a.name));
+    const singleFileAsset = assets.find(
+      (a) => /\.exe$/i.test(a.name) && !/(setup|installer)/i.test(a.name) && !/cli/i.test(a.name),
     );
     const sumsAsset = assets.find((a) => /sha256sums/i.test(a.name));
 
-    let sha256: string | null = null;
-    if (zipAsset && sumsAsset) {
+    let sumsText: string | null = null;
+    if (sumsAsset) {
       try {
         const sumCtrl = new AbortController();
         const sumTimer = setTimeout(() => sumCtrl.abort(), 4000);
@@ -167,11 +201,38 @@ async function fetchLatestRelease(): Promise<ReleaseInfo> {
         });
         clearTimeout(sumTimer);
         if (sumRes.ok) {
-          sha256 = parseSha256Sums(await sumRes.text(), zipAsset.name);
+          sumsText = await sumRes.text();
         }
       } catch {
-        sha256 = null;
+        sumsText = null;
       }
+    }
+
+    // Optional: check if there is an active newer pre-release (Beta)
+    let betaRelease: BetaReleaseInfo | null = null;
+    try {
+      const listCtrl = new AbortController();
+      const listTimer = setTimeout(() => listCtrl.abort(), 3500);
+      const listRes = await fetch(
+        `https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/releases?per_page=5`,
+        { headers, signal: listCtrl.signal },
+      );
+      clearTimeout(listTimer);
+      if (listRes.ok) {
+        const list = (await listRes.json()) as RawGithubRelease[];
+        const pre = list.find((r) => r.prerelease && !r.draft && r.tag_name && r.tag_name !== tagName);
+        if (pre && pre.tag_name) {
+          const preAsset = (pre.assets || []).find((a) => /\.(exe|msi|zip)$/i.test(a.name));
+          betaRelease = {
+            tagName: pre.tag_name,
+            sizeFormatted: preAsset ? formatBytes(preAsset.size) : null,
+            downloadUrl: preAsset ? preAsset.browser_download_url : pre.html_url || RELEASES_PAGE_URL,
+            releaseUrl: pre.html_url || RELEASES_PAGE_URL,
+          };
+        }
+      }
+    } catch {
+      betaRelease = null;
     }
 
     const bodyHighlights = (data.body || '')
@@ -186,21 +247,20 @@ async function fetchLatestRelease(): Promise<ReleaseInfo> {
           .replace(/`([^`]+)`/g, '$1'),
       );
 
+    const installer = toAssetInfo(installerAsset, sumsText);
+    const portableZip = toAssetInfo(zipAsset, sumsText);
+    const singleFile = toAssetInfo(singleFileAsset, sumsText);
+
     return {
-      hasPublishedRelease: Boolean(zipAsset),
+      hasPublishedRelease: Boolean(installer || portableZip || singleFile),
       version,
       tagName,
       publishedAt: data.published_at ? data.published_at.slice(0, 10) : fallback.publishedAt,
       releaseUrl: data.html_url || RELEASES_PAGE_URL,
-      portableZip: zipAsset
-        ? {
-            name: zipAsset.name,
-            downloadUrl: zipAsset.browser_download_url,
-            sizeBytes: zipAsset.size,
-            sizeFormatted: formatBytes(zipAsset.size),
-            sha256,
-          }
-        : null,
+      installer,
+      portableZip,
+      singleFile,
+      betaRelease,
       checksumsUrl: sumsAsset ? sumsAsset.browser_download_url : null,
       highlights: bodyHighlights.length > 0 ? bodyHighlights : fallback.highlights,
       source: 'github-releases',

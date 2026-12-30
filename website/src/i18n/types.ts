@@ -9,8 +9,10 @@ export interface SiteCopy {
   };
   nav: {
     skipToContent: string;
-    features: string;
-    safety: string;
+    problems: string;
+    showcase: string;
+    why: string;
+    start: string;
     docs: string;
     changelog: string;
     github: string;
@@ -24,7 +26,6 @@ export interface SiteCopy {
     closeMenu: string;
   };
   hero: {
-    slogan: string;
     headline: string;
     supporting: string;
     primaryCta: string;
@@ -37,47 +38,48 @@ export interface SiteCopy {
       detail: string;
     }>;
   };
+  problems: {
+    eyebrow: string;
+    heading: string;
+    subheading: string;
+    items: Array<{
+      pain: string;
+      title: string;
+      description: string;
+    }>;
+  };
   showcase: {
     eyebrow: string;
     heading: string;
     subheading: string;
-    simulatedNote: string;
     zoomLabel: string;
     closeZoomLabel: string;
     tabs: Array<{
       id: 'system' | 'safety' | 'recovery' | 'settings';
       label: string;
-      caption: string;
-    }>;
-  };
-  features: {
-    eyebrow: string;
-    heading: string;
-    items: Array<{
-      tag: string;
+      eyebrow: string;
       title: string;
-      description: string;
+      caption: string;
+      bullets: string[];
     }>;
   };
-  safetySection: {
+  whyAppDock: {
     eyebrow: string;
     heading: string;
     subheading: string;
-    pipeline: Array<{
-      step: string;
-      title: string;
-      detail: string;
-    }>;
-    pillars: Array<{
+    reasons: Array<{
       title: string;
       description: string;
+      chips: string[];
+      badge?: string;
     }>;
     honestyTitle: string;
     honestyItems: string[];
   };
-  howItWorks: {
+  startDownload: {
     eyebrow: string;
     heading: string;
+    subheading: string;
     steps: Array<{
       number: string;
       title: string;
@@ -85,53 +87,48 @@ export interface SiteCopy {
     }>;
     usbLinkLabel: string;
     wirelessLinkLabel: string;
-  };
-  techPrivacy: {
-    eyebrow: string;
-    heading: string;
-    subheading: string;
-    specs: Array<{
-      value: string;
-      label: string;
-    }>;
-    benchmarkNote: string;
-    networkTitle: string;
-    networkBadge: string;
-    networkItems: Array<{
-      title: string;
-      detail: string;
-    }>;
-    links: {
-      repo: string;
-      contributing: string;
-      security: string;
-      license: string;
-    };
-  };
-  download: {
-    eyebrow: string;
-    heading: string;
-    subheading: string;
-    portableTitle: string;
-    portableDesc: string;
-    installerTitle: string;
-    installerDesc: string;
+    downloadEyebrow: string;
+    downloadHeading: string;
+    downloadSubtitle: string;
+    requirementsLink: string;
+    recommendedBadge: string;
+    downloadPrefix: string;
     comingSoonBadge: string;
-    downloadZipCta: string;
-    viewReleasesCta: string;
-    buildSourceTitle: string;
-    buildSourceDesc: string;
-    versionLabel: string;
-    releaseDateLabel: string;
-    fileSizeLabel: string;
-    checksumLabel: string;
-    copyChecksum: string;
-    copiedChecksum: string;
-    releaseNotesTitle: string;
-    releaseHighlights: string[];
+    comingSoonCta: string;
+    cards: {
+      installer: {
+        title: string;
+        subtitle: string;
+        bullets: string[];
+      };
+      portable: {
+        title: string;
+        subtitle: string;
+        bullets: string[];
+      };
+      singleFile: {
+        title: string;
+        subtitle: string;
+        bullets: string[];
+      };
+    };
+    betaBadge: string;
+    betaTitle: string;
+    betaDesc: string;
+    betaCta: string;
+    stableBadge: string;
+    stableTitle: string;
+    stableDesc: string;
+    releaseNotesLink: string;
     requirementsTitle: string;
     requirements: string[];
     preReleaseNotice: string;
+    devSummary: string;
+    checksumLabel: string;
+    copyChecksum: string;
+    copiedChecksum: string;
+    buildSourceTitle: string;
+    buildSourceDesc: string;
     otherPlatformsNote: string;
   };
   faq: {
@@ -159,6 +156,13 @@ export interface SiteCopy {
       privacy: string;
       contributing: string;
     };
+    moreProjectsHeading: string;
+    moreProjects: Array<{
+      name: string;
+      tag: string;
+      description: string;
+      url: string;
+    }>;
     copyright: string;
     footerBadge: string;
   };

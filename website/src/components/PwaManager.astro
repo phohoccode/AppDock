@@ -8,15 +8,16 @@ interface Props {
 
 const { locale } = Astro.props;
 const pwa = getCopy(locale).pwa;
+const isDev = import.meta.env.DEV;
 ---
 
-<!-- Non-intrusive PWA update toast (hidden until a new Service Worker is waiting) -->
+<!-- Non-intrusive flat PWA update toast (hidden until a new Service Worker is waiting) -->
 <div
   id="pwa-update-toast"
   role="status"
   aria-live="polite"
   hidden
-  class="fixed bottom-4 right-4 z-50 max-w-sm rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur-md shadow-xl px-4 py-3 text-[13.5px] text-[var(--text)]"
+  class="fixed bottom-4 right-4 z-50 max-w-sm rounded-[var(--radius-card)] border border-[var(--border-strong)] bg-[var(--surface)] px-4 py-3 text-[13.5px] text-[var(--text)]"
 >
   <div class="flex items-center gap-3">
     <span class="w-2 h-2 rounded-full bg-[var(--accent)] shrink-0" aria-hidden="true"></span>
@@ -24,7 +25,7 @@ const pwa = getCopy(locale).pwa;
     <button
       type="button"
       id="pwa-update-reload"
-      class="h-8 px-3 rounded-full bg-[var(--accent)] text-white text-[12.5px] font-semibold hover:opacity-90 transition-opacity cursor-pointer shrink-0"
+      class="h-8 px-3 rounded-[var(--radius-control)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-[12.5px] font-semibold transition-colors cursor-pointer shrink-0"
     >
       {pwa.updateReload}
     </button>
@@ -32,7 +33,7 @@ const pwa = getCopy(locale).pwa;
       type="button"
       id="pwa-update-dismiss"
       aria-label={pwa.updateDismiss}
-      class="h-7 w-7 rounded-full inline-flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text)] hover:bg-[var(--surface-subtle)] transition-colors cursor-pointer shrink-0"
+      class="h-7 w-7 rounded-[var(--radius-control)] inline-flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text)] hover:bg-[var(--surface-subtle)] transition-colors cursor-pointer shrink-0"
     >
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M18 6 6 18" /><path d="m6 6 12 12" />
@@ -41,7 +42,7 @@ const pwa = getCopy(locale).pwa;
   </div>
 </div>
 
-<script is:inline>
+<script is:inline define:vars={{ isDev }}>
   (() => {
     const isStandalone = () =>
       window.matchMedia?.('(display-mode: standalone)').matches ||
@@ -92,7 +93,21 @@ const pwa = getCopy(locale).pwa;
     }
 
     // 2. Service Worker registration & non-intrusive Update Toast
+    // In dev mode, unregister any stale localhost SW so Vite HMR & dev images are never intercepted.
     if (!('serviceWorker' in navigator)) return;
+    if (isDev) {
+      navigator.serviceWorker.getRegistrations().then((regs) => {
+        for (const reg of regs) reg.unregister().catch(() => {});
+      });
+      if ('caches' in window) {
+        caches.keys().then((keys) => {
+          for (const k of keys) {
+            if (k.startsWith('appdock-pwa-')) caches.delete(k).catch(() => {});
+          }
+        });
+      }
+      return;
+    }
 
     const toast = document.getElementById('pwa-update-toast');
     const reloadBtn = document.getElementById('pwa-update-reload');

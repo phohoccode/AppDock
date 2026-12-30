@@ -1,0 +1,138 @@
+---
+import type { SiteCopy } from '@/i18n';
+
+interface Props {
+  copy: SiteCopy['whyAppDock'];
+}
+
+const { copy } = Astro.props;
+
+const icons = [
+  // 0: Shield check (Protected core)
+  `<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" /><path d="m9 12 2 2 4-4" />`,
+  // 1: Rotate CCW (Preview & Undo)
+  `<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" />`,
+  // 2: Lock (100% Private)
+  `<rect width="18" height="11" x="3" y="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" />`,
+  // 3: Wi-Fi (USB or Wi-Fi, No Root)
+  `<path d="M12 20h.01" /><path d="M2 8.82a15 15 0 0 1 20 0" /><path d="M5 12.859a10 10 0 0 1 14 0" /><path d="M8.5 16.429a5 5 0 0 1 7 0" />`,
+];
+---
+
+<section id="why-appdock" class="site-section border-t border-[var(--border)]">
+  <div class="site-container">
+    <div class="max-w-2xl reveal-up">
+      <p class="eyebrow">{copy.eyebrow}</p>
+      <h2 class="display-section mt-2.5 text-[var(--text)]">{copy.heading}</h2>
+      <p class="body-lead mt-3">{copy.subheading}</p>
+    </div>
+
+    <!-- Pure Flat UI 2x2 Hairline Grid with Staggered Reveal -->
+    <div class="mt-12 border-t border-[var(--border)] grid grid-cols-1 md:grid-cols-2">
+      {copy.reasons.map((reason, idx) => (
+        <article
+          class={`py-8 sm:py-9 border-b border-[var(--border)] flex flex-col justify-between gap-4 reveal-up ${
+            idx % 2 === 0 ? 'md:pr-10 lg:pr-14 md:border-r' : 'md:pl-10 lg:pl-14'
+          }`}
+          style={`--reveal-delay: ${idx * 90}ms;`}
+        >
+          <div>
+            <div class="flex items-center justify-between gap-3">
+              <div class="flex items-center gap-2.5">
+                <svg
+                  width="19"
+                  height="19"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  class="text-[var(--accent-text)] shrink-0"
+                  aria-hidden="true"
+                  set:html={icons[idx] ?? icons[0]}
+                />
+                <h3 class="text-[20px] font-semibold tracking-[-0.02em] text-[var(--text)] leading-[1.3]">
+                  {reason.title}
+                </h3>
+              </div>
+
+              {reason.badge && (
+                <span class="inline-flex items-center gap-1 text-[12px] font-semibold text-[var(--danger)] shrink-0">
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
+                    <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                  </svg>
+                  <span>{reason.badge}</span>
+                </span>
+              )}
+            </div>
+
+            <p class="mt-2.5 text-[15px] leading-[1.66] text-[var(--text-muted)] max-w-xl">
+              {reason.description}
+            </p>
+          </div>
+
+          <!-- Clean Flat Inline Status Metadata (Zero Bordered Pills) -->
+          <div class="flex flex-wrap items-center gap-2 text-[13px] font-medium text-[var(--text-secondary)]">
+            {idx === 0 && (
+              <>
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="text-[var(--danger)] shrink-0" aria-hidden="true">
+                  <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
+                  <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                </svg>
+                <span>{reason.chips.join(' · ')}</span>
+              </>
+            )}
+
+            {idx === 1 &&
+              reason.chips.map((chip, cIdx) => (
+                <>
+                  <span class={cIdx === reason.chips.length - 1 ? 'text-[var(--accent-text)] font-semibold' : ''}>
+                    {chip}
+                  </span>
+                  {cIdx < reason.chips.length - 1 && (
+                    <span class="text-[var(--text-muted)]" aria-hidden="true">→</span>
+                  )}
+                </>
+              ))}
+
+            {idx === 2 && (
+              <>
+                <span class="w-1.5 h-1.5 rounded-full bg-[var(--success)] shrink-0" aria-hidden="true"></span>
+                <span>{reason.chips.join(' · ')}</span>
+              </>
+            )}
+
+            {idx === 3 && (
+              <>
+                <span class="w-1.5 h-1.5 rounded-full bg-[var(--accent)] shrink-0" aria-hidden="true"></span>
+                <span>{reason.chips.join(' · ')}</span>
+              </>
+            )}
+          </div>
+        </article>
+      ))}
+    </div>
+
+    <!-- Borderless Flat 3-Column Honest Notes Strip -->
+    <aside aria-label={copy.honestyTitle} class="pt-8 reveal-up">
+      <div class="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--text)]">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="shrink-0 text-[var(--accent-text)]" aria-hidden="true">
+          <circle cx="12" cy="12" r="10" />
+          <path d="M12 16v-4" />
+          <path d="M12 8h.01" />
+        </svg>
+        <span>{copy.honestyTitle}</span>
+      </div>
+
+      <ul class="mt-4 grid grid-cols-1 md:grid-cols-3 gap-5 md:gap-8">
+        {copy.honestyItems.map((item) => (
+          <li class="text-[13.5px] leading-[1.6] text-[var(--text-muted)] pl-3.5 relative before:content-[''] before:w-1.5 before:h-1.5 before:rounded-full before:bg-[var(--border-strong)] before:absolute before:left-0 before:top-2">
+            {item}
+          </li>
+        ))}
+      </ul>
+    </aside>
+  </div>
+</section>

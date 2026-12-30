@@ -87,7 +87,7 @@ const toc = isVi
             )}
           </ol>
 
-          <div class="mt-6 surface-card p-5 space-y-3">
+          <div class="mt-6 border-l-2 border-l-[var(--accent)] bg-[var(--surface-subtle)] px-5 py-4 space-y-3">
             <h3 class="text-[14.5px] font-semibold text-[var(--text)]">
               {isVi ? 'Lưu ý riêng theo từng hãng điện thoại' : 'Notes for Specific Phone Brands'}
             </h3>
@@ -159,8 +159,8 @@ const toc = isVi
           <h2 class="display-sub text-[var(--text)]">
             {isVi ? '4. An toàn & Giới hạn khôi phục' : '4. Safety & Recovery Limits'}
           </h2>
-          <div class="mt-5 grid grid-cols-1 md:grid-cols-2 gap-5">
-            <div class="surface-card p-5">
+          <div class="mt-6 border-t border-[var(--border)] grid grid-cols-1 md:grid-cols-2">
+            <div class="py-5 md:pr-8 md:border-r border-b md:border-b-0 border-[var(--border)]">
               <h3 class="text-[15.5px] font-semibold text-[var(--text)]">
                 {isVi ? 'Lớp bảo vệ tích hợp sẵn' : 'Built-in Safeguards'}
               </h3>
@@ -171,7 +171,7 @@ const toc = isVi
               </ul>
             </div>
 
-            <div class="surface-card p-5 border-l-2 border-l-[var(--warning)]">
+            <div class="py-5 md:pl-8">
               <h3 class="text-[15.5px] font-semibold text-[var(--text)]">
                 {isVi ? 'Những gì không thể hoàn tác' : 'What Cannot Be Undone'}
               </h3>

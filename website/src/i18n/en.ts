@@ -2,18 +2,20 @@ import type { SiteCopy } from './types';
 
 export const en: SiteCopy = {
   meta: {
-    title: 'AppDock — Your Android. Your rules.',
+    title: 'AppDock — Experience Android. Your way.',
     description:
-      'Free, open-source Windows app to manage Android apps, remove unwanted preinstalled bloatware safely, catch pop-up ads, and install or export APKs without root.',
-    ogTitle: 'AppDock — Manage smarter. Debloat safer.',
+      'Free Windows app to disable unwanted preinstalled Android apps, catch pop-up ad culprits, speed up your phone, and manage APKs safely — without root.',
+    ogTitle: 'AppDock — Experience Android. Your way.',
     ogDescription:
-      'Free, open-source Android app manager and debloater for Windows. No root, no tracking, safety checks before every change.',
+      'Clean preinstalled bloatware, stop full-screen pop-up ads, and manage Android apps safely from Windows. Free, private, no root.',
   },
   nav: {
     skipToContent: 'Skip to main content',
-    features: 'Features',
-    safety: 'Safety',
-    docs: 'Docs',
+    problems: 'Why It Helps',
+    showcase: 'Preview',
+    why: 'Safety',
+    start: 'Get Started',
+    docs: 'Guide',
     changelog: 'Changelog',
     github: 'GitHub',
     download: 'Download',
@@ -26,292 +28,281 @@ export const en: SiteCopy = {
     closeMenu: 'Close navigation menu',
   },
   hero: {
-    slogan: 'Manage smarter. Debloat safer.',
-    headline: 'Your Android.\nYour rules.',
+    headline: 'Experience Android.\nYour way.',
     supporting:
-      'Manage Android apps, remove unwanted bloatware, and inspect your phone from Windows — without root.',
-    primaryCta: 'Download for Windows',
-    secondaryCta: 'View on GitHub',
-    metaLine: 'Windows 10/11 (64-bit) · Open Source · No Tracking',
+      'A free Windows app that helps you disable unused preinstalled apps, catch apps causing pop-up ads, and manage your Android phone safely — no root required.',
+    primaryCta: 'Download Free for Windows',
+    secondaryCta: 'See How It Works',
+    metaLine: 'Windows 10 / 11 (64-bit) · Free Forever · Works via USB or Wi-Fi',
     screenshotAlt:
       'AppDock main Apps window showing installed Android apps, Safe to Clean labels, and app details',
     zoomHint: 'Click screenshot to enlarge',
     trust: [
-      { label: 'Open Source', detail: 'MIT & Apache-2.0' },
-      { label: 'No Root', detail: 'USB & Wi-Fi connection' },
-      { label: 'Runs Locally', detail: 'Saved on your PC' },
-      { label: 'Fast & Light', detail: 'Native Windows app' },
-      { label: 'No Tracking', detail: 'Zero data collection' },
+      { label: '100% Free', detail: 'No ads, no sign-up' },
+      { label: 'No Root Needed', detail: 'Keeps your warranty intact' },
+      { label: 'Easy to Undo', detail: 'Restore system apps anytime' },
+      { label: 'Completely Private', detail: 'Everything stays on your PC' },
+    ],
+  },
+  problems: {
+    eyebrow: 'What AppDock Solves',
+    heading: 'Fix everyday Android annoyances in minutes.',
+    subheading:
+      'You should not have to live with unremovable bloatware, mystery pop-up ads, or a sluggish phone.',
+    items: [
+      {
+        pain: 'Preinstalled apps you cannot uninstall',
+        title: 'Clean safe-to-remove bloatware in bulk',
+        description:
+          'AppDock highlights unwanted preinstalled apps that are safe to turn off, so you can declutter your phone in a few clicks without guessing.',
+      },
+      {
+        pain: 'Random full-screen ads interrupting your phone',
+        title: 'Catch pop-up culprits & block ads system-wide',
+        description:
+          'Pinpoint the exact app throwing pop-up ads over your screen in seconds, then turn on system-wide Private DNS ad blocking in one click — no VPN app needed.',
+      },
+      {
+        pain: 'Phone feeling slow or draining battery in the background',
+        title: 'Find RAM hogs & see real Before → After impact',
+        description:
+          'Run a quick phone speed check to spot heavy background apps and preinstalled services using memory, then measure how much RAM you reclaimed.',
+      },
+      {
+        pain: 'Managing APK files from your computer',
+        title: 'Drag-and-drop APK install & quick backup',
+        description:
+          'Install single or multi-part APK bundles straight from Windows, or save an app installer from your phone to your PC whenever you need it.',
+      },
     ],
   },
   showcase: {
-    eyebrow: 'Inside AppDock',
-    heading: 'See what each screen does.',
+    eyebrow: 'See It In Action',
+    heading: 'Clear screens designed for everyday use.',
     subheading:
-      'Switch between the main tools beyond the Apps list. Click any screen to view it full size.',
-    simulatedNote:
-      'Preview using real AppDock v1.0.0 screenshots (no phone connected to your browser).',
+      'Explore the main tools inside AppDock. Click any screenshot to inspect it full size.',
     zoomLabel: 'Enlarge',
     closeZoomLabel: 'Close full-size preview',
     tabs: [
       {
         id: 'system',
-        label: 'Ad Finder & Health',
+        label: 'Pop-up Ad Finder',
+        eyebrow: 'Pop-up Ad Finder',
+        title: 'Catch the exact app throwing pop-up ads.',
         caption:
-          'Catch the exact app behind full-screen pop-up ads, check battery, RAM, and running apps, or enable Private DNS ad blocking in one click.',
+          'Stop guessing which app just pushed a full-screen ad over your phone.',
+        bullets: [
+          'Click "Watch for Ads (30s)" to monitor live, or "Scan Now" the moment an ad appears.',
+          'Pinpoints both the currently open app and any apps drawing over your screen.',
+          'Click "Inspect App" to jump straight to disabling or uninstalling the culprit.',
+        ],
       },
       {
         id: 'safety',
         label: 'Review Changes',
+        eyebrow: 'Review Changes',
+        title: 'Review every change before anything runs.',
         caption:
-          'Every disable or uninstall opens a preview first. Important system apps are skipped automatically, and you can inspect or copy the exact commands.',
+          'Nothing touches your phone until you inspect this summary and click Apply.',
+        bullets: [
+          'Lists each queued app with clear reversibility badges ("Easily reversible").',
+          'Automatically skips critical components like Android System WebView under Protected (Skipped).',
+          'Defaults to reversible Disable in Safe Mode, with expandable technical commands if needed.',
+        ],
       },
       {
         id: 'recovery',
         label: 'Recovery & Undo',
+        eyebrow: 'Recovery & Undo',
+        title: 'Bring back removed system apps in one click.',
         caption:
-          'Disabled or removed system apps stay recorded in your local history so you can bring back one app or undo a batch anytime.',
+          'Removed system apps and recent actions stay organized in one place whenever you change your mind.',
+        bullets: [
+          'Separates "Removed System Apps" from "Recent Undo" history cleanly.',
+          'Click "Restore" on an individual app or "Restore All" to bring everything back at once.',
+          'Clearly notes that removed user-app data cannot be recovered.',
+        ],
       },
       {
         id: 'settings',
-        label: 'Wi-Fi Connection',
+        label: 'Wireless & QR',
+        eyebrow: 'Wireless & QR',
+        title: 'Connect over Wi-Fi without a USB cable.',
         caption:
-          'Pair Android 11+ phones over Wi-Fi with a 6-digit code. Shares your existing connection without disrupting Android Studio or other tools.',
+          'Pair and manage Android 11+ phones over your local Wi-Fi network in seconds.',
+        bullets: [
+          'Click "Scan Wi-Fi Devices" to find paired phones automatically, or enter IP:Port directly.',
+          'Pair for the first time with "Pair with QR Code" or a 6-digit pairing code.',
+          'Includes a built-in 3-step guide right on screen so setup is effortless.',
+        ],
       },
     ],
   },
-  features: {
-    eyebrow: 'Key Features',
-    heading: 'What you can do with AppDock.',
-    items: [
-      {
-        tag: 'Debloating',
-        title: 'Strict Safe to Clean list',
-        description:
-          'Highlights 416 verified bloatware apps by default. Optional community suggestions (UAD-NG) stay separate until you choose to turn them on.',
-      },
-      {
-        tag: 'Diagnostics',
-        title: 'Pop-up Ad Finder & RAM monitor',
-        description:
-          'Find the app drawing pop-up ads over your screen, see which apps use the most RAM, and force-stop or restrict background apps.',
-      },
-      {
-        tag: 'APK Files',
-        title: 'Install & export .apk, .apks, .xapk, .apkm',
-        description:
-          'Checks APK files for tampering before installing, including multi-part bundles. Export app installers straight to your PC.',
-      },
-      {
-        tag: 'Permissions',
-        title: 'App permissions & cache cleanup',
-        description:
-          'Turn individual app permissions on or off, flag sideloaded apps that can draw over your screen, and clear cache on Android 13+ without losing data.',
-      },
-      {
-        tag: 'Connectivity',
-        title: 'USB & Android 11+ Wi-Fi connection',
-        description:
-          'Automatically finds phones on your Wi-Fi without showing duplicate devices when plugged in, and keeps Personal and Work Profiles separate.',
-      },
-      {
-        tag: 'Command Line',
-        title: 'Optional CLI for power users',
-        description:
-          'Run device scans, preview changes, clean apps, and export APKs from a command window with the exact same built-in safety checks.',
-      },
-    ],
-  },
-  safetySection: {
-    eyebrow: 'Safety & Recovery',
-    heading: 'Checked before anything changes.',
+  whyAppDock: {
+    eyebrow: 'Why Choose AppDock',
+    heading: 'Safe for your phone. Private for you.',
     subheading:
-      'Every app change passes built-in safety checks before anything runs on your phone.',
-    pipeline: [
-      { step: '01', title: 'Scan', detail: 'Read apps, user profiles, and device info.' },
-      { step: '02', title: 'Check', detail: 'Verify critical apps and active services.' },
-      { step: '03', title: 'Review', detail: 'See every action and skipped system app.' },
-      { step: '04', title: 'Apply', detail: 'Save your state first, then run changes.' },
-      { step: '05', title: 'Verify', detail: 'Confirm results and show any ROM blocks.' },
-      { step: '06', title: 'Recover', detail: 'Restore system apps or undo (Ctrl+H).' },
+      'Built so anyone can clean up an Android phone confidently — without worrying about breaking it or giving away personal data.',
+    reasons: [
+      {
+        title: 'Will not break your phone',
+        description:
+          'Essential phone components are automatically locked so you can never disable something critical by mistake.',
+        chips: ['Home Screen', 'Keyboard', 'Calls & Settings'],
+        badge: 'Locked',
+      },
+      {
+        title: 'Always preview & easy to undo',
+        description:
+          'Nothing changes until you review and confirm. Any disabled built-in app can be restored in one click.',
+        chips: ['Preview', 'Apply', 'Restore (Ctrl+H)'],
+      },
+      {
+        title: '100% private on your computer',
+        description:
+          'Your app list and recovery history stay strictly on your PC with zero cloud uploads or tracking.',
+        chips: ['No account', 'No ads', '0 data uploaded'],
+      },
+      {
+        title: 'Works over USB or Wi-Fi without root',
+        description:
+          'Uses Android’s built-in connection options — no rooting, no bootloader unlock, and warranty stays intact.',
+        chips: ['USB Cable', 'Wi-Fi / QR', 'Warranty safe'],
+      },
     ],
-    pillars: [
-      {
-        title: 'Protected Core Apps',
-        description:
-          'Essential phone services — startup components, System UI, Settings, Phone calls, and core manufacturer apps — are always locked, even in Expert Mode.',
-      },
-      {
-        title: 'Live Device Checks',
-        description:
-          'Before removing anything, AppDock checks your active home screen, keyboard, web viewer, and work management. If a check fails, removal locks automatically.',
-      },
-      {
-        title: 'Crash-Safe Undo History',
-        description:
-          'Changes are saved locally before running. If your cable or Wi-Fi drops mid-way, AppDock stops cleanly and marks unfinished items to sync later.',
-      },
-    ],
-    honestyTitle: 'What cannot be undone',
+    honestyTitle: 'Good to know before you start',
     honestyItems: [
-      'Uninstalling an app you installed yourself permanently deletes its private app data.',
-      'Exporting an APK saves the installer file only — it does not back up messages, photos, or logins.',
-      'Some phone brands (such as OPPO) block removing or restricting certain built-in apps. AppDock explains the exact reason instead of failing silently.',
+      'Uninstalling an app you installed yourself permanently deletes its personal data (disabling built-in apps can be reversed anytime).',
+      'Exporting an APK saves the app installer file only — it does not back up messages, photos, or logins.',
+      'Some phone brands lock certain built-in apps from being changed; AppDock tells you clearly instead of pretending it worked.',
     ],
   },
-  howItWorks: {
-    eyebrow: 'Setup',
-    heading: 'Get started in 3 steps.',
+  startDownload: {
+    eyebrow: 'Get Started',
+    heading: 'Up and running in 3 simple steps.',
+    subheading:
+      'Download once, connect your phone, and clean up what you do not need.',
     steps: [
       {
         number: '01',
-        title: 'Connect your phone',
+        title: 'Download & open AppDock',
         description:
-          'Turn on USB Debugging and plug in via File Transfer mode, or pair over Wi-Fi on Android 11+.',
+          'Unzip the Windows package and double-click appdock-desktop.exe — no installation wizard or admin rights required.',
       },
       {
         number: '02',
-        title: 'Check your apps',
+        title: 'Connect your Android phone',
         description:
-          'Filter Safe to Clean items, read plain descriptions, check permissions, or scan pop-up ads and RAM.',
+          'Plug in a USB cable (with USB Debugging turned on), or pair wirelessly over Wi-Fi on Android 11+.',
       },
       {
         number: '03',
-        title: 'Review and apply',
+        title: 'Pick apps & review safely',
         description:
-          'Review every change before applying. Bring back disabled or removed system apps anytime in Recovery.',
+          'Filter Safe to Clean items or run a speed check, review your summary, and click Apply.',
       },
     ],
-    usbLinkLabel: 'USB Debugging guide',
-    wirelessLinkLabel: 'Wireless Debugging (Android 11+) guide',
-  },
-  techPrivacy: {
-    eyebrow: 'Open Source & Privacy',
-    heading: 'Open source. Runs on your PC.',
-    subheading:
-      'Dual-licensed under MIT & Apache-2.0. App lists, icons, and undo history stay on your computer.',
-    specs: [
-      { value: 'Fast & Light', label: 'Built with Rust and Tauri' },
-      { value: '100% Local', label: 'No cloud or account needed' },
-      { value: 'Open Source', label: 'Public MIT & Apache-2.0 code' },
-      { value: 'No Root', label: 'Standard Android connection only' },
-    ],
-    benchmarkNote:
-      'Built for speed: handles phones with hundreds or thousands of apps smoothly with instant search and local icon caching.',
-    networkTitle: 'Internet connections (No tracking)',
-    networkBadge: '100% Local',
-    networkItems: [
-      {
-        title: 'No tracking, ads, or accounts',
-        detail: 'AppDock never uploads your device ID, installed app list, or usage habits.',
+    usbLinkLabel: 'Step-by-step USB guide',
+    wirelessLinkLabel: 'Wi-Fi pairing guide (Android 11+)',
+    downloadEyebrow: 'Free Download',
+    downloadHeading: 'Download AppDock for Windows',
+    downloadSubtitle: 'If this is your first time using AppDock, choose the recommended option below.',
+    requirementsLink: 'See what you need before downloading',
+    recommendedBadge: 'Recommended',
+    downloadPrefix: 'Download',
+    comingSoonBadge: 'Coming soon',
+    comingSoonCta: 'Coming soon',
+    cards: {
+      installer: {
+        title: 'Installer',
+        subtitle: 'Best for most people',
+        bullets: [
+          'Open the downloaded file and follow the steps.',
+          'Open AppDock from the Windows Start menu after installation.',
+        ],
       },
-      {
-        title: 'Optional update check on GitHub',
-        detail: 'Checks if a newer release is available. Never downloads or installs files automatically.',
+      portable: {
+        title: 'Portable folder',
+        subtitle: 'Extract the folder and open the app',
+        bullets: [
+          'Right-click the downloaded file and choose Extract All.',
+          'Open the extracted folder and launch appdock-desktop.exe.',
+        ],
       },
-      {
-        title: 'Optional community list (UAD-NG)',
-        detail: 'Only downloaded if you turn it on and confirm in Settings.',
+      singleFile: {
+        title: 'Single file',
+        subtitle: 'Download and open directly',
+        bullets: [
+          'Open the AppDock file you downloaded.',
+          'No installation or extraction needed.',
+        ],
       },
-    ],
-    links: {
-      repo: 'Source on GitHub',
-      contributing: 'Contributing',
-      security: 'Security Policy',
-      license: 'MIT / Apache-2.0 License',
     },
-  },
-  download: {
-    eyebrow: 'Download',
-    heading: 'Download AppDock for Windows.',
-    subheading:
-      'Loaded directly from official GitHub Releases. You can verify the SHA-256 checksum before running.',
-    portableTitle: 'Windows Portable (ZIP)',
-    portableDesc: 'Unzip and open AppDock right away — no installer or administrator rights needed.',
-    installerTitle: 'Windows Installer (.msi / .exe)',
-    installerDesc: 'Standard desktop installer planned for a future release.',
-    comingSoonBadge: 'Coming Soon',
-    downloadZipCta: 'Download Portable ZIP',
-    viewReleasesCta: 'Open GitHub Releases',
-    buildSourceTitle: 'Build from Source',
-    buildSourceDesc: 'For developers compiling locally (requires Rust 1.89+ and Node.js 20+).',
-    versionLabel: 'Version',
-    releaseDateLabel: 'Released',
-    fileSizeLabel: 'Size',
+    betaBadge: 'Beta',
+    betaTitle: 'Try the latest Beta preview',
+    betaDesc: 'Try upcoming features ahead of the next stable release. This preview build is still being tested and may have minor bugs.',
+    betaCta: 'Download Beta',
+    stableBadge: 'Stable',
+    stableTitle: 'Official GitHub Release',
+    stableDesc: 'Built automatically from public open-source code with a verifiable SHA-256 checksum.',
+    releaseNotesLink: 'Release notes',
+    requirementsTitle: 'What you need before downloading',
+    requirements: [
+      'Windows 10 or Windows 11 (64-bit)',
+      'Android 8.0 or newer (Android 11+ for wireless Wi-Fi)',
+      'A USB cable or shared Wi-Fi network',
+    ],
+    preReleaseNotice:
+      'The packaged ZIP is currently building on GitHub Releases. Open GitHub Releases below to check download availability.',
+    devSummary: 'For developers & verification (SHA-256 checksum, CLI & build from source)',
     checksumLabel: 'SHA-256 Verification Code',
     copyChecksum: 'Copy SHA-256',
     copiedChecksum: 'Copied',
-    releaseNotesTitle: 'Highlights in this version',
-    releaseHighlights: [
-      'Clean desktop interface with Light, Dark, and System themes in English & Vietnamese.',
-      'Strict Safe to Clean bloatware list with mandatory Review Changes preview and Recovery.',
-      'Pop-up Ad Finder, RAM usage monitor, one-click Private DNS, and Android 11+ Wi-Fi pairing.',
-      'Drag-and-drop APK & multi-part bundle installation with safety checks.',
-    ],
-    requirementsTitle: 'Requirements',
-    requirements: [
-      'Windows 10 or 11 (64-bit)',
-      'WebView2 (already built into Windows 11)',
-      'Android connection tools (ADB / Platform Tools)',
-      'Android 8.0+ with USB Debugging (or Android 11+ for Wi-Fi)',
-    ],
-    preReleaseNotice:
-      'No packaged download is published on GitHub Releases yet. Open GitHub Releases or build v1.0.0 from source below.',
+    buildSourceTitle: 'Build from source (MIT / Apache-2.0)',
+    buildSourceDesc: 'Requires Rust 1.89+ and Node.js 20+. Includes both appdock-desktop and appdock-cli.',
     otherPlatformsNote:
-      'Prebuilt macOS and Linux downloads are not available yet — developers can compile from source.',
+      'Prebuilt macOS and Linux downloads are not available yet — developers can compile from source on GitHub.',
   },
   faq: {
     eyebrow: 'FAQ',
-    heading: 'Questions & answers.',
+    heading: 'Quick answers before you download.',
     items: [
       {
-        q: 'What is AppDock?',
-        a: 'A free, open-source Windows app for managing Android apps, removing preinstalled bloatware safely, finding pop-up ads, and installing or exporting APK files.',
+        q: 'Is AppDock completely free?',
+        a: 'Yes — 100% free and open source, with no paid plans, no ads, and no account required.',
       },
       {
-        q: 'Does it require root?',
-        a: 'No. AppDock uses Android’s built-in USB/Wi-Fi connection (ADB) and never roots your phone or unlocks your system.',
+        q: 'Does it require root or void my warranty?',
+        a: 'No. AppDock only uses Android’s standard built-in USB/Wi-Fi connection. It never roots your phone or modifies system partitions.',
       },
       {
-        q: 'Do I need USB Debugging enabled?',
-        a: 'Yes. Turn on Developer Options and USB Debugging (or Wireless Debugging on Android 11+), then tap Allow when your phone asks to trust your PC.',
+        q: 'What if I accidentally disable the wrong app?',
+        a: 'Critical phone apps are locked automatically so you cannot break core features. Any preinstalled app you disable or remove can be turned back on anytime in Recovery (Ctrl+H).',
       },
       {
-        q: 'Can I connect over Wi-Fi?',
-        a: 'Yes. Phones on Android 11 or newer can pair with a 6-digit code and connect over your home Wi-Fi with no cable.',
+        q: 'Can I connect without a USB cable?',
+        a: 'Yes. On Android 11 or newer, you can pair your phone over your home Wi-Fi using a 6-digit pairing code or QR code right inside Settings.',
       },
       {
-        q: 'Can debloating break my phone?',
-        a: 'Removing essential system apps can cause problems on Android. AppDock locks critical system components, protects your active home screen and keyboard, defaults to reversible Disable in Safe Mode, and lets you review every change first.',
+        q: 'Does AppDock collect any of my phone data?',
+        a: 'Never. Everything runs locally on your Windows PC — your app list, icons, and undo history are never uploaded anywhere.',
       },
       {
-        q: 'Can I restore removed apps?',
-        a: 'Built-in system apps that you disable or remove can be restored anytime in Recovery & Undo (Ctrl+H). Uninstalling an app you installed yourself permanently deletes its private data.',
-      },
-      {
-        q: 'Where is my data processed?',
-        a: 'Everything runs on your own computer. Your app list, icons, and undo history stay on your PC with zero tracking.',
-      },
-      {
-        q: 'Which Android versions work?',
-        a: 'Core app management works on Android 8.0 and newer (tested across OPPO, Samsung, Xiaomi, and Pixel). Wi-Fi pairing requires Android 11+; clearing app cache separately requires Android 13+.',
-      },
-      {
-        q: 'Is AppDock free?',
-        a: 'Yes — completely free and open source under MIT & Apache-2.0, with no paid tiers, ads, or accounts.',
+        q: 'Which Android phones are supported?',
+        a: 'AppDock works with Android 8.0 and newer across popular brands like Samsung, OPPO, Xiaomi, Vivo, Realme, OnePlus, and Google Pixel.',
       },
     ],
   },
   footer: {
-    tagline: 'Free, open-source Android app manager and debloater for Windows.',
+    tagline: 'Free Windows app to clean Android bloatware, catch pop-up ads, and manage apps safely.',
     productHeading: 'Product',
     resourcesHeading: 'Resources',
-    legalHeading: 'Legal',
+    legalHeading: 'Open Source',
     links: {
-      features: 'Features',
+      features: 'Why It Helps',
       safety: 'Safety',
       download: 'Download',
-      docs: 'Documentation',
+      docs: 'Setup Guide',
       changelog: 'Changelog',
       releases: 'GitHub Releases',
       github: 'GitHub',
@@ -319,8 +310,25 @@ export const en: SiteCopy = {
       privacy: 'Security Policy',
       contributing: 'Contributing',
     },
+    moreProjectsHeading: 'More Projects',
+    moreProjects: [
+      {
+        name: 'iDock',
+        tag: 'iOS · Windows',
+        description:
+          'High-performance iOS screen mirroring, audio streaming, and remote control for iPhone & iPad on Windows.',
+        url: 'https://github.com/phohoccode/iDock',
+      },
+      {
+        name: 'gravity-quota',
+        tag: 'TUI & CLI · Windows',
+        description:
+          'Terminal UI & CLI tool to monitor usage quotas and manage isolated multi-profile workflows on Windows.',
+        url: 'https://github.com/phohoccode/gravity-quota',
+      },
+    ],
     copyright: '© phohoccode · MIT & Apache-2.0',
-    footerBadge: 'Local-First · No Tracking · Open Source',
+    footerBadge: 'Free · Private · Open Source',
   },
   pwa: {
     installButton: 'Install Web App',
@@ -336,7 +344,7 @@ export const en: SiteCopy = {
     offlineHome: 'Home',
     offlineCachedTitle: 'Available offline',
     offlineHomeDesc: 'Product overview & safety model',
-    offlineDocsDesc: 'USB & Wi-Fi ADB guide and CLI commands',
+    offlineDocsDesc: 'USB & Wi-Fi setup guide',
     offlineChangelogDesc: 'Version history & release notes',
   },
 };

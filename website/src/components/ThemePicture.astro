@@ -27,8 +27,26 @@ const {
 } = Astro.props;
 
 const hasThemePair = Boolean(light && light !== dark);
+const isDev = import.meta.env.DEV;
 
 async function buildVariants(src: ImageMetadata) {
+  if (isDev) {
+    // In dev mode, avoid slow on-the-fly AVIF encoding so screenshots load instantaneously
+    const webp = await getImage({
+      src,
+      width: widths[widths.length - 1] ?? 1440,
+      format: 'webp',
+      quality: 84,
+    });
+    return {
+      avifSrcset: null as string | null,
+      webpSrcset: webp.src,
+      src: webp.src,
+      width: webp.attributes.width,
+      height: webp.attributes.height,
+    };
+  }
+
   const [avifs, webps] = await Promise.all([
     Promise.all(
       widths.map((w) => getImage({ src, width: w, format: 'avif', quality: 78 })),
@@ -53,26 +71,53 @@ const darkSet = await buildVariants(dark);
 const lightSet = hasThemePair && light ? await buildVariants(light) : null;
 ---
 
-<picture
-  data-theme-picture={hasThemePair ? 'true' : undefined}
-  data-dark-avif={hasThemePair ? darkSet.avifSrcset : undefined}
-  data-dark-webp={hasThemePair ? darkSet.webpSrcset : undefined}
-  data-dark-src={hasThemePair ? darkSet.src : undefined}
-  data-light-avif={lightSet?.avifSrcset}
-  data-light-webp={lightSet?.webpSrcset}
-  data-light-src={lightSet?.src}
->
-  <source type="image/avif" srcset={darkSet.avifSrcset} sizes={sizes} />
-  <source type="image/webp" srcset={darkSet.webpSrcset} sizes={sizes} />
-  <img
-    src={darkSet.src}
-    width={darkSet.width}
-    height={darkSet.height}
-    sizes={sizes}
-    alt={alt}
-    loading={loading}
-    decoding={decoding}
-    fetchpriority={fetchpriority}
-    class={className}
-  />
-</picture>
+{hasThemePair && lightSet ? (
+  <>
+    <picture class="screenshot-dark w-full h-full">
+      {darkSet.avifSrcset && <source type="image/avif" srcset={darkSet.avifSrcset} sizes={sizes} />}
+      <source type="image/webp" srcset={darkSet.webpSrcset} sizes={sizes} />
+      <img
+        src={darkSet.src}
+        width={darkSet.width}
+        height={darkSet.height}
+        sizes={sizes}
+        alt={alt}
+        loading={loading}
+        decoding={decoding}
+        fetchpriority={fetchpriority}
+        class={className}
+      />
+    </picture>
+    <picture class="screenshot-light w-full h-full">
+      {lightSet.avifSrcset && <source type="image/avif" srcset={lightSet.avifSrcset} sizes={sizes} />}
+      <source type="image/webp" srcset={lightSet.webpSrcset} sizes={sizes} />
+      <img
+        src={lightSet.src}
+        width={lightSet.width}
+        height={lightSet.height}
+        sizes={sizes}
+        alt={alt}
+        loading={loading}
+        decoding={decoding}
+        fetchpriority={fetchpriority}
+        class={className}
+      />
+    </picture>
+  </>
+) : (
+  <picture class="block w-full h-full">
+    {darkSet.avifSrcset && <source type="image/avif" srcset={darkSet.avifSrcset} sizes={sizes} />}
+    <source type="image/webp" srcset={darkSet.webpSrcset} sizes={sizes} />
+    <img
+      src={darkSet.src}
+      width={darkSet.width}
+      height={darkSet.height}
+      sizes={sizes}
+      alt={alt}
+      loading={loading}
+      decoding={decoding}
+      fetchpriority={fetchpriority}
+      class={className}
+    />
+  </picture>
+)}
