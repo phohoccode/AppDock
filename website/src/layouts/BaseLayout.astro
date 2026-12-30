@@ -163,5 +163,130 @@ const jsonLd = {
         nodes.forEach((n) => io.observe(n));
       })();
     </script>
+
+    <!-- Live GitHub Releases sync (10-min sessionStorage cache, zero rebuild needed, offline-safe) -->
+    <script is:inline>
+      (() => {
+        const CACHE_KEY = 'appdock-live-release-v1';
+        const CACHE_TTL_MS = 10 * 60 * 1000;
+        const ALLOWED_PREFIX = 'https://github.com/phohoccode/AppDock/';
+
+        const isSafeUrl = (u) => typeof u === 'string' && u.startsWith(ALLOWED_PREFIX);
+        const fmtBytes = (b) => {
+          if (!Number.isFinite(b) || b <= 0) return '—';
+          const mb = b / (1024 * 1024);
+          return mb >= 1 ? `${mb.toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`;
+        };
+
+        const applyRelease = (rel) => {
+          if (!rel || !rel.tagName) return;
+          document.querySelectorAll('[data-release-tag]').forEach((el) => {
+            el.textContent = rel.tagName;
+          });
+          if (rel.publishedAt) {
+            document.querySelectorAll('[data-release-date]').forEach((el) => {
+              el.textContent = `· ${rel.publishedAt}`;
+            });
+          }
+          if (isSafeUrl(rel.releaseUrl)) {
+            document.querySelectorAll('[data-release-url]').forEach((el) => {
+              el.setAttribute('href', rel.releaseUrl);
+            });
+          }
+
+          const byKind = {
+            installer: rel.installer,
+            portable: rel.portable,
+            singleFile: rel.singleFile,
+          };
+          Object.entries(byKind).forEach(([kind, asset]) => {
+            if (!asset || !isSafeUrl(asset.url)) return;
+            const sizeEl = document.querySelector(`[data-release-size="${kind}"]`);
+            if (sizeEl && asset.size) sizeEl.textContent = asset.size;
+            const linkEl = document.querySelector(`[data-release-link="${kind}"]`);
+            if (linkEl) {
+              linkEl.setAttribute('href', asset.url);
+              const prefix = linkEl.getAttribute('data-download-prefix') || '';
+              const labelEl = linkEl.querySelector(`[data-release-btn-label="${kind}"]`);
+              if (labelEl && prefix) labelEl.textContent = `${prefix} ${rel.tagName}`;
+            }
+          });
+
+          const primary = rel.installer || rel.portable || rel.singleFile;
+          if (primary && primary.size) {
+            document.querySelectorAll('[data-release-primary-size]').forEach((el) => {
+              el.textContent = `· ${primary.size}`;
+            });
+          }
+
+          // If a newer release arrived after static build, swap stale build-time SHA-256 for live SHA256SUMS.txt link
+          const staticBox = document.querySelector('[data-release-checksum-box]');
+          const liveBox = document.querySelector('[data-release-checksum-live]');
+          if (staticBox && liveBox) {
+            const buildTag = staticBox.getAttribute('data-build-tag');
+            if (buildTag && buildTag !== rel.tagName) {
+              staticBox.setAttribute('hidden', '');
+              liveBox.removeAttribute('hidden');
+              const sumLink = liveBox.querySelector('[data-release-checksum-link]');
+              const target = isSafeUrl(rel.checksumsUrl)
+                ? rel.checksumsUrl
+                : isSafeUrl(rel.releaseUrl)
+                  ? rel.releaseUrl
+                  : null;
+              if (sumLink && target) sumLink.setAttribute('href', target);
+            }
+          }
+        };
+
+        try {
+          const cachedRaw = sessionStorage.getItem(CACHE_KEY);
+          if (cachedRaw) {
+            const cached = JSON.parse(cachedRaw);
+            if (cached && cached.ts && Date.now() - cached.ts < CACHE_TTL_MS && cached.data) {
+              applyRelease(cached.data);
+              return;
+            }
+          }
+        } catch {}
+
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+
+        const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timer = ctrl ? setTimeout(() => ctrl.abort(), 4500) : null;
+        fetch('https://api.github.com/repos/phohoccode/AppDock/releases/latest', {
+          headers: { Accept: 'application/vnd.github+json' },
+          signal: ctrl ? ctrl.signal : undefined,
+        })
+          .then((res) => (res.ok ? res.json() : null))
+          .then((data) => {
+            if (timer) clearTimeout(timer);
+            if (!data || !data.tag_name) return;
+            const assets = Array.isArray(data.assets) ? data.assets : [];
+            const pick = (fn) => {
+              const a = assets.find(fn);
+              return a && isSafeUrl(a.browser_download_url)
+                ? { url: a.browser_download_url, size: fmtBytes(a.size) }
+                : null;
+            };
+            const sums = assets.find((a) => /sha256sums/i.test(a.name || ''));
+            const parsed = {
+              tagName: String(data.tag_name),
+              publishedAt: typeof data.published_at === 'string' ? data.published_at.slice(0, 10) : null,
+              releaseUrl: isSafeUrl(data.html_url) ? data.html_url : null,
+              checksumsUrl: sums && isSafeUrl(sums.browser_download_url) ? sums.browser_download_url : null,
+              installer: pick((a) => /\.msi$/i.test(a.name) || /(setup|installer).*\.exe$/i.test(a.name)),
+              portable: pick((a) => /windows/i.test(a.name) && /\.zip$/i.test(a.name)),
+              singleFile: pick((a) => /\.exe$/i.test(a.name) && !/(setup|installer)/i.test(a.name) && !/cli/i.test(a.name)),
+            };
+            applyRelease(parsed);
+            try {
+              sessionStorage.setItem(CACHE_KEY, JSON.stringify({ ts: Date.now(), data: parsed }));
+            } catch {}
+          })
+          .catch(() => {
+            if (timer) clearTimeout(timer);
+          });
+      })();
+    </script>
   </body>
 </html>

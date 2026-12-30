@@ -135,6 +135,7 @@ const primaryChecksumAsset = release.installer ?? release.portableZip ?? release
           const isReady = Boolean(card.asset);
           return (
             <article
+              data-release-card={card.kind}
               class="rounded-[var(--radius-card)] bg-[var(--surface)] border border-[var(--border)] p-6 sm:p-7 flex flex-col justify-between transition-colors reveal-scale"
               style={`${card.recommended ? 'border-color: var(--accent); ' : ''}--reveal-delay: ${idx * 100}ms;`}
             >
@@ -158,7 +159,7 @@ const primaryChecksumAsset = release.installer ?? release.portableZip ?? release
                   {card.subtitle}
                 </p>
 
-                <div class="mt-4 text-[13.5px] font-mono-code font-medium text-[var(--text-secondary)]">
+                <div data-release-size={card.kind} class="mt-4 text-[13.5px] font-mono-code font-medium text-[var(--text-secondary)]">
                   {card.asset ? card.asset.sizeFormatted : '—'}
                 </div>
 
@@ -179,6 +180,8 @@ const primaryChecksumAsset = release.installer ?? release.portableZip ?? release
                 {card.asset ? (
                   <a
                     href={card.asset.downloadUrl}
+                    data-release-link={card.kind}
+                    data-download-prefix={copy.downloadPrefix}
                     class={`h-11 w-full px-4 rounded-[var(--radius-control)] text-[14.5px] font-semibold inline-flex items-center justify-center gap-2 transition-colors no-underline ${
                       card.recommended
                         ? 'bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)]'
@@ -190,7 +193,7 @@ const primaryChecksumAsset = release.installer ?? release.portableZip ?? release
                       <polyline points="7 10 12 15 17 10" />
                       <line x1="12" x2="12" y1="15" y2="3" />
                     </svg>
-                    <span>{`${copy.downloadPrefix} ${release.tagName}`}</span>
+                    <span data-release-btn-label={card.kind}>{`${copy.downloadPrefix} ${release.tagName}`}</span>
                   </a>
                 ) : (
                   <span
@@ -261,16 +264,16 @@ const primaryChecksumAsset = release.installer ?? release.portableZip ?? release
               <span class="inline-flex items-center px-2.5 py-0.5 rounded-[var(--radius-control)] bg-[var(--accent-soft)] text-[var(--accent-text)] font-semibold text-[12px]">
                 {copy.stableBadge}
               </span>
-              <span class="font-mono-code font-semibold text-[var(--text)]">
+              <span data-release-tag class="font-mono-code font-semibold text-[var(--text)]">
                 {release.tagName}
               </span>
               {release.publishedAt && (
-                <span class="font-mono-code text-[var(--text-muted)]">
+                <span data-release-date class="font-mono-code text-[var(--text-muted)]">
                   · {release.publishedAt}
                 </span>
               )}
               {primaryChecksumAsset && (
-                <span class="font-mono-code text-[var(--text-muted)]">
+                <span data-release-primary-size class="font-mono-code text-[var(--text-muted)]">
                   · {primaryChecksumAsset.sizeFormatted}
                 </span>
               )}
@@ -292,6 +295,7 @@ const primaryChecksumAsset = release.installer ?? release.portableZip ?? release
             </a>
             <a
               href={release.releaseUrl}
+              data-release-url
               target="_blank"
               rel="noopener noreferrer"
               class="inline-flex items-center gap-1.5 text-[13.5px] font-medium text-[var(--accent-text)] hover:underline"
@@ -319,7 +323,11 @@ const primaryChecksumAsset = release.installer ?? release.portableZip ?? release
 
         <div class="mt-4 pt-4 border-t border-[var(--border)] grid grid-cols-1 lg:grid-cols-2 gap-5">
           {primaryChecksumAsset?.sha256 && (
-            <div class="rounded-[10px] border border-[var(--border)] bg-[var(--surface-subtle)] p-4">
+            <div
+              data-release-checksum-box
+              data-build-tag={release.tagName}
+              class="rounded-[10px] border border-[var(--border)] bg-[var(--surface-subtle)] p-4"
+            >
               <div class="flex items-center justify-between gap-3">
                 <span class="text-[12px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]">
                   {copy.checksumLabel} ({primaryChecksumAsset.name})
@@ -336,6 +344,30 @@ const primaryChecksumAsset = release.installer ?? release.portableZip ?? release
               </code>
             </div>
           )}
+          <div
+            data-release-checksum-live
+            hidden
+            class="rounded-[10px] border border-[var(--border)] bg-[var(--surface-subtle)] p-4 flex flex-col justify-between gap-2"
+          >
+            <span class="text-[12px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]">
+              {copy.checksumLabel}
+            </span>
+            <p class="text-[13px] text-[var(--text-secondary)]">
+              {locale === 'vi'
+                ? 'Tải tệp SHA256SUMS.txt trực tiếp từ trang phát hành GitHub mới nhất để đối chiếu mã băm.'
+                : 'Download SHA256SUMS.txt directly from the latest GitHub Release to verify checksums.'}
+            </p>
+            <a
+              data-release-checksum-link
+              href={release.checksumsUrl ?? release.releaseUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              class="inline-flex items-center gap-1.5 text-[13px] font-medium text-[var(--accent-text)] hover:underline"
+            >
+              <span>SHA256SUMS.txt</span>
+              <span aria-hidden="true">↗</span>
+            </a>
+          </div>
 
           <div class="rounded-[10px] border border-[var(--border)] bg-[var(--surface-subtle)] p-4">
             <div class="flex items-center justify-between gap-3">

@@ -23,7 +23,7 @@ const homeHref = localizedPath(locale, '/');
         <a href={homeHref} class="inline-flex items-center gap-2.5 text-[var(--text)] no-underline">
           <Image src={logoImg} alt="AppDock logo" width={56} height={56} class="w-7 h-7 rounded-[7px]" />
           <span class="font-display text-[17px] font-bold tracking-[-0.02em]">AppDock</span>
-          <span class="text-[12px] font-mono-code text-[var(--text-muted)]">v{version}</span>
+          <span data-release-tag class="text-[12px] font-mono-code text-[var(--text-muted)]">v{version}</span>
         </a>
         <p class="mt-4 max-w-xs text-[14.5px] leading-[1.65] text-[var(--text-muted)]">
           {copy.tagline}
