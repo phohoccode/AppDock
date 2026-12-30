@@ -10,7 +10,7 @@ Diagnose what slows down your phone, safely disable preinstalled bloatware, catc
 
 [![CI](https://github.com/phohoccode/AppDock/actions/workflows/ci.yml/badge.svg)](https://github.com/phohoccode/AppDock/actions/workflows/ci.yml)
 [![Release](https://github.com/phohoccode/AppDock/actions/workflows/release.yml/badge.svg)](https://github.com/phohoccode/AppDock/releases)
-[![Version](https://img.shields.io/badge/Release-v1.0.0-2563eb.svg)](https://github.com/phohoccode/AppDock/releases/tag/v1.0.0)
+[![Version](https://img.shields.io/badge/Release-v1.1.0-2563eb.svg)](https://github.com/phohoccode/AppDock/releases/tag/v1.1.0)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE-MIT)
 [![Rust 1.89+](https://img.shields.io/badge/Rust-1.89%2B-orange.svg)](rust-toolchain.toml)
 [![Stack: Tauri v2 + React 19](https://img.shields.io/badge/Desktop-Tauri%20v2%20%2B%20React%2019-24c8db.svg)](ui/package.json)
@@ -29,7 +29,7 @@ Diagnose what slows down your phone, safely disable preinstalled bloatware, catc
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshot-apps-dark.png" />
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/screenshot-apps-light.png" />
-    <img src="docs/assets/screenshot-apps-light.png" alt="AppDock v1.0.0 — Modern Native Desktop Workspace" width="100%" />
+    <img src="docs/assets/screenshot-apps-light.png" alt="AppDock v1.1.0 — Modern Native Desktop Workspace" width="100%" />
   </picture>
 </p>
 
@@ -113,8 +113,8 @@ Diagnose what slows down your phone, safely disable preinstalled bloatware, catc
 
 ## Quick Start
 
-### Option 1 — Portable Windows Release (`v1.0.0`)
-1. Download `AppDock-v1.0.0-windows-x86_64.zip` from [GitHub Releases](https://github.com/phohoccode/AppDock/releases/tag/v1.0.0) and verify `SHA256SUMS.txt`.
+### Option 1 — Portable Windows Release (`v1.1.0`)
+1. Download `AppDock-v1.1.0-windows-x86_64.zip` from [GitHub Releases](https://github.com/phohoccode/AppDock/releases/tag/v1.1.0) and verify `SHA256SUMS.txt`.
 2. Ensure [Android SDK Platform Tools (`adb`)](https://developer.android.com/tools/releases/platform-tools) are installed (`PATH` or Android Studio default SDK path).
 3. Extract and launch `appdock-desktop.exe` (requires Microsoft Edge WebView2 Runtime, preinstalled on Windows 11 and modern Windows 10).
 
