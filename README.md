@@ -10,7 +10,7 @@ Diagnose what slows down your phone, safely disable preinstalled bloatware, catc
 
 [![CI](https://github.com/phohoccode/AppDock/actions/workflows/ci.yml/badge.svg)](https://github.com/phohoccode/AppDock/actions/workflows/ci.yml)
 [![Release](https://github.com/phohoccode/AppDock/actions/workflows/release.yml/badge.svg)](https://github.com/phohoccode/AppDock/releases)
-[![Version](https://img.shields.io/badge/Release-v1.2.0-2563eb.svg)](https://github.com/phohoccode/AppDock/releases/tag/v1.2.0)
+[![Version](https://img.shields.io/badge/Release-v1.3.0-2563eb.svg)](https://github.com/phohoccode/AppDock/releases/tag/v1.3.0)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE-MIT)
 [![Rust 1.89+](https://img.shields.io/badge/Rust-1.89%2B-orange.svg)](rust-toolchain.toml)
 [![Stack: Tauri v2 + React 19](https://img.shields.io/badge/Desktop-Tauri%20v2%20%2B%20React%2019-24c8db.svg)](ui/package.json)
@@ -29,7 +29,7 @@ Diagnose what slows down your phone, safely disable preinstalled bloatware, catc
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshot-apps-dark.png" />
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/screenshot-apps-light.png" />
-    <img src="docs/assets/screenshot-apps-light.png" alt="AppDock v1.2.0 — Modern Native Desktop Workspace" width="100%" />
+    <img src="docs/assets/screenshot-apps-light.png" alt="AppDock v1.3.0 — Modern Native Desktop Workspace" width="100%" />
   </picture>
 </p>
 
@@ -84,8 +84,8 @@ Diagnose what slows down your phone, safely disable preinstalled bloatware, catc
 - **Virtualized package table & Partial APK Extractor** (`@tanstack/react-virtual`) with real Android display labels and `.png`/`.webp` icons — even for large `100–300+ MiB` APKs via bounded on-device `unzip -p` streaming without downloading full APKs — served through a strict `appdock-icon://` protocol and cached in SQLite LRU (`50 MiB / 1,000 icons`).
 - **Unified `Ctrl+K` Omni-Command bar & Facet Tree:** Instant diacritics-aware search, Vietnamese-layout-safe global shortcuts (`Ctrl+1/2/3`, `Ctrl+I`, `Ctrl+H`, `Ctrl+\`, `Ctrl+R`), Quick Views (`All`, `Home Screen`, `Safe to Clean`), Application Type, Status, and Safety Classification facets with inline **Reset**, plus an automatic **Filters** popover when the sidebar is collapsed or narrow (`< 900px`).
 - **Safe Tri-State Select All & Floating Batch Bar:** One-click Select All across visible filtered apps automatically skips Protected and Unsafe packages; clear all with a single click from mixed or full states.
-- **2-Tab App Inspector (`Overview` & `Permissions & Data`):** Plain-language safety notes, install source, APK/storage breakdown, **Dependency & Coupling Analyzer** (`ConfirmedDependency` / `PotentialDependency` / `Unknown` — treating `sharedUserId` strictly as potential coupling), **Tamed Mode** (`Gentle` / `Balanced` / `Aggressive` with exact pre-tame baseline preservation & drift-aware **Untame**), **Clear Cache** (Android 13+ `--cache-only`), safety-gated **Clear Data**, standalone **Allow Restricted Settings** (Android 13+ opt-in with security warning), **Restrict Background**, toggleable **Runtime Permissions**, plus standalone **Open**, **Force Stop**, **Export APK**, and **App Info** actions.
-- **Direct & Drag-and-Drop APK Installation:** Drop or pick `.apk`, multi-`.apk`, `.apks`, `.xapk`, or `.apkm` bundles with Zip-Slip, ZIP-bomb, header consistency, duplicate-split, and `AndroidManifest.xml` checks plus cooperative cancellation.
+- **2-Tab App Inspector (`Overview` & `Permissions & Data`):** Plain-language safety notes, install source, APK/storage breakdown, **Samsung Deep Sleep (`enabled=4`) advisory** with 1-click **Open App Settings**, **Dependency & Coupling Analyzer** (`ConfirmedDependency` / `PotentialDependency` / `Unknown` — treating `sharedUserId` strictly as potential coupling), **Activity Limits** (`Gentle` / `Balanced` / `Aggressive` with exact pre-tame baseline preservation & drift-aware restore), **Clear Cache** (Android 13+ `--cache-only`, 120s timeout), safety-gated **Clear Data** (120s timeout), standalone **Allow Restricted Settings** (Android 13+ opt-in with security warning), **Restrict Background**, toggleable **Runtime Permissions**, plus standalone **Open**, **Force Stop**, **Export APK**, and **App Info** actions.
+- **Pre-Install Checked Direct & Drag-and-Drop APK Installation:** Drop or pick `.apk`, multi-`.apk`, `.apks`, `.xapk`, or `.apkm` bundles with Zip-Slip, ZIP-bomb, header consistency, duplicate-split, and local `AndroidManifest.xml` / `.xapk` version inspection before transferring bytes over ADB — installs new apps immediately and opens a version-comparison confirmation dialog (`Update` / `Reinstall` / `Downgrade` warning) when the app is already installed.
 - **OTA Re-enable Guard & Pre/Post-OTA Lifecycle:** Detects when a system update silently re-enables previously disabled bloatware, supports capturing a **Pre-OTA Checkpoint** to temporarily restore critical/all system packages, and re-validates **Post-OTA Re-apply** through a brand-new sealed `SafetyEngine` plan.
 
 ### Recovery & Undo (`Ctrl+H`)
@@ -103,7 +103,7 @@ Diagnose what slows down your phone, safely disable preinstalled bloatware, catc
 
 ### Settings & Connectivity
 - **Supported Android Form Factors:** Automatically detects **Android Phone**, **Tablet**, **Android TV**, **Google TV**, and **Android TV Box** from system properties, hardware features, and launcher capabilities (falling back to `Unknown` when evidence is insufficient), with dual-category `LAUNCHER` + `LEANBACK_LAUNCHER` app scanning & launching, a dedicated TV Safety Engine (protecting TV Settings, Bluetooth remotes, TV Input Framework / HDMI, Setup Wizard, and Google Play Services), an `Apache-2.0` TV catalog (Sony, TCL, Xiaomi TV / Mi Box, Chromecast with Google TV, Nvidia Shield, Philips Android TV, and common TV Boxes), and capability-aware UI (AC Power vs. Battery, Private DNS checks).
-- **Appearance & Safety Mode:** `System` / `Light` / `Dark` themes, **English & Tiếng Việt**, and `Safe Mode` (prefers reversible `Disable` for system apps) vs. `Expert Mode` (never bypasses core locks).
+- **Appearance, Text Size & Safety Mode:** `System` / `Light` / `Dark` themes, self-hosted offline **IBM Plex** typography with 3-level **Text Size** (`Standard` / `Medium` / `Large`), **English & Tiếng Việt**, and `Safe Mode` (prefers reversible `Disable` for system apps) vs. `Expert Mode` (never bypasses core locks).
 - **USB, Wi-Fi & QR Code Pairing:** Multi-device deduplication by `ro.serialno`, live `track-devices-l` hotplug, multi-user profile switching, TCP/IP ADB over `5555` or any custom port, passive mDNS LAN discovery, Android 11+ 6-digit Wireless Debugging pairing, and **QR Code Pairing** (for camera-equipped devices).
 - **App Descriptions Database:** Built-in clean-room `Apache-2.0` dictionary (`412` baseline + `43` dedicated Android TV / Google TV reference entries) with optional opt-in **UAD-NG** (`GPL-3.0`, `5,400+` reference entries) — reference only, never disables apps automatically.
 - **User-Initiated Update Checker:** Checks GitHub Releases only when clicked (never downloads or runs installers automatically).
@@ -118,8 +118,8 @@ Diagnose what slows down your phone, safely disable preinstalled bloatware, catc
 
 ## Quick Start
 
-### Option 1 — Portable Windows Release (`v1.2.0`)
-1. Download `AppDock-v1.2.0-windows-x86_64.zip` from [GitHub Releases](https://github.com/phohoccode/AppDock/releases/tag/v1.2.0) and verify `SHA256SUMS.txt`.
+### Option 1 — Portable Windows Release (`v1.3.0`)
+1. Download `AppDock-v1.3.0-windows-x86_64.zip` from [GitHub Releases](https://github.com/phohoccode/AppDock/releases/tag/v1.3.0) and verify `SHA256SUMS.txt`.
 2. Ensure [Android SDK Platform Tools (`adb`)](https://developer.android.com/tools/releases/platform-tools) are installed (`PATH` or Android Studio default SDK path).
 3. Extract and launch `appdock-desktop.exe` (requires Microsoft Edge WebView2 Runtime, preinstalled on Windows 11 and modern Windows 10).
 

@@ -4,23 +4,25 @@
 
 ### Option A: Build from Source (Windows, Linux, macOS)
 
-Prerequisites: Rust `1.89+` (Edition 2024) and [Android SDK Platform Tools (`adb`)](https://developer.android.com/tools/releases/platform-tools).
+Prerequisites: Rust `1.89+` (Edition 2024), Node.js `20+`, and [Android SDK Platform Tools (`adb`)](https://developer.android.com/tools/releases/platform-tools).
 
 ```bash
 git clone https://github.com/phohoccode/AppDock.git
 cd AppDock
-cargo build --release --locked -p appdock-gui -p appdock-cli
+npm --prefix ui ci
+npm --prefix ui run build
+cargo build --release --locked -p appdock-desktop -p appdock-cli
 ```
 
-Binaries are written to `target/release/appdock` (`.exe` on Windows) and `target/release/appdock-cli`.
+Binaries are written to `target/release/appdock-desktop` (`.exe` on Windows) and `target/release/appdock-cli`.
 
 ### Option B: Portable Archive (Windows `x86_64`)
 
-When running a portable release archive (`AppDock-v1.0.0-windows-x86_64.zip`):
+When running a portable release archive (`AppDock-v1.3.0-windows-x86_64.zip`):
 
 1. Verify the archive SHA-256 checksum against `SHA256SUMS.txt`:
    ```powershell
-   Get-FileHash .\AppDock-v1.0.0-windows-x86_64.zip -Algorithm SHA256
+   Get-FileHash .\AppDock-v1.3.0-windows-x86_64.zip -Algorithm SHA256
    ```
 2. Extract to any writable folder (for example `C:\Tools\AppDock\`). No installer or administrator rights are required.
 3. Ensure **Android Platform Tools (`adb.exe`)** is available via one of:
@@ -43,18 +45,22 @@ When running a portable release archive (`AppDock-v1.0.0-windows-x86_64.zip`):
    - **OPPO / ColorOS:** Make sure USB connection mode is set to **File Transfer (Android Auto)** rather than *Charging only* or *MIDI* (otherwise ColorOS hides the ADB interface). If installing APKs via ADB is blocked, enable **Disable permission monitoring** near the bottom of Developer Options.
    - **Xiaomi / MIUI / HyperOS:** If installing APKs via ADB is blocked, enable **Install via USB** in Developer Options.
 3. Connect the phone and accept the **Allow USB debugging** RSA prompt on the phone screen.
-4. **Optional Wireless Debugging (Android 11+):** Enable **Wireless debugging** in Developer Options, open **AppDock → Settings → Wireless Connection**, enter the **Pair** endpoint + 6-digit code (once), then connect using the Wireless Debugging IP:Port. You can unplug the USB cable once connected over Wi-Fi.
+4. **Optional Wireless Debugging (Android 11+):** Enable **Wireless debugging** in Developer Options, open **AppDock → Settings → Wireless & QR**, and either scan the **QR Code** (recommended on Android 11+ phones), click **Find Phone on Wi-Fi** (passive mDNS discovery for previously paired devices), or expand **Manual / Android TV** to pair with a 6-digit code or connect directly via `IP:Port`. You can unplug the USB cable once connected over Wi-Fi.
 
 ---
 
 ## 3. Desktop GUI Workflows
 
-AppDock is organized into 4 workspaces in the left sidebar:
+AppDock is organized into 3 primary tabs plus the Recovery drawer (`Ctrl+H`) in the left Icon Rail:
 
-- **Apps:** Unified app list with search, quick segments (`All`, `Safe to Clean`, `User`, `System`, `Disabled`), optional `Filters`, Hybrid App Icons (`30×30` in list, `44×44` in Inspector), and the collapsible right-hand Inspector.
-- **Recovery:** Removed System Apps browser, Saved States (Snapshots) diff & restore, Recent Activity undo, and offline Emergency Recovery Script export (`.bat` / `.sh`).
-- **Profiles:** Save and apply portable `.appdock-profile.json` cleanup profiles across devices with automatic compatibility warnings and Safety Engine revalidation.
-- **Settings:** Light/Dark theme, English/Tiếng Việt language, Safe/Expert Mode, Wireless Connection, App Recognition Database (clean-room + optional UAD-NG), and collapsible **Diagnostics** (ADB server info, scan timing, and `Clear Icon Cache`).
+- **Apps:** Unified app list with `Ctrl+K` quick commands, Facet Tree (`All`, `Home Screen`, `Safe to Clean`, Type, Status, Safety Classification), Hybrid App Icons + Partial APK Extractor, and the collapsible 2-tab Inspector (`Overview` & `Permissions & Data`, `Ctrl+I`).
+- **System:** Speed & RAM (Smart Lag Doctor, Top RAM Apps, OEM Smart Assistant, Multi-Profile Audit, Android TV Launcher Wizard), Device Vitals & Post-Debloat Health Check, Live Pop-up Ad Watcher, and Private DNS / Animation Speed tweaks.
+- **Settings:** Light/Dark/System theme, 3-level **Text Size** (`Standard` / `Medium` / `Large`), English/Tiếng Việt language, Safe/Expert Mode, Wireless & QR connection, App Descriptions Database (clean-room + optional UAD-NG), and user-initiated Software Updates.
+- **Recovery & Undo (`Ctrl+H`):** Removed System Apps restore, Pre-OTA Checkpoint & Post-OTA Re-apply, Smart Rollback binary-search Culprit Finder, Recent Activity undo, and offline Emergency Recovery Script export (`.bat` / `.sh`).
+
+### Activity Limits (Tamed Mode) & Samsung Deep Sleep
+- Inside any non-protected app's **Permissions & Data** tab, **Activity Limits** lets you restrict background behavior (`Gentle`, `Balanced`, `Aggressive`) without disabling or uninstalling the app. AppDock stores the app's exact pre-tame `AppOps`, runtime permissions, and standby bucket in SQLite so **Restore Normal** reverts to the app's original configuration.
+- On Samsung One UI, apps auto-disabled by **Deep Sleeping Apps** (`enabled=4` / `lastDisabledCaller: auto_disabler`) cannot be enabled via non-root ADB `pm enable`. AppDock detects Deep Sleep automatically, shows an advisory banner in the Inspector and a **Deep Sleep** badge if enable is attempted, and provides a 1-click **Open App Settings** button on the device.
 
 ### Safe Cleanup Workflow
 1. Verify the top bar shows the intended **Device** and **Android User/Profile** (e.g. `User 0` vs Work Profile).
@@ -65,8 +71,8 @@ AppDock is organized into 4 workspaces in the left sidebar:
 6. Carefully check every line in the **Review Changes** confirmation sheet (target device, Android user, effective action, reversibility, and skipped protected items), check any required acknowledgments, and click **Apply Changes**.
 
 ### APK & Split APK Install / Export
-- **Install:** Click **+ Install APK** in the top bar and pick one `.apk`, multiple split `.apk` files, or a `.apks` / `.xapk` / `.apkm` bundle. AppDock checks ZIP header consistency, Zip-Slip paths, ZIP-bomb ratios, duplicate splits, and binary `AndroidManifest.xml` before staging.
-- **Export:** Select any installed app and click **Export APK** in the Inspector (or **Technical Details → Export Split Folder...**).
+- **Install (with Pre-Install Version Check):** Click **+ Install APK** in the top bar (or drag & drop files onto the window) and pick one `.apk`, multiple split `.apk` files, or a `.apks` / `.xapk` / `.apkm` bundle. AppDock checks ZIP header consistency, Zip-Slip paths, ZIP-bomb ratios, duplicate splits, and binary `AndroidManifest.xml` locally before staging. New apps install immediately; if the package is already installed on the selected device/profile, AppDock shows a version-comparison confirmation dialog (`Update`, `Reinstall`, or `Downgrade` warning with `-d` opt-in).
+- **Export:** Select any installed app and click **Export APK** in the Inspector (or **More Actions → Export Split Folder**).
 
 ### Hybrid App Icons & Cache
 - AppDock renders instant pastel category/monogram squircles immediately (`0 ms`), then lazily pulls raster `.png`/`.webp` launcher icons from `base.apk` for visible rows (`<= 25 MB` over Wi-Fi, `<= 60 MB` over USB, max 2 concurrent pulls) and caches `64×64` PNGs in SQLite LRU (`50 MB / 1,000 icons`).

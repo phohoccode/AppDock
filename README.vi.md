@@ -10,7 +10,7 @@ Tìm nguyên nhân làm máy chậm, tắt/gỡ bloatware cài sẵn, bắt ứn
 
 [![CI](https://github.com/phohoccode/AppDock/actions/workflows/ci.yml/badge.svg)](https://github.com/phohoccode/AppDock/actions/workflows/ci.yml)
 [![Release](https://github.com/phohoccode/AppDock/actions/workflows/release.yml/badge.svg)](https://github.com/phohoccode/AppDock/releases)
-[![Phiên bản](https://img.shields.io/badge/Release-v1.2.0-2563eb.svg)](https://github.com/phohoccode/AppDock/releases/tag/v1.2.0)
+[![Phiên bản](https://img.shields.io/badge/Release-v1.3.0-2563eb.svg)](https://github.com/phohoccode/AppDock/releases/tag/v1.3.0)
 [![Giấy phép: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE-MIT)
 [![Rust 1.89+](https://img.shields.io/badge/Rust-1.89%2B-orange.svg)](rust-toolchain.toml)
 [![Stack: Tauri v2 + React 19](https://img.shields.io/badge/Desktop-Tauri%20v2%20%2B%20React%2019-24c8db.svg)](ui/package.json)
@@ -29,7 +29,7 @@ Tìm nguyên nhân làm máy chậm, tắt/gỡ bloatware cài sẵn, bắt ứn
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshot-apps-dark.png" />
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/screenshot-apps-light.png" />
-    <img src="docs/assets/screenshot-apps-light.png" alt="AppDock v1.2.0 — Giao diện Desktop hiện đại" width="100%" />
+    <img src="docs/assets/screenshot-apps-light.png" alt="AppDock v1.3.0 — Giao diện Desktop hiện đại" width="100%" />
   </picture>
 </p>
 
@@ -84,8 +84,8 @@ Tìm nguyên nhân làm máy chậm, tắt/gỡ bloatware cài sẵn, bắt ứn
 - **Bảng ảo hóa & Trích xuất từng phần APK lớn** (`@tanstack/react-virtual`): tự đọc tên hiển thị thật và biểu tượng `.png`/`.webp` ngay cả với APK nặng `100–300+ MiB` qua luồng `unzip -p` an toàn mà không cần tải toàn bộ APK, hiển thị qua giao thức nội bộ `appdock-icon://` kèm bộ nhớ đệm SQLite LRU (`50 MiB / 1.000 icon`).
 - **Tìm kiếm tiếng Việt không dấu (`Ctrl+K`) & Cây lọc nhanh:** Hỗ trợ đầy đủ phím tắt toàn cục (`Ctrl+1/2/3`, `Ctrl+I`, `Ctrl+H`, `Ctrl+\`, `Ctrl+R`) tương thích bộ gõ tiếng Việt, gồm 3 mục xem nhanh (`Tất cả`, `Màn hình chính`, `Nên dọn`), lọc theo Loại ứng dụng, Trạng thái, Phân loại an toàn kèm nút **Đặt lại** nhanh, và tự hiện popup **Bộ lọc** khi thu gọn cây bên trái hoặc cửa sổ nhỏ (`< 900px`).
 - **Checkbox Chọn tất cả 3 trạng thái & Thanh thao tác nổi:** Chọn nhanh toàn bộ ứng dụng đang hiển thị trong khi **tự động bỏ qua** ứng dụng Được bảo vệ và Không an toàn; bấm lại một lần để bỏ chọn toàn bộ.
-- **Bảng chi tiết 2 tab (`Tổng quan` & `Quyền & Dữ liệu`):** Giải thích chức năng dễ hiểu, nguồn cài đặt, dung lượng APK/dữ liệu, **Phân tích phụ thuộc & liên kết** (`Xác nhận` / `Tiềm ẩn` / `Chưa rõ` — không coi `sharedUserId` là phụ thuộc trực tiếp), **Chế độ Thuần hóa (`Nhẹ` / `Cân bằng` / `Mạnh`)** lưu chính xác baseline trước khi thuần hóa để **Gỡ thuần hóa (`Untame`)** không mất cấu hình gốc, **Xóa bộ nhớ tạm** (Android 13+), **Xóa dữ liệu** (có xác nhận bắt buộc), nút **Cài đặt bị hạn chế...** độc lập (Android 13+ kèm cảnh báo bảo mật), **Chặn chạy ngầm**, bật/tắt **Quyền Runtime**, cùng 4 nút thao tác độc lập **Mở**, **Buộc dừng**, **Xuất APK** và **Cài đặt máy**.
-- **Cài đặt APK & Kéo-thả trực tiếp:** Chọn hoặc kéo thả tệp `.apk`, nhiều tệp `.apk`, `.apks`, `.xapk`, `.apkm` vào cửa sổ ứng dụng — kiểm tra chống Zip-Slip, ZIP-bomb, `AndroidManifest.xml` và hỗ trợ nút Dừng khi đang cài.
+- **Bảng chi tiết 2 tab (`Tổng quan` & `Quyền & Dữ liệu`):** Giải thích chức năng dễ hiểu, nguồn cài đặt, dung lượng APK/dữ liệu, **nhận diện chế độ Nghỉ sâu Samsung (`enabled=4`)** kèm nút mở nhanh Cài đặt app trên máy, **Phân tích phụ thuộc & liên kết** (`Xác nhận` / `Tiềm ẩn` / `Chưa rõ` — không coi `sharedUserId` là phụ thuộc trực tiếp), **Giới hạn hoạt động (`Nhẹ` / `Vừa` / `Tối đa`)** lưu chính xác baseline trước khi áp dụng để **Khôi phục bình thường** không mất cấu hình gốc, **Xóa bộ nhớ tạm** (Android 13+, timeout 120s), **Xóa dữ liệu** (có xác nhận bắt buộc, timeout 120s), nút **Cài đặt bị hạn chế** độc lập (Android 13+ kèm cảnh báo bảo mật), **Chặn chạy ngầm**, bật/tắt **Quyền truy cập**, cùng 4 nút thao tác độc lập **Mở**, **Buộc dừng**, **Xuất APK** và **Cài đặt máy**.
+- **Cài đặt APK & Kéo-thả có kiểm tra trùng trước khi đẩy file:** Chọn hoặc kéo thả tệp `.apk`, nhiều tệp `.apk`, `.apks`, `.xapk`, `.apkm` vào cửa sổ — kiểm tra chống Zip-Slip, ZIP-bomb và đọc sẵn phiên bản cục bộ trước khi gửi qua ADB; app chưa cài sẽ cài ngay, còn app đã có sẽ mở hộp thoại so sánh phiên bản (**Cập nhật** / **Cài lại** / cảnh báo **Hạ phiên bản** kèm cờ `-d`).
 - **Phát hiện app bị bật lại sau cập nhật (OTA Guard) & Vòng đời Pre/Post-OTA:** Cảnh báo khi bản cập nhật hệ thống âm thầm bật lại ứng dụng bạn từng tắt, hỗ trợ chụp **Pre-OTA Checkpoint** để khôi phục tạm trước khi cập nhật và kiểm duyệt lại **Post-OTA Re-apply** qua một sealed plan hoàn toàn mới từ `SafetyEngine`.
 
 ### Khôi phục & Hoàn tác (`Ctrl+H`)
@@ -103,7 +103,7 @@ Tìm nguyên nhân làm máy chậm, tắt/gỡ bloatware cài sẵn, bắt ứn
 
 ### Cài đặt & Kết nối (`Cài đặt`)
 - **Hỗ trợ đa thiết bị Android:** Tự động nhận diện **Điện thoại Android**, **Máy tính bảng (Tablet)**, **Android TV**, **Google TV** và **Android TV Box** dựa trên thuộc tính hệ thống, tính năng phần cứng và launcher (fallback `Chưa xác định` khi thiếu bằng chứng); hỗ trợ quét & mở ứng dụng đồng thời `LAUNCHER` và `LEANBACK_LAUNCHER`, mở rộng TV Safety Engine (bảo vệ TV Settings, remote Bluetooth, TV Input Framework / HDMI, Setup Wizard, Google Play Services), bổ sung danh mục TV `Apache-2.0` (Sony, TCL, Xiaomi TV / Mi Box, Chromecast with Google TV, Nvidia Shield, Philips Android TV, TV Box phổ biến) và giao diện thích ứng năng lực (Nguồn điện trực tiếp vs. Pin, Private DNS).
-- **Chung & An toàn:** Chủ đề `Hệ thống` / `Sáng` / `Tối`, ngôn ngữ **Tiếng Việt / English**, chuyển đổi **Chế độ An toàn** (ưu tiên Tắt app hệ thống để dễ bật lại) và **Chế độ Chuyên gia** (vẫn giữ khóa cứng các thành phần lõi).
+- **Chung & An toàn:** Chủ đề `Hệ thống` / `Sáng` / `Tối`, bộ chữ **IBM Plex** ngoại tuyến kèm tùy chỉnh **Cỡ chữ** (`Chuẩn` / `Vừa lớn` / `Lớn`), ngôn ngữ **Tiếng Việt / English**, chuyển đổi **Chế độ An toàn** (ưu tiên Tắt app hệ thống để dễ bật lại) và **Chế độ Chuyên gia** (vẫn giữ khóa cứng các thành phần lõi).
 - **USB, Wi-Fi & Ghép đôi mã QR:** Tự động gộp trùng thiết bị USB + Wi-Fi theo `ro.serialno`, tự nhận cắm/rút nóng (`track-devices-l`), hỗ trợ đa hồ sơ Android, kết nối TCP/IP qua cổng `5555` hoặc cổng tùy chỉnh bất kỳ, quét thiết bị Wi-Fi (mDNS), ghép đôi mã 6 số và **Ghép đôi bằng mã QR** (cho thiết bị có camera hỗ trợ Android 11+).
 - **Mô tả ứng dụng:** Giải thích chức năng và gắn nhãn an toàn cho từng app (`412` mẫu nền + `43` mẫu Android TV / Google TV chuẩn `Apache-2.0` + tùy chọn tải thêm **UAD-NG** `GPL-3.0` hơn `5.400` mẫu). Chỉ dùng để tra cứu — không bao giờ tự tắt hay gỡ app.
 - **Kiểm tra cập nhật theo yêu cầu:** Chỉ kiểm tra GitHub Releases khi người dùng nhấn nút, không tự tải hay tự chạy tệp cài đặt.
@@ -118,8 +118,8 @@ Tìm nguyên nhân làm máy chậm, tắt/gỡ bloatware cài sẵn, bắt ứn
 
 ## Cài đặt & Chạy nhanh
 
-### Cách 1 — Bản Portable cho Windows (`v1.2.0`)
-1. Tải `AppDock-v1.2.0-windows-x86_64.zip` tại [GitHub Releases](https://github.com/phohoccode/AppDock/releases/tag/v1.2.0) và đối chiếu mã băm `SHA256SUMS.txt`.
+### Cách 1 — Bản Portable cho Windows (`v1.3.0`)
+1. Tải `AppDock-v1.3.0-windows-x86_64.zip` tại [GitHub Releases](https://github.com/phohoccode/AppDock/releases/tag/v1.3.0) và đối chiếu mã băm `SHA256SUMS.txt`.
 2. Đảm bảo máy đã có [Android SDK Platform Tools (`adb`)](https://developer.android.com/tools/releases/platform-tools).
 3. Giải nén và chạy `appdock-desktop.exe` (yêu cầu Microsoft Edge WebView2 Runtime, có sẵn trên Windows 11 và Windows 10 mới).
 
