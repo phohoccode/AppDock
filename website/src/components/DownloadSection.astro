@@ -123,11 +123,13 @@ const primaryChecksumAsset = release.installer ?? release.portableZip ?? release
         </details>
       </div>
 
-      {!release.hasPublishedRelease && (
-        <div class="mt-6 rounded-[var(--radius-card)] border border-[var(--accent-border)] bg-[var(--accent-soft)] px-5 py-4 text-[14px] leading-[1.6] text-[var(--text-secondary)]">
-          {copy.preReleaseNotice}
-        </div>
-      )}
+      <div
+        data-release-prerelease-banner
+        hidden={release.hasPublishedRelease}
+        class="mt-6 rounded-[var(--radius-card)] border border-[var(--accent-border)] bg-[var(--accent-soft)] px-5 py-4 text-[14px] leading-[1.6] text-[var(--text-secondary)]"
+      >
+        {copy.preReleaseNotice}
+      </div>
 
       <!-- 3 Equal-Height Download Choice Cards (Staggered Reveal) -->
       <div class="mt-8 grid grid-cols-1 lg:grid-cols-3 gap-5">
@@ -148,11 +150,15 @@ const primaryChecksumAsset = release.installer ?? release.portableZip ?? release
                     <span class="inline-flex items-center px-2.5 py-1 rounded-[var(--radius-control)] bg-[var(--accent)] text-[var(--accent-ink)] text-[12px] font-semibold shrink-0">
                       {copy.recommendedBadge}
                     </span>
-                  ) : !isReady ? (
-                    <span class="inline-flex items-center px-2.5 py-0.5 rounded-[var(--radius-control)] bg-[var(--surface-subtle)] text-[var(--text-muted)] text-[11.5px] font-medium shrink-0">
+                  ) : (
+                    <span
+                      data-release-coming-soon-badge={card.kind}
+                      hidden={isReady}
+                      class="inline-flex items-center px-2.5 py-0.5 rounded-[var(--radius-control)] bg-[var(--surface-subtle)] text-[var(--text-muted)] text-[11.5px] font-medium shrink-0"
+                    >
                       {copy.comingSoonBadge}
                     </span>
-                  ) : null}
+                  )}
                 </div>
 
                 <p class="mt-1.5 text-[14px] text-[var(--text-muted)]">
@@ -177,32 +183,32 @@ const primaryChecksumAsset = release.installer ?? release.portableZip ?? release
               </div>
 
               <div class="mt-7 pt-1">
-                {card.asset ? (
-                  <a
-                    href={card.asset.downloadUrl}
-                    data-release-link={card.kind}
-                    data-download-prefix={copy.downloadPrefix}
-                    class={`h-11 w-full px-4 rounded-[var(--radius-control)] text-[14.5px] font-semibold inline-flex items-center justify-center gap-2 transition-colors no-underline ${
-                      card.recommended
-                        ? 'bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)]'
-                        : 'border border-[var(--border-strong)] bg-[var(--surface-subtle)] hover:bg-[var(--border)]/45 text-[var(--text)]'
-                    }`}
-                  >
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                      <polyline points="7 10 12 15 17 10" />
-                      <line x1="12" x2="12" y1="15" y2="3" />
-                    </svg>
-                    <span data-release-btn-label={card.kind}>{`${copy.downloadPrefix} ${release.tagName}`}</span>
-                  </a>
-                ) : (
-                  <span
-                    aria-disabled="true"
-                    class="h-11 w-full px-4 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface-subtle)] text-[var(--text-muted)] text-[14px] font-medium inline-flex items-center justify-center gap-2 opacity-75 cursor-not-allowed select-none"
-                  >
-                    <span>{copy.comingSoonCta}</span>
-                  </span>
-                )}
+                <a
+                  href={card.asset ? card.asset.downloadUrl : release.releaseUrl}
+                  data-release-link={card.kind}
+                  data-download-prefix={copy.downloadPrefix}
+                  hidden={!isReady}
+                  class={`h-11 w-full px-4 rounded-[var(--radius-control)] text-[14.5px] font-semibold inline-flex items-center justify-center gap-2 transition-colors no-underline ${
+                    card.recommended
+                      ? 'bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-ink)]'
+                      : 'border border-[var(--border-strong)] bg-[var(--surface-subtle)] hover:bg-[var(--border)]/45 text-[var(--text)]'
+                  }`}
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                    <polyline points="7 10 12 15 17 10" />
+                    <line x1="12" x2="12" y1="15" y2="3" />
+                  </svg>
+                  <span data-release-btn-label={card.kind}>{`${copy.downloadPrefix} ${release.tagName}`}</span>
+                </a>
+                <span
+                  data-release-coming-soon={card.kind}
+                  hidden={isReady}
+                  aria-disabled="true"
+                  class="h-11 w-full px-4 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface-subtle)] text-[var(--text-muted)] text-[14px] font-medium inline-flex items-center justify-center gap-2 opacity-75 cursor-not-allowed select-none"
+                >
+                  <span>{copy.comingSoonCta}</span>
+                </span>
               </div>
             </article>
           );
@@ -272,11 +278,13 @@ const primaryChecksumAsset = release.installer ?? release.portableZip ?? release
                   · {release.publishedAt}
                 </span>
               )}
-              {primaryChecksumAsset && (
-                <span data-release-primary-size class="font-mono-code text-[var(--text-muted)]">
-                  · {primaryChecksumAsset.sizeFormatted}
-                </span>
-              )}
+              <span
+                data-release-primary-size
+                hidden={!primaryChecksumAsset}
+                class="font-mono-code text-[var(--text-muted)]"
+              >
+                {primaryChecksumAsset ? `· ${primaryChecksumAsset.sizeFormatted}` : ''}
+              </span>
             </div>
             <h3 class="mt-1.5 text-[15px] font-semibold text-[var(--text)]">
               {copy.stableTitle}

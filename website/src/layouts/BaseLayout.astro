@@ -200,23 +200,35 @@ const jsonLd = {
             singleFile: rel.singleFile,
           };
           Object.entries(byKind).forEach(([kind, asset]) => {
-            if (!asset || !isSafeUrl(asset.url)) return;
             const sizeEl = document.querySelector(`[data-release-size="${kind}"]`);
-            if (sizeEl && asset.size) sizeEl.textContent = asset.size;
             const linkEl = document.querySelector(`[data-release-link="${kind}"]`);
-            if (linkEl) {
-              linkEl.setAttribute('href', asset.url);
-              const prefix = linkEl.getAttribute('data-download-prefix') || '';
-              const labelEl = linkEl.querySelector(`[data-release-btn-label="${kind}"]`);
-              if (labelEl && prefix) labelEl.textContent = `${prefix} ${rel.tagName}`;
+            const soonEl = document.querySelector(`[data-release-coming-soon="${kind}"]`);
+            const soonBadge = document.querySelector(`[data-release-coming-soon-badge="${kind}"]`);
+            if (asset && isSafeUrl(asset.url)) {
+              if (sizeEl && asset.size) sizeEl.textContent = asset.size;
+              if (linkEl) {
+                linkEl.setAttribute('href', asset.url);
+                linkEl.removeAttribute('hidden');
+                const prefix = linkEl.getAttribute('data-download-prefix') || '';
+                const labelEl = linkEl.querySelector(`[data-release-btn-label="${kind}"]`);
+                if (labelEl && prefix) labelEl.textContent = `${prefix} ${rel.tagName}`;
+              }
+              if (soonEl) soonEl.setAttribute('hidden', '');
+              if (soonBadge) soonBadge.setAttribute('hidden', '');
             }
           });
 
           const primary = rel.installer || rel.portable || rel.singleFile;
-          if (primary && primary.size) {
-            document.querySelectorAll('[data-release-primary-size]').forEach((el) => {
-              el.textContent = `· ${primary.size}`;
+          if (primary) {
+            document.querySelectorAll('[data-release-prerelease-banner]').forEach((el) => {
+              el.setAttribute('hidden', '');
             });
+            if (primary.size) {
+              document.querySelectorAll('[data-release-primary-size]').forEach((el) => {
+                el.textContent = `· ${primary.size}`;
+                el.removeAttribute('hidden');
+              });
+            }
           }
 
           // If a newer release arrived after static build, swap stale build-time SHA-256 for live SHA256SUMS.txt link

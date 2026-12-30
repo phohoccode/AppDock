@@ -112,6 +112,10 @@ body {
   overflow-x: clip;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 /* Fluid Editorial Typography Scale */
 h1,
 h2,

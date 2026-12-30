@@ -83,17 +83,34 @@ function readRepoFallback(): ReleaseInfo {
     // Keep empty highlights if unavailable
   }
 
+  const tagName = `v${version}`;
+  const hasChangelogRelease = Boolean(publishedAt);
+  const zipName = `AppDock-${tagName}-windows-x86_64.zip`;
+  const fallbackPortableZip: ReleaseAssetInfo | null = hasChangelogRelease
+    ? {
+        name: zipName,
+        downloadUrl: `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/${tagName}/${zipName}`,
+        sizeBytes: 0,
+        sizeFormatted: '—',
+        sha256: null,
+      }
+    : null;
+
   return {
-    hasPublishedRelease: false,
+    hasPublishedRelease: Boolean(fallbackPortableZip),
     version,
-    tagName: `v${version}`,
+    tagName,
     publishedAt,
-    releaseUrl: RELEASES_PAGE_URL,
+    releaseUrl: hasChangelogRelease
+      ? `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/tag/${tagName}`
+      : RELEASES_PAGE_URL,
     installer: null,
-    portableZip: null,
+    portableZip: fallbackPortableZip,
     singleFile: null,
     betaRelease: null,
-    checksumsUrl: null,
+    checksumsUrl: hasChangelogRelease
+      ? `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/${tagName}/SHA256SUMS.txt`
+      : null,
     highlights,
     source: 'repository-fallback',
   };
