@@ -196,7 +196,7 @@ export function App() {
         </div>
 
         {/* Native 26px Bottom Status Bar (Metrics + Attribution + Keyboard Hints) */}
-        <footer className="h-[26px] shrink-0 px-3 bg-[var(--bg-shell)] border-t border-[var(--border)] flex items-center justify-between gap-3 text-[11px] text-[var(--text-muted)] select-none">
+        <footer className="h-[28px] shrink-0 px-3 bg-[var(--bg-shell)] border-t border-[var(--border)] flex items-center justify-between gap-3 text-[11.5px] text-[var(--text-muted)] select-none">
           <div className="flex items-center gap-3 min-w-0">
             <span className="font-mono-code tabular-nums">
               {rowsCount} {t(lang, 'total', 'ứng dụng')}
@@ -224,7 +224,7 @@ export function App() {
             </button>
           </div>
 
-          <div className="hidden md:flex items-center gap-3 shrink-0 text-[11px] text-[var(--text-muted)]">
+          <div className="hidden md:flex items-center gap-3 shrink-0 text-[11.5px] text-[var(--text-muted)]">
             <span>{t(lang, '↑↓ Navigate', '↑↓ Di chuyển')}</span>
             <span>{t(lang, 'Space Select', 'Space Chọn')}</span>
             <span>{t(lang, 'Enter Details', 'Enter Chi tiết')}</span>

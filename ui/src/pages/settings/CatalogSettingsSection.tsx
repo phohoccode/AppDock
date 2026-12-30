@@ -72,7 +72,7 @@ export function CatalogSettingsSection() {
             {catalogUpdating && (
               <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[var(--accent)]">
                 <Loader2 size={13} className="animate-spin" />
-                {t(lang, 'Updating...', 'Đang cập nhật...')}
+                {t(lang, 'Updating', 'Đang cập nhật')}
               </span>
             )}
           </div>
@@ -139,11 +139,13 @@ export function CatalogSettingsSection() {
                     <div className="flex items-center gap-1.5 shrink-0">
                       <AppleButton
                         variant="secondary"
-                        disabled={catalogUpdating}
+                        loading={catalogUpdating}
                         icon={<Download size={15} className="text-[var(--text-muted)]" />}
                         onClick={() => void desktopApi.downloadUadCatalog(true)}
                       >
-                        {t(lang, 'Update', 'Cập nhật')}
+                        {catalogUpdating
+                          ? t(lang, 'Updating', 'Đang cập nhật')
+                          : t(lang, 'Update', 'Cập nhật')}
                       </AppleButton>
                       <AppleIconButton
                         ref={catalogMoreBtnRef}

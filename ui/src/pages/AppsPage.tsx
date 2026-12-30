@@ -361,10 +361,10 @@ export function AppsPage({
     categoryFilter !== 'all' || countActiveFilters({ originFilter, statusFilter, tierFilters }) > 0;
 
   const facetItemCls = (active: boolean) =>
-    `w-full h-[30px] px-3 rounded-full flex items-center justify-between gap-2 text-[12.5px] cursor-pointer transition-colors duration-100 ${
+    `w-full h-[30px] px-3 rounded-full flex items-center justify-between gap-2 text-[13px] cursor-pointer transition-colors duration-100 ${
       active
-        ? 'bg-[var(--accent-soft)] text-[var(--accent-text)] font-medium'
-        : 'text-[var(--text-secondary)] hover:bg-[var(--bg-control)] hover:text-[var(--text-primary)]'
+        ? 'bg-[var(--accent-soft)] text-[var(--accent-text)] font-semibold'
+        : 'text-[var(--text-secondary)] font-medium hover:bg-[var(--bg-control)] hover:text-[var(--text-primary)]'
     }`;
 
   return (
@@ -380,7 +380,7 @@ export function AppsPage({
           {/* Group 1: Quick Views (tablist preserved for keyboard & a11y parity) */}
           <div className="flex flex-col gap-0.5">
             <div className="px-2 pb-1 flex items-center justify-between gap-1">
-              <span className="text-[10.5px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]">
                 {t(lang, 'Quick Views', 'Lối tắt nhanh')}
               </span>
               {hasActiveFilters && (
@@ -423,7 +423,7 @@ export function AppsPage({
                     className={facetItemCls(active)}
                   >
                     <span className="truncate">{label}</span>
-                    <span className="font-mono-code text-[11px] opacity-75 tabular-nums shrink-0">
+                    <span className="font-mono-code text-[11.5px] font-medium tabular-nums shrink-0">
                       {val === 'all' ? count : count > 0 ? `(${count})` : '0'}
                     </span>
                   </button>
@@ -434,7 +434,7 @@ export function AppsPage({
 
           {/* Group 2: App Origin */}
           <div className="flex flex-col gap-0.5">
-            <div className="px-2 pb-1 text-[10.5px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]">
+            <div className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]">
               {t(lang, 'Application Type', 'Loại ứng dụng')}
             </div>
             <button
@@ -446,7 +446,7 @@ export function AppsPage({
               className={facetItemCls(originFilter === 'user')}
             >
               <span className="truncate">{t(lang, 'Installed', 'Cài thêm')}</span>
-              <span className="font-mono-code text-[11px] opacity-75 tabular-nums">
+              <span className="font-mono-code text-[11.5px] font-medium tabular-nums">
                 {counts.user}
               </span>
             </button>
@@ -459,7 +459,7 @@ export function AppsPage({
               className={facetItemCls(originFilter === 'system')}
             >
               <span className="truncate">{t(lang, 'System', 'Hệ thống')}</span>
-              <span className="font-mono-code text-[11px] opacity-75 tabular-nums">
+              <span className="font-mono-code text-[11.5px] font-medium tabular-nums">
                 {counts.system + counts.updatedSystem}
               </span>
             </button>
@@ -467,7 +467,7 @@ export function AppsPage({
 
           {/* Group 3: Status */}
           <div className="flex flex-col gap-0.5">
-            <div className="px-2 pb-1 text-[10.5px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]">
+            <div className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]">
               {t(lang, 'Status', 'Trạng thái')}
             </div>
             {(
@@ -487,14 +487,14 @@ export function AppsPage({
                 className={facetItemCls(statusFilter === val)}
               >
                 <span className="truncate">{label}</span>
-                <span className="font-mono-code text-[11px] opacity-75 tabular-nums">{count}</span>
+                <span className="font-mono-code text-[11.5px] font-medium tabular-nums">{count}</span>
               </button>
             ))}
           </div>
 
           {/* Group 4: Safety Classification */}
           <div className="flex flex-col gap-0.5">
-            <div className="px-2 pb-1 text-[10.5px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]">
+            <div className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]">
               {t(lang, 'Safety Classification', 'Phân loại an toàn')}
             </div>
             {FACET_TIERS.map((tier) => (
@@ -505,7 +505,7 @@ export function AppsPage({
                 className={facetItemCls(soloTier === tier)}
               >
                 <span className="truncate">{tierLabel(tier, lang)}</span>
-                <span className="font-mono-code text-[11px] opacity-75 tabular-nums">
+                <span className="font-mono-code text-[11.5px] font-medium tabular-nums">
                   {tierCounts[tier]}
                 </span>
               </button>
@@ -542,11 +542,17 @@ export function AppsPage({
             <h1 className="text-[13.5px] font-semibold text-[var(--text-primary)] shrink-0">
               {t(lang, 'Apps', 'Ứng dụng')}
             </h1>
-            <span className="text-[11.5px] font-mono-code text-[var(--text-muted)] tabular-nums truncate">
-              {counts.total} {t(lang, 'total', 'tổng')} · {counts.user}{' '}
-              {t(lang, 'installed', 'cài thêm')} · {counts.system + counts.updatedSystem}{' '}
-              {t(lang, 'system', 'hệ thống')}
-            </span>
+            {(!showFacetPane || filteredRows.length !== counts.total) && (
+              <span className="text-[11.5px] font-mono-code text-[var(--text-muted)] tabular-nums truncate">
+                {filteredRows.length !== counts.total
+                  ? t(
+                      lang,
+                      `Showing ${filteredRows.length} of ${counts.total}`,
+                      `Hiển thị ${filteredRows.length} / ${counts.total}`,
+                    )
+                  : `${counts.total} ${t(lang, 'total', 'tổng')} · ${counts.user} ${t(lang, 'installed', 'cài thêm')} · ${counts.system + counts.updatedSystem} ${t(lang, 'system', 'hệ thống')}`}
+              </span>
+            )}
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">

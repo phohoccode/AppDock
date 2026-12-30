@@ -13,8 +13,8 @@ use appdock_classify::ClassificationSource;
 use appdock_core::{
     BatchExecutor, CatalogDependencyHint, DryRunPlanner, ExecutionOptions, SinglePackageLiveState,
     SnapshotEngine, StepExecutionOutcome, apply_tame_for_package, build_control_preview,
-    enrich_plan_requests_with_dependencies, execute_control_plan, untame_package,
-    verify_single_package_state,
+    enrich_plan_requests_with_dependencies, execute_control_plan, recommended_control_timeout,
+    untame_package, verify_single_package_state,
 };
 use appdock_safety::{
     AppOpMode, ControlAcknowledgments, ControlAction, ControlPlanPreview, ManagedAppOp,
@@ -490,6 +490,7 @@ impl DesktopActor {
                 format!("Đã cập nhật {display} thành công."),
             ),
         };
+        let timeout = recommended_control_timeout(plan.action());
         let res = match execute_control_plan(
             self.transport.as_ref(),
             &mut self.store,
@@ -497,7 +498,7 @@ impl DesktopActor {
             &plan,
             &ack,
             sess,
-            Duration::from_secs(20),
+            timeout,
         )
         .await
         {
@@ -508,6 +509,8 @@ impl DesktopActor {
                     self.recent_error_notes.remove(0);
                 }
                 self.recent_error_notes.push(msg.clone());
+                self.cmd_inspect_package(pid);
+                self.cmd_refresh_history();
                 return Err(msg);
             }
         };
@@ -997,15 +1000,23 @@ impl DesktopActor {
         let ok_n = succeeded.len();
         let err_n = failed.len();
         let blk_n = blocked.len();
+        let (lvl_en, lvl_vi) = match level {
+            TameLevel::Gentle => ("Gentle", "Nhẹ"),
+            TameLevel::Balanced => ("Balanced", "Vừa"),
+            TameLevel::Aggressive => ("Max", "Tối đa"),
+        };
         if ok_n > 0 {
+            let (target_en, target_vi) = if ok_n == 1 {
+                let name = self.resolve_display_name(&succeeded[0].package_id);
+                (name.clone(), name)
+            } else {
+                (format!("{ok_n} apps"), format!("{ok_n} ứng dụng"))
+            };
             self.emit(
                 "appdock://notice",
                 &NoticeDto::success(
-                    format!("Applied Tamed Mode ({}) to {ok_n} app(s).", level.as_str()),
-                    format!(
-                        "Đã áp dụng Thuần hóa ({}) cho {ok_n} ứng dụng.",
-                        level.as_str()
-                    ),
+                    format!("Set activity limit ({lvl_en}) for {target_en}."),
+                    format!("Đã bật giới hạn hoạt động ({lvl_vi}) cho {target_vi}."),
                 ),
             );
         } else if err_n > 0 || blk_n > 0 {
@@ -1017,8 +1028,8 @@ impl DesktopActor {
             self.emit(
                 "appdock://notice",
                 &NoticeDto::error(
-                    format!("Tamed Mode skipped/failed: {reason}"),
-                    format!("Không thể thuần hóa: {reason}"),
+                    format!("Could not apply activity limit: {reason}"),
+                    format!("Không thể đặt giới hạn hoạt động: {reason}"),
                 ),
             );
         }
@@ -1109,19 +1120,43 @@ impl DesktopActor {
         let ok_n = reports.iter().filter(|r| r.failed_items.is_empty()).count();
         let drift_n: usize = reports.iter().map(|r| r.external_drift_items.len()).sum();
         if ok_n > 0 {
-            self.emit(
-                "appdock://notice",
-                &NoticeDto::success(
-                    format!("Untamed {ok_n} app(s) back to saved pre-tame baseline ({drift_n} external change(s) preserved)."),
-                    format!("Đã gỡ thuần hóa {ok_n} ứng dụng về đúng trạng thái gốc ({drift_n} thay đổi ngoài được giữ nguyên)."),
-                ),
-            );
+            let (target_en, target_vi) = if ok_n == 1 {
+                let name = reports
+                    .iter()
+                    .find(|r| r.failed_items.is_empty())
+                    .map_or_else(
+                        || "1 app".to_string(),
+                        |r| self.resolve_display_name(&r.package_id),
+                    );
+                (name.clone(), name)
+            } else {
+                (format!("{ok_n} apps"), format!("{ok_n} ứng dụng"))
+            };
+            let (en, vi) = if drift_n > 0 {
+                (
+                    format!(
+                        "Restored normal activity for {target_en} ({drift_n} manual change(s) kept)."
+                    ),
+                    format!(
+                        "Đã khôi phục hoạt động bình thường cho {target_vi} (giữ nguyên {drift_n} thiết lập đã chỉnh tay)."
+                    ),
+                )
+            } else {
+                (
+                    format!("Restored normal activity for {target_en}."),
+                    format!("Đã khôi phục hoạt động bình thường cho {target_vi}."),
+                )
+            };
+            self.emit("appdock://notice", &NoticeDto::success(en, vi));
         } else if let Some(first) = failed.first() {
             self.emit(
                 "appdock://notice",
                 &NoticeDto::error(
-                    format!("Untame failed: {}", first.reason),
-                    format!("Gỡ thuần hóa thất bại: {}", first.reason),
+                    format!("Could not restore normal activity: {}", first.reason),
+                    format!(
+                        "Không thể khôi phục hoạt động bình thường: {}",
+                        first.reason
+                    ),
                 ),
             );
         }

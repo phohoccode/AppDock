@@ -109,3 +109,192 @@ export function SuccessCheckmark({
     </div>
   );
 }
+
+/**
+ * Animated Error X badge: spring pop, sequential SVG cross-draw, subtle macOS-style horizontal shake,
+ * and expanding red halo pulse. GPU-composited and respects `reducedEffects`.
+ */
+export function ErrorCrossmark({
+  size = 'lg',
+  className = '',
+}: {
+  size?: 'sm' | 'lg';
+  className?: string;
+}) {
+  const reduced = useAppStore((s) => s.reducedEffects);
+
+  if (size === 'sm') {
+    return (
+      <span
+        aria-hidden="true"
+        data-status-icon="error"
+        className={`relative inline-flex items-center justify-center w-[18px] h-[18px] shrink-0 ${className}`}
+      >
+        <motion.span
+          initial={reduced ? false : { scale: 0.6, opacity: 0 }}
+          animate={reduced ? { scale: 1, opacity: 1 } : { scale: 1, opacity: 1, x: [0, -2.5, 2, -1, 0] }}
+          transition={
+            reduced
+              ? INSTANT_TRANSITION
+              : {
+                  scale: SPRING_SNAPPY,
+                  opacity: { duration: 0.14 },
+                  x: { duration: 0.24, delay: 0.08, ease: 'easeOut' },
+                }
+          }
+          className="w-[18px] h-[18px] rounded-full bg-[var(--danger)] flex items-center justify-center"
+        >
+          <svg viewBox="0 0 20 20" width={11} height={11} fill="none">
+            <motion.path
+              d="M5.5 5.5 L14.5 14.5"
+              stroke="#ffffff"
+              strokeWidth={2.5}
+              strokeLinecap="round"
+              initial={reduced ? false : { pathLength: 0 }}
+              animate={{ pathLength: 1 }}
+              transition={
+                reduced
+                  ? INSTANT_TRANSITION
+                  : { duration: 0.18, delay: 0.06, ease: [0.16, 1, 0.3, 1] }
+              }
+            />
+            <motion.path
+              d="M14.5 5.5 L5.5 14.5"
+              stroke="#ffffff"
+              strokeWidth={2.5}
+              strokeLinecap="round"
+              initial={reduced ? false : { pathLength: 0 }}
+              animate={{ pathLength: 1 }}
+              transition={
+                reduced
+                  ? INSTANT_TRANSITION
+                  : { duration: 0.18, delay: 0.14, ease: [0.16, 1, 0.3, 1] }
+              }
+            />
+          </svg>
+        </motion.span>
+      </span>
+    );
+  }
+
+  return (
+    <div
+      aria-hidden="true"
+      data-status-icon="error"
+      className={`relative inline-flex items-center justify-center w-[68px] h-[68px] shrink-0 ${className}`}
+    >
+      {!reduced && (
+        <motion.span
+          initial={{ scale: 0.72, opacity: 0.4 }}
+          animate={{ scale: 1.3, opacity: 0 }}
+          transition={{ duration: 0.54, ease: [0.16, 1, 0.3, 1] }}
+          className="absolute inset-[6px] rounded-full border-2 border-[var(--danger)] pointer-events-none"
+        />
+      )}
+
+      <motion.div
+        initial={reduced ? false : { scale: 0.58, opacity: 0 }}
+        animate={reduced ? { scale: 1, opacity: 1 } : { scale: 1, opacity: 1, x: [0, -5, 4, -2, 0] }}
+        transition={
+          reduced
+            ? INSTANT_TRANSITION
+            : {
+                scale: SPRING_SNAPPY,
+                opacity: { duration: 0.16 },
+                x: { duration: 0.26, delay: 0.12, ease: 'easeOut' },
+              }
+        }
+        className="w-[54px] h-[54px] rounded-full bg-[var(--danger)] flex items-center justify-center"
+      >
+        <svg viewBox="0 0 56 56" width={34} height={34} fill="none">
+          <motion.path
+            d="M18 18 L38 38"
+            stroke="#ffffff"
+            strokeWidth={5}
+            strokeLinecap="round"
+            initial={reduced ? false : { pathLength: 0, opacity: 0.6 }}
+            animate={{ pathLength: 1, opacity: 1 }}
+            transition={
+              reduced
+                ? INSTANT_TRANSITION
+                : { duration: 0.22, delay: 0.08, ease: [0.16, 1, 0.3, 1] }
+            }
+          />
+          <motion.path
+            d="M38 18 L18 38"
+            stroke="#ffffff"
+            strokeWidth={5}
+            strokeLinecap="round"
+            initial={reduced ? false : { pathLength: 0, opacity: 0.6 }}
+            animate={{ pathLength: 1, opacity: 1 }}
+            transition={
+              reduced
+                ? INSTANT_TRANSITION
+                : { duration: 0.22, delay: 0.16, ease: [0.16, 1, 0.3, 1] }
+            }
+          />
+        </svg>
+      </motion.div>
+    </div>
+  );
+}
+
+/**
+ * Animated Warning / Partial badge: spring pop, SVG exclamation stroke-draw, and subtle amber halo.
+ */
+export function WarningBadgeMotion({ className = '' }: { className?: string }) {
+  const reduced = useAppStore((s) => s.reducedEffects);
+
+  return (
+    <div
+      aria-hidden="true"
+      data-status-icon="partial"
+      className={`relative inline-flex items-center justify-center w-[68px] h-[68px] shrink-0 ${className}`}
+    >
+      {!reduced && (
+        <motion.span
+          initial={{ scale: 0.74, opacity: 0.38 }}
+          animate={{ scale: 1.28, opacity: 0 }}
+          transition={{ duration: 0.54, ease: [0.16, 1, 0.3, 1] }}
+          className="absolute inset-[6px] rounded-full border-2 border-[var(--warning)] pointer-events-none"
+        />
+      )}
+
+      <motion.div
+        initial={reduced ? false : { scale: 0.58, opacity: 0 }}
+        animate={{ scale: 1, opacity: 1 }}
+        transition={reduced ? INSTANT_TRANSITION : SPRING_SNAPPY}
+        className="w-[54px] h-[54px] rounded-full bg-[var(--warning-soft)] border-2 border-[var(--warning-border)] flex items-center justify-center"
+      >
+        <svg viewBox="0 0 56 56" width={34} height={34} fill="none">
+          <motion.path
+            d="M28 16 L28 31"
+            stroke="var(--warning)"
+            strokeWidth={5}
+            strokeLinecap="round"
+            initial={reduced ? false : { pathLength: 0 }}
+            animate={{ pathLength: 1 }}
+            transition={
+              reduced
+                ? INSTANT_TRANSITION
+                : { duration: 0.24, delay: 0.08, ease: [0.16, 1, 0.3, 1] }
+            }
+          />
+          <motion.circle
+            cx="28"
+            cy="39.5"
+            r="2.8"
+            fill="var(--warning)"
+            initial={reduced ? false : { scale: 0, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            transition={
+              reduced
+                ? INSTANT_TRANSITION
+                : { duration: 0.16, delay: 0.22, ease: [0.16, 1, 0.3, 1] }
+            }
+          />
+        </svg>
+      </motion.div>
+    </div>
+  );
+}

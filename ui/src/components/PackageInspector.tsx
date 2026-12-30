@@ -178,7 +178,7 @@ export function PackageInspector({
     return [
       {
         id: 'more-clear-data',
-        label: t(lang, 'Clear App Data...', 'Xóa toàn bộ dữ liệu app...'),
+        label: t(lang, 'Clear App Data', 'Xóa toàn bộ dữ liệu app'),
         icon: <Trash2 size={14} />,
         danger: true,
         disabled: lockedOrBusy || controlBusy,
@@ -187,7 +187,7 @@ export function PackageInspector({
       },
       {
         id: 'more-remove',
-        label: t(lang, 'Uninstall App...', 'Gỡ bỏ ứng dụng...'),
+        label: t(lang, 'Uninstall App', 'Gỡ bỏ ứng dụng'),
         icon: <Trash2 size={14} />,
         danger: true,
         disabled: lockedOrBusy,

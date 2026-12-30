@@ -15,6 +15,8 @@ export function loadPersistedPrefs(): PersistedPrefs {
   const defaults: PersistedPrefs = {
     lang: 'en',
     theme: 'system',
+    fontScale: 'normal',
+    soundEnabled: true,
     reducedEffects: false,
     sidebarCollapsed: false,
     inspectorOpen: true,
@@ -32,6 +34,16 @@ export function loadPersistedPrefs(): PersistedPrefs {
         parsed.theme === 'system' || parsed.theme === 'light' || parsed.theme === 'dark'
           ? parsed.theme
           : defaults.theme,
+      fontScale:
+        parsed.fontScale === 'normal' ||
+        parsed.fontScale === 'comfortable' ||
+        parsed.fontScale === 'large'
+          ? parsed.fontScale
+          : defaults.fontScale,
+      soundEnabled:
+        typeof parsed.soundEnabled === 'boolean'
+          ? parsed.soundEnabled
+          : defaults.soundEnabled,
       reducedEffects:
         typeof parsed.reducedEffects === 'boolean'
           ? parsed.reducedEffects
@@ -74,6 +86,8 @@ export function extractPrefs(
   return {
     lang: patch?.lang ?? s.lang,
     theme: patch?.theme ?? s.theme,
+    fontScale: patch?.fontScale ?? s.fontScale,
+    soundEnabled: patch?.soundEnabled ?? s.soundEnabled,
     reducedEffects: patch?.reducedEffects ?? s.reducedEffects,
     sidebarCollapsed: patch?.sidebarCollapsed ?? s.sidebarCollapsed,
     inspectorOpen: patch?.inspectorOpen ?? s.inspectorOpen,

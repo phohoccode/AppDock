@@ -244,7 +244,7 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
 
     await user.click(within(dialog).getByRole('button', { name: 'Stop' }));
     expect(cancelSpy).toHaveBeenCalledTimes(1);
-    expect(within(dialog).getByRole('button', { name: 'Stopping...' })).toBeDisabled();
+    expect(within(dialog).getByRole('button', { name: 'Stopping' })).toBeDisabled();
   });
 
   it('shows contextual SelectionBar actions and triggers dry-run without allowing locked packages', async () => {
@@ -598,7 +598,11 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     const progDialog = await screen.findByRole('dialog');
     await user.click(within(progDialog).getByRole('button', { name: 'Stop' }));
     expect(cancelSpy).toHaveBeenCalledTimes(1);
-    expect(within(progDialog).getByRole('button', { name: 'Stopping...' })).toBeDisabled();
+    expect(within(progDialog).getByRole('button', { name: 'Stopping' })).toBeDisabled();
+    expect(within(progDialog).getByRole('button', { name: 'Stopping' })).toHaveAttribute(
+      'aria-busy',
+      'true',
+    );
   });
 
   it('exposes mDNS Wi-Fi scan cleanly in SettingsPage', async () => {
@@ -617,9 +621,16 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     render(<App />);
 
     await user.click(screen.getByRole('button', { name: /Wireless & QR/i }));
-    await user.click(screen.getByRole('button', { name: /Scan Wi-Fi Devices/i }));
+    await user.click(screen.getByRole('button', { name: /Find Phone on Wi-Fi/i }));
     expect(mdnsSpy).toHaveBeenCalledTimes(1);
     expect(await screen.findByText('192.168.1.50:41234')).toBeInTheDocument();
+
+    // Expandable Developer options guide explains Build number steps cleanly
+    expect(screen.queryByText(/Samsung \/ Google Pixel:/i)).not.toBeInTheDocument();
+    await user.click(
+      screen.getByRole('button', { name: /Can't find Developer options\? See how to turn it on/i }),
+    );
+    expect(await screen.findByText(/Samsung \/ Google Pixel:/i)).toBeInTheDocument();
   });
 
   it('shows all removed system apps beyond 40 and dismissible Undo banner in 2-tab RecoverySheet', async () => {
@@ -836,7 +847,7 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     expect(screen.getByText(/Send notifications/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Cache Clear Unsupported/i })).toBeDisabled();
 
-    await user.click(screen.getByRole('button', { name: /Clear Data\.\.\./i }));
+    await user.click(screen.getByRole('button', { name: /^Clear Data$/i }));
     await waitFor(() => expect(ctrlSpy).toHaveBeenCalledTimes(1));
 
     const dialog = await screen.findByRole('dialog');
@@ -989,7 +1000,7 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
 
     await user.click(screen.getByRole('button', { name: /More Actions/i }));
     const menu = await screen.findByRole('menu', { name: /More app actions/i });
-    await user.click(within(menu).getByRole('menuitem', { name: /Uninstall App\.\.\./i }));
+    await user.click(within(menu).getByRole('menuitem', { name: /^Uninstall App$/i }));
 
     await waitFor(() => {
       expect(dryRunSpy).toHaveBeenCalledWith({
@@ -1005,10 +1016,10 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     await user.click(screen.getByRole('button', { name: /More Actions/i }));
     const lockedMenu = await screen.findByRole('menu', { name: /More app actions/i });
     expect(
-      within(lockedMenu).getByRole('menuitem', { name: /Uninstall App\.\.\./i }),
+      within(lockedMenu).getByRole('menuitem', { name: /^Uninstall App$/i }),
     ).toBeDisabled();
     expect(
-      within(lockedMenu).getByRole('menuitem', { name: /Clear App Data\.\.\./i }),
+      within(lockedMenu).getByRole('menuitem', { name: /^Clear App Data$/i }),
     ).toBeDisabled();
   });
 
@@ -1431,16 +1442,20 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
       expect(btn.className).toContain('h-[var(--control-h-md)]');
     }
 
-    // 4. SettingsPage: Wi-Fi inputs & buttons, Pair inputs & button, and UAD Update + More all share --control-h-md
+    // 4. SettingsPage: Wi-Fi primary actions, Developer guide toggle, Manual Connection inputs & buttons, and UAD Update + More all share --control-h-md
     await user.click(screen.getByRole('button', { name: 'Settings' }));
     await user.click(screen.getByRole('button', { name: /Wireless & QR/i }));
+    const qrBtn = screen.getByRole('button', { name: /Connect with QR Code/i });
+    const scanBtn = screen.getByRole('button', { name: /Find Phone on Wi-Fi/i });
+    for (const btn of [qrBtn, scanBtn]) {
+      expect(btn.className).toContain('h-[var(--control-h-md)]');
+    }
+    await user.click(screen.getByRole('button', { name: /Manual Connection \/ Android TV/i }));
     const wifiInput = screen.getByPlaceholderText('192.168.1.42:5555');
     const connectBtn = screen.getByRole('button', { name: /^Connect$/i });
-    const scanBtn = screen.getByRole('button', { name: /Scan Wi-Fi Devices/i });
     const pairBtn = screen.getByRole('button', { name: /^Pair$/i });
-    const qrBtn = screen.getByRole('button', { name: /Pair with QR Code/i });
     expect(wifiInput.parentElement?.className).toContain('h-[var(--control-h-md)]');
-    for (const btn of [connectBtn, scanBtn, pairBtn, qrBtn]) {
+    for (const btn of [connectBtn, pairBtn]) {
       expect(btn.className).toContain('h-[var(--control-h-md)]');
     }
     await user.click(screen.getByRole('button', { name: /App Descriptions/i }));
@@ -1450,15 +1465,14 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
       expect(btn.className).toContain('h-[var(--control-h-md)]');
     }
 
-    // 5. SystemPage: Header actions and Custom Private DNS input + Set Host all share --control-h-md
+    // 5. SystemPage: Header Reboot and Custom Private DNS input + Set Host all share --control-h-md
     await user.click(screen.getByRole('button', { name: 'System' }));
     await user.click(screen.getByRole('button', { name: /Private DNS & Speed/i }));
     const rebootBtn = screen.getByRole('button', { name: /^Reboot$/i });
-    const refreshHealthBtn = screen.getByRole('button', { name: /Refresh Health/i });
     const customDnsInput = screen.getByRole('textbox', { name: /Custom DNS server/i });
     const setHostBtn = screen.getByRole('button', { name: /Set Host/i });
     expect(customDnsInput.parentElement?.className).toContain('h-[var(--control-h-md)]');
-    for (const btn of [rebootBtn, refreshHealthBtn, setHostBtn]) {
+    for (const btn of [rebootBtn, setHostBtn]) {
       expect(btn.className).toContain('h-[var(--control-h-md)]');
     }
 
@@ -1910,7 +1924,7 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     render(<App />);
 
     await user.click(screen.getByRole('button', { name: /Wireless & QR/i }));
-    await user.click(screen.getByRole('button', { name: /Pair with QR Code/i }));
+    await user.click(screen.getByRole('button', { name: /Connect with QR Code/i }));
     await waitFor(() => expect(startQrSpy).toHaveBeenCalledTimes(1));
 
     const dialog = await screen.findByRole('dialog', { name: /Pair over Wi-Fi \(QR Code\)/i });
@@ -2477,7 +2491,7 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     // Settings -> Wireless disables QR Code pairing when supportsQrPairing === false
     await user.click(screen.getByRole('button', { name: /^Settings$/i }));
     await user.click(screen.getByRole('button', { name: /Wireless/i }));
-    expect(screen.getByRole('button', { name: /Pair with QR Code/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Connect with QR Code/i })).toBeDisabled();
   });
 
   it('shows clear Vietnamese OEM-locked completion notice instead of 0-succeeded partial jargon', async () => {
@@ -2554,5 +2568,214 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     expect(
       await within(dialog).findByText('Đã tắt 1 ứng dụng · 1 không thể thực hiện'),
     ).toBeInTheDocument();
+  });
+
+  it('enforces risk-semantic button colors and unified System/Inspector card action sizes', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(desktopApi, 'probeDeviceHealth').mockResolvedValue({
+      batteryLevel: 85,
+      batteryTempC: 30.0,
+      batteryVoltageMv: 4100,
+      batteryStatus: 'Discharging',
+      batteryHealth: 'Good',
+      memTotalKb: 8 * 1024 * 1024,
+      memAvailableKb: 3 * 1024 * 1024,
+      dataTotalKb: 128 * 1024 * 1024,
+      dataFreeKb: 42 * 1024 * 1024,
+      abi: 'arm64-v8a',
+      hardware: 'qcom',
+      securityPatch: '2026-03-01',
+      wmPhysicalSize: '1080x2400',
+      wmOverrideSize: null,
+      wmPhysicalDensity: 440,
+      wmOverrideDensity: null,
+      privateDnsMode: 'off',
+      privateDnsSpecifier: null,
+      windowAnimationScale: 1,
+      transitionAnimationScale: 1,
+      animatorDurationScale: 1,
+    });
+
+    act(() => {
+      useAppStore.getState().setLang('en');
+      useAppStore.setState({
+        focusedPackage: 'com.example.demo',
+        inspectorOpen: true,
+        detailsCache: {
+          'com.example.demo': {
+            packageId: 'com.example.demo',
+            versionName: '1.0.0',
+            versionCode: 1,
+            installerPackage: 'com.android.vending',
+            firstInstallTime: null,
+            lastUpdateTime: null,
+            totalApkSizeBytes: 1024 * 1024,
+            storageBytes: { appBytes: 1024 * 1024, dataBytes: 512, cacheBytes: 256 },
+            clearCacheSupported: true,
+            appOps: [],
+            standbyBucket: 'active',
+            grantedPermissions: [],
+            runtimePermissions: [],
+            tameLevel: null,
+          },
+        },
+      });
+    });
+
+    render(<App />);
+
+    // Inspector OverviewTab: restrained 3-role palette (Disable = primary accent, Force Stop = neutral secondary)
+    const disableBtn = screen.getByRole('button', { name: /^Disable$/i });
+    const forceStopBtn = screen.getByRole('button', { name: /^Force Stop$/i });
+    expect(disableBtn.className).toContain('bg-[var(--accent)]');
+    expect(forceStopBtn.className).toContain('bg-[var(--bg-control)]');
+
+    // Inspector ControlsTab: Data/Background buttons & Activity Limits segmented track share 32px height & restrained 3-role colors
+    await user.click(screen.getByRole('tab', { name: /Permissions & Data/i }));
+    const restrictBtn = screen.getByRole('button', { name: /^Restrict Background$/i });
+    const clearCacheBtn = screen.getByRole('button', { name: /^Clear Cache$/i });
+    const clearDataBtn = screen.getByRole('button', { name: /^Clear Data$/i });
+    const limitsGroup = screen.getByRole('group', { name: /Activity limit levels/i });
+    const gentleBtn = within(limitsGroup).getByRole('button', { name: /^Gentle$/i });
+    const balancedBtn = within(limitsGroup).getByRole('button', { name: /^Balanced$/i });
+    const maxBtn = within(limitsGroup).getByRole('button', { name: /^Max$/i });
+
+    for (const btn of [restrictBtn, clearCacheBtn, clearDataBtn]) {
+      expect(btn.className).toContain('h-[var(--control-h-md)]');
+    }
+    expect(limitsGroup.className).toContain('h-[var(--control-h-md)]');
+    expect(restrictBtn.className).toContain('bg-[var(--bg-control)]');
+    expect(clearCacheBtn.className).toContain('bg-[var(--bg-control)]');
+    expect(clearDataBtn.className).toContain('bg-[var(--danger-soft)]');
+    expect(gentleBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(balancedBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(maxBtn).toHaveAttribute('aria-pressed', 'false');
+
+    // Toast error normalization strips raw Rust prefixes, localizes Vietnamese, and deduplicates identical toasts
+    act(() => {
+      useAppStore.getState().setLang('vi');
+      useAppStore.getState().pushToast({
+        level: 'error',
+        en: "Invalid core state: Transport error during 'pm clear --user 0 com.example.demo' timed out after 20s",
+        vi: "Invalid core state: Transport error during 'pm clear --user 0 com.example.demo' timed out after 20s",
+      });
+      useAppStore.getState().pushToast({
+        level: 'error',
+        en: "Invalid core state: Transport error during 'pm clear --user 0 com.example.demo' timed out after 20s",
+        vi: "Invalid core state: Transport error during 'pm clear --user 0 com.example.demo' timed out after 20s",
+      });
+    });
+    const toastsAfterDup = useAppStore.getState().toasts;
+    expect(toastsAfterDup).toHaveLength(1);
+    expect(toastsAfterDup[0].vi).toContain('mất nhiều thời gian hơn dự kiến');
+    expect(toastsAfterDup[0].vi).not.toContain('Invalid core state');
+    act(() => {
+      useAppStore.getState().setLang('en');
+    });
+
+    // SystemPage: Multi-Profile Audit stays hidden on single-profile devices, appears with unified size when 2+ profiles exist
+    await user.click(screen.getByRole('button', { name: /^System$/i }));
+    const rebootBtn = screen.getByRole('button', { name: /^Reboot$/i });
+    const diagnoseBtn = screen.getByRole('button', { name: /Diagnose Phone/i });
+    const scanRamBtn = screen.getByRole('button', { name: /Scan RAM/i });
+    expect(screen.queryByRole('button', { name: /Audit Profiles/i })).not.toBeInTheDocument();
+
+    act(() => {
+      useAppStore.setState({
+        users: [
+          { id: 0, name: 'Owner', accessible: true },
+          { id: 999, name: 'Dual Apps', accessible: true },
+        ],
+      });
+    });
+    const auditProfilesBtn = await screen.findByRole('button', { name: /Audit Profiles/i });
+
+    expect(rebootBtn.className).toContain('bg-[var(--bg-control)]');
+    expect(diagnoseBtn.className).toContain('bg-[var(--accent)]');
+    expect(auditProfilesBtn.className).toContain('bg-[var(--bg-control)]');
+    expect(scanRamBtn.className).toContain('bg-[var(--bg-control)]');
+
+    for (const btn of [diagnoseBtn, auditProfilesBtn, scanRamBtn]) {
+      expect(btn.className).toContain('h-[var(--control-h-md)]');
+      expect(btn.className).toContain('min-w-[144px]');
+    }
+
+    await user.click(screen.getByRole('button', { name: /Device Health/i }));
+    const healthBtn = screen.getByRole('button', { name: /Run Health Check/i });
+    expect(healthBtn.className).toContain('h-[var(--control-h-md)]');
+    expect(healthBtn.className).toContain('min-w-[144px]');
+    expect(healthBtn.className).toContain('bg-[var(--accent)]');
+  });
+
+  it('persists Text Size preference on document root and renders animated Error/Warning completion badges', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(screen.getByRole('button', { name: /^Settings$/i }));
+    const textSizeGroup = screen.getByRole('tablist', { name: /Text Size/i });
+    await user.click(within(textSizeGroup).getByRole('tab', { name: /^Large$/i }));
+
+    expect(useAppStore.getState().fontScale).toBe('large');
+    expect(document.documentElement.dataset.fontScale).toBe('large');
+    const saved = JSON.parse(window.localStorage.getItem('appdock.ui.prefs.v2') ?? '{}');
+    expect(saved.fontScale).toBe('large');
+
+    // Error completion dialog renders animated ErrorCrossmark
+    act(() => {
+      useAppStore.getState().setActionCompletion({
+        id: 201,
+        kind: 'batch',
+        outcome: 'error',
+        primaryAction: 'disable',
+        titleEn: 'Could not disable Demo App',
+        titleVi: 'Không thể tắt Demo App',
+        items: [],
+        canUndo: false,
+        canRecheckAudit: false,
+      });
+    });
+    const errDialog = await screen.findByRole('dialog');
+    expect(errDialog.querySelector('[data-status-icon="error"]')).toBeInTheDocument();
+
+    // Partial completion dialog renders animated WarningBadgeMotion
+    act(() => {
+      useAppStore.getState().setActionCompletion({
+        id: 202,
+        kind: 'batch',
+        outcome: 'partial',
+        primaryAction: 'disable',
+        titleEn: 'Disabled 1 app · 1 failed',
+        titleVi: 'Đã tắt 1 ứng dụng · 1 lỗi',
+        items: [],
+        canUndo: false,
+        canRecheckAudit: false,
+      });
+    });
+    const warnDialog = await screen.findByRole('dialog');
+    expect(warnDialog.querySelector('[data-status-icon="partial"]')).toBeInTheDocument();
+  });
+
+  it('persists Feedback Sounds toggle, removes duplicate Recovery row in Settings, and shows clear toast on empty Refresh', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(desktopApi, 'refreshDevices').mockResolvedValue();
+
+    act(() => {
+      useAppStore.setState({ activeDevice: null, devices: [] });
+    });
+    render(<App />);
+
+    // Refresh with no device connected gives explicit feedback toast instead of silence
+    await user.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByText(/No Android devices found over USB or Wi-Fi/i)).toBeInTheDocument();
+
+    // Settings -> General has Feedback Sounds switch (persisted) and no duplicate Recovery row
+    await user.click(screen.getByRole('button', { name: /^Settings$/i }));
+    expect(screen.queryByText(/Restore removed system apps or undo recent operations/i)).not.toBeInTheDocument();
+    const soundSwitch = screen.getByRole('switch', { name: /Feedback Sounds/i });
+    expect(soundSwitch).toHaveAttribute('aria-checked', 'true');
+    await user.click(soundSwitch);
+    expect(useAppStore.getState().soundEnabled).toBe(false);
+    const saved = JSON.parse(window.localStorage.getItem('appdock.ui.prefs.v2') ?? '{}');
+    expect(saved.soundEnabled).toBe(false);
   });
 });

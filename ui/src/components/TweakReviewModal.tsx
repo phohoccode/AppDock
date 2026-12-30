@@ -156,13 +156,15 @@ export function TweakReviewModal() {
               </AppleButton>
               <AppleButton
                 variant={isReboot ? 'danger' : 'primary'}
-                disabled={submitting}
+                loading={submitting}
                 icon={<Check size={14} />}
                 onClick={() => void handleApply()}
               >
-                {isReboot
-                  ? t(lang, 'Confirm Reboot', 'Xác nhận khởi động lại')
-                  : t(lang, 'Apply Tweak', 'Áp dụng tinh chỉnh')}
+                {submitting
+                  ? t(lang, 'Applying', 'Đang áp dụng')
+                  : isReboot
+                    ? t(lang, 'Confirm Reboot', 'Xác nhận khởi động lại')
+                    : t(lang, 'Apply Tweak', 'Áp dụng tinh chỉnh')}
               </AppleButton>
             </div>
           </motion.div>

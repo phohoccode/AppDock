@@ -16,6 +16,7 @@
 :root {
   /* Native Desktop Control & Shell Metrics */
   --titlebar-h: 50px;
+  --text-scale: 1;
   --control-h-md: 32px;
   --control-h-sm: 26px;
 
@@ -59,9 +60,9 @@
 
   /* Ink Hierarchy (Crisp Ceramic Light — WCAG AA >= 5.2:1) */
   --text-primary: #111827;
-  --text-secondary: #4b5563;
-  --text-muted: #64748b;
-  --text-tertiary: #8491a3;
+  --text-secondary: #374151;
+  --text-muted: #526075;
+  --text-tertiary: #718096;
 
   /* Cobalt Blue Native Accent + Semantic Palette */
   --accent: #2563eb;
@@ -73,10 +74,16 @@
 
   --success: #15803d;
   --success-soft: #ecfdf3;
+  --success-border: rgba(21, 128, 61, 0.28);
+  --success-hover: rgba(21, 128, 61, 0.14);
   --warning: #b45309;
   --warning-soft: #fffbeb;
+  --warning-border: rgba(180, 83, 9, 0.30);
+  --warning-hover: rgba(180, 83, 9, 0.14);
   --danger: #dc2626;
   --danger-soft: #fef2f2;
+  --danger-border: rgba(220, 38, 38, 0.28);
+  --danger-hover: rgba(220, 38, 38, 0.14);
   --info: #2563eb;
   --info-soft: #eff6ff;
   --protected: #dc2626;
@@ -113,6 +120,18 @@
   --switch-thumb-shadow: 0 1px 2px rgba(15, 23, 42, 0.2);
 }
 
+html[data-font-scale="comfortable"] {
+  --text-scale: 1.08;
+  --control-h-md: 34px;
+  --control-h-sm: 28px;
+}
+
+html[data-font-scale="large"] {
+  --text-scale: 1.16;
+  --control-h-md: 36px;
+  --control-h-sm: 30px;
+}
+
 .dark {
   /* Neutral Steel Dark — Windows 11 / Linear Layered Luminance Ladder */
   --bg-shell: #101216;
@@ -142,9 +161,9 @@
 
   /* Ink Hierarchy (Neutral Steel Dark) */
   --text-primary: #edf0f5;
-  --text-secondary: #9ea6b5;
-  --text-muted: #788296;
-  --text-tertiary: #5a6375;
+  --text-secondary: #b4bccb;
+  --text-muted: #8a95aa;
+  --text-tertiary: #677287;
 
   /* Cobalt Blue Dark Accent */
   --accent: #3b82f6;
@@ -155,6 +174,7 @@
   --accent-border: rgba(59, 130, 246, 0.36);
 
   --focus-halo: rgba(59, 130, 246, 0.3);
+  --focus-halo-danger: rgba(248, 113, 113, 0.26);
   --input-bg: #1b1f27;
   --input-border: #2e3543;
   --input-border-hover: #414b60;
@@ -164,10 +184,16 @@
 
   --success: #34d399;
   --success-soft: rgba(52, 211, 153, 0.12);
+  --success-border: rgba(52, 211, 153, 0.30);
+  --success-hover: rgba(52, 211, 153, 0.20);
   --warning: #fbbf24;
   --warning-soft: rgba(251, 191, 36, 0.12);
+  --warning-border: rgba(251, 191, 36, 0.32);
+  --warning-hover: rgba(251, 191, 36, 0.20);
   --danger: #f87171;
   --danger-soft: rgba(248, 113, 113, 0.13);
+  --danger-border: rgba(248, 113, 113, 0.32);
+  --danger-hover: rgba(248, 113, 113, 0.21);
   --info: #60a5fa;
   --info-soft: rgba(96, 165, 250, 0.13);
   --protected: #f87171;
@@ -213,50 +239,50 @@ body,
   background-color: var(--bg-shell);
   color: var(--text-primary);
   font-family:
-    "Inter",
+    "IBM Plex Sans",
     -apple-system,
     BlinkMacSystemFont,
     "Segoe UI",
     system-ui,
     sans-serif;
-  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  font-weight: 450;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
 
 /* ============================================================================
- * Modern Precision Typography Scale (Inter 400/500/600 + JetBrains Mono 400)
+ * Modern Precision Typography Scale (IBM Plex Sans 450/500/600/700 + IBM Plex Mono 400/500)
  * ========================================================================== */
 .type-large-title {
-  font-size: 22px;
+  font-size: calc(22px * var(--text-scale, 1));
   font-weight: 600;
   line-height: 1.25;
   letter-spacing: -0.025em;
 }
 
 .type-title-2 {
-  font-size: 16px;
+  font-size: calc(16px * var(--text-scale, 1));
   font-weight: 600;
   line-height: 1.3;
   letter-spacing: -0.018em;
 }
 
 .type-title-3 {
-  font-size: 15px;
+  font-size: calc(15px * var(--text-scale, 1));
   font-weight: 600;
   line-height: 1.35;
   letter-spacing: -0.014em;
 }
 
 .type-headline {
-  font-size: 14px;
+  font-size: calc(14px * var(--text-scale, 1));
   font-weight: 600;
   line-height: 1.35;
   letter-spacing: -0.012em;
 }
 
 .type-section-label {
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--text-scale, 1));
   font-weight: 600;
   line-height: 1.3;
   letter-spacing: 0.04em;
@@ -265,35 +291,35 @@ body,
 }
 
 .type-body {
-  font-size: 13.5px;
-  font-weight: 400;
+  font-size: calc(13.5px * var(--text-scale, 1));
+  font-weight: 450;
   line-height: 1.48;
   letter-spacing: -0.006em;
 }
 
 .type-subheadline {
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale, 1));
   font-weight: 500;
   line-height: 1.4;
   letter-spacing: -0.006em;
 }
 
 .type-footnote {
-  font-size: 12px;
-  font-weight: 400;
-  line-height: 1.42;
+  font-size: calc(12.5px * var(--text-scale, 1));
+  font-weight: 450;
+  line-height: 1.44;
 }
 
 .type-caption {
-  font-size: 11.5px;
+  font-size: calc(12px * var(--text-scale, 1));
   font-weight: 500;
-  line-height: 1.25;
+  line-height: 1.3;
 }
 
 .font-mono-code {
-  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
-  font-weight: 400;
-  font-size: 11.5px;
+  font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-weight: 500;
+  font-size: calc(12px * var(--text-scale, 1));
   letter-spacing: -0.01em;
 }
 

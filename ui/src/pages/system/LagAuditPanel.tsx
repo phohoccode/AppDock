@@ -1,7 +1,6 @@
-import { useEffect, useState, type Dispatch, type SetStateAction } from 'react';
+import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import {
   CheckCircle2,
-  Loader2,
   RefreshCw,
   ShieldAlert,
   ShieldBan,
@@ -18,6 +17,7 @@ import type {
   MultiProfileAuditReportDto,
   OemAssistantReportDto,
 } from '../../types/ipc';
+import { AppIcon } from '../../components/AppIcon';
 import { AppleButton, AppleCard, AppleCheckbox, PillBadge } from '../../components/AppleControls';
 import { formatKb } from './helpers';
 
@@ -38,7 +38,9 @@ export function LagAuditPanel({
 }) {
   const lang = useAppStore((s) => s.lang);
   const activeDevice = useAppStore((s) => s.activeDevice);
-  const rowsCount = useAppStore((s) => s.rows.length);
+  const rows = useAppStore((s) => s.rows);
+  const rowsCount = rows.length;
+  const iconStates = useAppStore((s) => s.iconStates);
   const users = useAppStore((s) => s.users);
   const safetyMode = useAppStore((s) => s.safetyMode);
   const deviceAudit = useAppStore((s) => s.deviceAudit);
@@ -49,6 +51,7 @@ export function LagAuditPanel({
   const setAuditBaseline = useAppStore((s) => s.setAuditBaseline);
   const restrictedPkgs = useAppStore((s) => s.restrictedPackages);
   const recordRestrictBackgroundResult = useAppStore((s) => s.recordRestrictBackgroundResult);
+  const setActiveTab = useAppStore((s) => s.setActiveTab);
   const pushToast = useAppStore((s) => s.pushToast);
 
   const handleRestrictSingle = onRestrictSingle;
@@ -59,6 +62,30 @@ export function LagAuditPanel({
   const [multiProfileBusy, setMultiProfileBusy] = useState(false);
   const [multiProfileReport, setMultiProfileReport] =
     useState<MultiProfileAuditReportDto | null>(null);
+  const requestedIconsRef = useRef<Set<string>>(new Set());
+
+  const rowByPkg = useMemo(() => {
+    const m = new Map<string, (typeof rows)[number]>();
+    for (const r of rows) m.set(r.packageId, r);
+    return m;
+  }, [rows]);
+
+  useEffect(() => {
+    if (!deviceAudit) return;
+    const currentIcons = useAppStore.getState().iconStates;
+    const pkgs = [
+      ...deviceAudit.bloatRamHogs.map((i) => i.packageId),
+      ...deviceAudit.adwareSuspects.map((i) => i.packageId),
+      ...deviceAudit.backgroundDrainers.map((i) => i.packageId),
+    ];
+    for (const pid of pkgs) {
+      const matched = rowByPkg.get(pid);
+      if (!matched?.baseApkPath) continue;
+      if (currentIcons[pid] || requestedIconsRef.current.has(pid)) continue;
+      requestedIconsRef.current.add(pid);
+      void desktopApi.requestPackageIcon(pid, matched.baseApkPath, false);
+    }
+  }, [deviceAudit, rowByPkg]);
 
   useEffect(() => {
     setMultiProfileReport(null);
@@ -197,11 +224,10 @@ export function LagAuditPanel({
               <div className="flex items-center gap-1.5 shrink-0">
                 <AppleButton
                   variant={deviceAudit && deviceAudit.bloatRamHogs.length > 0 ? 'secondary' : 'primary'}
-                  disabled={loadingAudit}
+                  className="min-w-[144px]"
+                  loading={loadingAudit}
                   icon={
-                    loadingAudit ? (
-                      <Loader2 size={14} className="animate-spin" />
-                    ) : deviceAudit ? (
+                    deviceAudit ? (
                       <RefreshCw size={14} className={deviceAudit.bloatRamHogs.length > 0 ? 'text-[var(--text-muted)]' : undefined} />
                     ) : (
                       <Sparkles size={14} />
@@ -210,7 +236,7 @@ export function LagAuditPanel({
                   onClick={() => void handleRunAudit(!deviceAudit)}
                 >
                   {loadingAudit
-                    ? t(lang, 'Scanning...', 'Đang quét...')
+                    ? t(lang, 'Scanning', 'Đang quét')
                     : deviceAudit
                       ? t(lang, 'Scan Again', 'Quét lại')
                       : t(lang, 'Diagnose Phone', 'Chẩn đoán máy')}
@@ -365,7 +391,7 @@ export function LagAuditPanel({
                               {t(
                                 lang,
                                 `Review & Disable (${selectedHogCount})`,
-                                `Tắt ${selectedHogCount} ứng dụng đã chọn...`,
+                                `Tắt ${selectedHogCount} ứng dụng đã chọn`,
                               )}
                             </AppleButton>
                           </div>
@@ -375,14 +401,24 @@ export function LagAuditPanel({
                                 key={item.packageId}
                                 className="py-2 flex flex-wrap items-center justify-between gap-2 text-[13.5px]"
                               >
-                                <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                                <div className="flex items-center gap-2.5 min-w-0 flex-1">
                                   <AppleCheckbox
                                     size="sm"
                                     checked={Boolean(selectedHogs[item.packageId])}
                                     onChange={() => toggleHog(item.packageId)}
                                     label=""
                                     aria-label={item.friendlyName}
-                                    className="mt-0.5"
+                                  />
+                                  <AppIcon
+                                    packageId={item.packageId}
+                                    friendlyName={item.friendlyName}
+                                    origin={rowByPkg.get(item.packageId)?.origin}
+                                    cacheKey={
+                                      iconStates[item.packageId]?.status === 'ready'
+                                        ? iconStates[item.packageId]?.cacheKey
+                                        : undefined
+                                    }
+                                    size={26}
                                   />
                                   <div className="min-w-0 flex-1">
                                     <div className="flex flex-wrap items-center gap-1.5">
@@ -444,15 +480,28 @@ export function LagAuditPanel({
                                 key={item.packageId}
                                 className="py-2 flex flex-wrap items-center justify-between gap-2 text-[13.5px]"
                               >
-                                <div className="min-w-0 flex-1">
-                                  <div className="font-semibold text-[var(--text-primary)] truncate">
-                                    {item.friendlyName}{' '}
-                                    <span className="font-mono-code font-normal text-[12px] text-[var(--text-muted)]">
-                                      ({item.packageId})
-                                    </span>
-                                  </div>
-                                  <div className="type-footnote text-[var(--text-muted)]">
-                                    {lang === 'vi' ? item.reasonVi : item.reasonEn}
+                                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                  <AppIcon
+                                    packageId={item.packageId}
+                                    friendlyName={item.friendlyName}
+                                    origin={rowByPkg.get(item.packageId)?.origin}
+                                    cacheKey={
+                                      iconStates[item.packageId]?.status === 'ready'
+                                        ? iconStates[item.packageId]?.cacheKey
+                                        : undefined
+                                    }
+                                    size={26}
+                                  />
+                                  <div className="min-w-0 flex-1">
+                                    <div className="font-semibold text-[var(--text-primary)] truncate">
+                                      {item.friendlyName}{' '}
+                                      <span className="font-mono-code font-normal text-[12px] text-[var(--text-muted)]">
+                                        ({item.packageId})
+                                      </span>
+                                    </div>
+                                    <div className="type-footnote text-[var(--text-muted)]">
+                                      {lang === 'vi' ? item.reasonVi : item.reasonEn}
+                                    </div>
                                   </div>
                                 </div>
                                 <div className="flex items-center gap-1.5 shrink-0">
@@ -473,7 +522,7 @@ export function LagAuditPanel({
                                       ])
                                     }
                                   >
-                                    {t(lang, 'Remove...', 'Gỡ...')}
+                                    {t(lang, 'Remove', 'Gỡ')}
                                   </AppleButton>
                                 </div>
                               </div>
@@ -492,14 +541,8 @@ export function LagAuditPanel({
                             </div>
                             <AppleButton
                               variant="secondary"
-                              disabled={restrictingAllBg}
-                              icon={
-                                restrictingAllBg ? (
-                                  <Loader2 size={14} className="animate-spin text-[var(--accent)]" />
-                                ) : (
-                                  <ShieldBan size={14} className="text-[var(--warning)]" />
-                                )
-                              }
+                              loading={restrictingAllBg}
+                              icon={<ShieldBan size={14} className="text-[var(--text-muted)]" />}
                               onClick={() => void handleRestrictAllDrainers()}
                             >
                               {t(
@@ -517,20 +560,33 @@ export function LagAuditPanel({
                                   key={item.packageId}
                                   className="py-2 flex flex-wrap items-center justify-between gap-2 text-[13.5px]"
                                 >
-                                  <div className="min-w-0 flex-1">
-                                    <div className="flex flex-wrap items-center gap-1.5">
-                                      <span className="font-semibold text-[var(--text-primary)] truncate">
-                                        {item.friendlyName}
-                                      </span>
-                                      {isRestricted && (
-                                        <PillBadge
-                                          label={t(lang, 'Restricted', 'Đã chặn ngầm')}
-                                          tone="success"
-                                        />
-                                      )}
-                                    </div>
-                                    <div className="type-footnote text-[var(--text-muted)] truncate">
-                                      {lang === 'vi' ? item.reasonVi : item.reasonEn}
+                                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                    <AppIcon
+                                      packageId={item.packageId}
+                                      friendlyName={item.friendlyName}
+                                      origin={rowByPkg.get(item.packageId)?.origin}
+                                      cacheKey={
+                                        iconStates[item.packageId]?.status === 'ready'
+                                          ? iconStates[item.packageId]?.cacheKey
+                                          : undefined
+                                      }
+                                      size={26}
+                                    />
+                                    <div className="min-w-0 flex-1">
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        <span className="font-semibold text-[var(--text-primary)] truncate">
+                                          {item.friendlyName}
+                                        </span>
+                                        {isRestricted && (
+                                          <PillBadge
+                                            label={t(lang, 'Restricted', 'Đã chặn ngầm')}
+                                            tone="success"
+                                          />
+                                        )}
+                                      </div>
+                                      <div className="type-footnote text-[var(--text-muted)] truncate">
+                                        {lang === 'vi' ? item.reasonVi : item.reasonEn}
+                                      </div>
                                     </div>
                                   </div>
                                   <div className="flex items-center gap-1.5 shrink-0">
@@ -597,7 +653,7 @@ export function LagAuditPanel({
                     {adv.candidatePackages.length > 0 && adv.suggestedAction && (
                       <AppleButton
                         variant="secondary"
-                        size="compact"
+                        className="min-w-[144px]"
                         onClick={() => {
                           if (adv.suggestedAction === 'disable') {
                             onRequestDryRun(
@@ -621,7 +677,7 @@ export function LagAuditPanel({
                         }}
                       >
                         {adv.suggestedAction === 'tameBalanced'
-                          ? t(lang, 'Tame (Balanced)', 'Thuần hóa')
+                          ? t(lang, 'Limit (Balanced)', 'Giới hạn vừa')
                           : t(lang, 'Review Disable', 'Xem trước tắt')}
                       </AppleButton>
                     )}
@@ -631,11 +687,11 @@ export function LagAuditPanel({
             </div>
           )}
 
-          {/* Multi-Profile Audit */}
-          {activeDevice && (
+          {/* Multi-Profile Audit (only shown when device actually has 2+ profiles) */}
+          {activeDevice && users.length > 1 && (
             <div className="mt-3">
               <h2 className="type-section-label px-1 mb-1.5">
-                {t(lang, 'Multi-Profile Audit', 'Kiểm tra Đa hồ sơ (Work / Dual App)')}
+                {t(lang, 'Multi-Profile Audit (Work / Dual App)', 'Kiểm tra hồ sơ phụ (Ứng dụng kép / Công việc)')}
               </h2>
               <AppleCard padded={false} className="divide-y divide-[var(--border)]">
                 <div className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
@@ -650,20 +706,20 @@ export function LagAuditPanel({
                     <p className="type-footnote text-[var(--text-muted)]">
                       {t(
                         lang,
-                        'Checks accessible profiles strictly within their own user scope (never unlocks locked profiles or syncs mutations across users).',
-                        'Kiểm tra từng hồ sơ độc lập (không tự mở khóa hồ sơ bảo mật và không đồng bộ thao tác chéo giữa các user).',
+                        'Finds apps you disabled on your main profile that are still running inside Dual Apps or a Work Profile (checked independently, never unlocks locked profiles).',
+                        'Tìm ứng dụng bạn đã tắt ở máy chính nhưng vẫn còn chạy ngầm trong Ứng dụng kép hoặc Hồ sơ công việc (kiểm tra độc lập, không tự mở khóa hồ sơ bảo mật).',
                       )}
                     </p>
                   </div>
                   <AppleButton
                     variant="secondary"
-                    size="compact"
-                    disabled={multiProfileBusy}
+                    className="min-w-[144px]"
+                    loading={multiProfileBusy}
                     onClick={() => void handleRunMultiProfileAudit()}
                   >
                     {multiProfileBusy
-                      ? t(lang, 'Scanning...', 'Đang quét...')
-                      : t(lang, 'Audit Profiles', 'Quét đa hồ sơ')}
+                      ? t(lang, 'Scanning', 'Đang quét')
+                      : t(lang, 'Audit Profiles', 'Quét hồ sơ phụ')}
                   </AppleButton>
                 </div>
                 {multiProfileReport && (
@@ -674,8 +730,12 @@ export function LagAuditPanel({
                           key={p.userId}
                           label={
                             p.accessible
-                              ? `${p.name} (U${p.userId}): ${p.enabledCount} on / ${p.disabledCount} off`
-                              : `${p.name} (U${p.userId}): ${t(lang, 'Locked', 'Bị khóa')}`
+                              ? t(
+                                  lang,
+                                  `${p.name}: ${p.enabledCount} active · ${p.disabledCount} disabled`,
+                                  `${p.name}: ${p.enabledCount} đang bật · ${p.disabledCount} đã tắt`,
+                                )
+                              : `${p.name}: ${t(lang, 'Locked', 'Đang khóa')}`
                           }
                           tone={p.accessible ? 'neutral' : 'warning'}
                         />
@@ -698,9 +758,23 @@ export function LagAuditPanel({
                         <AppleButton
                           variant="secondary"
                           size="compact"
-                          onClick={() => void desktopApi.selectUser(g.targetUserId)}
+                          onClick={() => {
+                            void desktopApi
+                              .selectUser(g.targetUserId)
+                              .then(() => {
+                                pushToast({
+                                  level: 'info',
+                                  en: `Switched to Profile ${g.targetUserId}.`,
+                                  vi: `Đã chuyển sang Hồ sơ ${g.targetUserId}.`,
+                                });
+                                setActiveTab('apps');
+                              })
+                              .catch((e) =>
+                                pushToast({ level: 'error', en: String(e), vi: String(e) }),
+                              );
+                          }}
                         >
-                          {t(lang, `Switch to User ${g.targetUserId}`, `Chuyển sang User ${g.targetUserId}`)}
+                          {t(lang, `Switch to Profile ${g.targetUserId}`, `Chuyển sang Hồ sơ ${g.targetUserId}`)}
                         </AppleButton>
                       </div>
                     ))}

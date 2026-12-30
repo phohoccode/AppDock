@@ -158,7 +158,7 @@ export function DeviceSelectorMenu({
                   >
                     <QrCode size={14} className="text-[var(--accent-text)] shrink-0" />
                     <span className="truncate leading-[1.35]">
-                      {t(lang, 'Pair over Wi-Fi (QR Code)...', 'Ghép đôi Wi-Fi (Mã QR)...')}
+                      {t(lang, 'Pair over Wi-Fi (QR Code)', 'Ghép đôi Wi-Fi (Mã QR)')}
                     </span>
                   </button>
                   <button
@@ -173,7 +173,7 @@ export function DeviceSelectorMenu({
                   >
                     <Wifi size={14} className="text-[var(--text-muted)] shrink-0" />
                     <span className="truncate leading-[1.35]">
-                      {t(lang, 'Connect over Wi-Fi...', 'Kết nối qua Wi-Fi...')}
+                      {t(lang, 'Connect over Wi-Fi', 'Kết nối qua Wi-Fi')}
                     </span>
                   </button>
                 </motion.div>

@@ -21,6 +21,7 @@ import type {
   DevicesUpdatedDto,
   DryRunReportDto,
   DynamicProtectionDto,
+  FontScale,
   ForegroundOverlayReportDto,
   HistoryLoadedDto,
   HistoryOperationDto,
@@ -112,6 +113,8 @@ export type SettingsSectionId = 'general' | 'wireless' | 'catalog' | 'diagnostic
 export interface PersistedPrefs {
   lang: Language;
   theme: ThemeMode;
+  fontScale: FontScale;
+  soundEnabled: boolean;
   reducedEffects: boolean;
   sidebarCollapsed: boolean;
   inspectorOpen: boolean;
@@ -172,6 +175,8 @@ export const EMPTY_BATCH: BatchProgressUi = {
 export interface PrefsSlice {
   lang: Language;
   theme: ThemeMode;
+  fontScale: FontScale;
+  soundEnabled: boolean;
   reducedEffects: boolean;
   windowFocused: boolean;
   windowMaximized: boolean;
@@ -188,6 +193,8 @@ export interface PrefsSlice {
 
   setLang: (lang: Language) => void;
   setTheme: (theme: ThemeMode) => void;
+  setFontScale: (scale: FontScale) => void;
+  setSoundEnabled: (v: boolean) => void;
   setWindowFocused: (v: boolean) => void;
   setWindowMaximized: (v: boolean) => void;
   setActiveTab: (tab: NavTab) => void;
@@ -200,6 +207,7 @@ export interface PrefsSlice {
   setSystemTool: (tool: SystemToolId) => void;
   setSettingsSection: (sec: SettingsSectionId) => void;
   pushToast: (notice: NoticeDto) => void;
+  pushErrorToast: (err: unknown) => void;
   dismissToast: (id: number) => void;
 }
 

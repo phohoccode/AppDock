@@ -1,17 +1,18 @@
-import { ChevronRight, History } from 'lucide-react';
-import { desktopApi } from '../../api/tauri';
 import { t } from '../../lib/i18n';
 import { useAppStore } from '../../store/useAppStore';
-import { AppleCard, FormRow, SegmentedControl } from '../../components/AppleControls';
+import { AppleCard, AppleSwitch, FormRow, SegmentedControl } from '../../components/AppleControls';
 
 export function GeneralSettingsSection() {
   const lang = useAppStore((s) => s.lang);
   const setLang = useAppStore((s) => s.setLang);
   const theme = useAppStore((s) => s.theme);
   const setTheme = useAppStore((s) => s.setTheme);
+  const fontScale = useAppStore((s) => s.fontScale);
+  const setFontScale = useAppStore((s) => s.setFontScale);
+  const soundEnabled = useAppStore((s) => s.soundEnabled);
+  const setSoundEnabled = useAppStore((s) => s.setSoundEnabled);
   const safetyMode = useAppStore((s) => s.safetyMode);
   const setSafetyMode = useAppStore((s) => s.setSafetyMode);
-  const setActiveUtilitySheet = useAppStore((s) => s.setActiveUtilitySheet);
 
   return (
         <div>
@@ -35,6 +36,21 @@ export function GeneralSettingsSection() {
               </FormRow>
             </div>
             <div className="px-4 py-3">
+              <FormRow label={t(lang, 'Text Size', 'Cỡ chữ')}>
+                <SegmentedControl
+                  layoutId="settings-font-scale-pill"
+                  ariaLabel={t(lang, 'Text Size', 'Cỡ chữ')}
+                  value={fontScale}
+                  onChange={setFontScale}
+                  options={[
+                    { value: 'normal', label: t(lang, 'Standard', 'Chuẩn') },
+                    { value: 'comfortable', label: t(lang, 'Medium', 'Vừa lớn') },
+                    { value: 'large', label: t(lang, 'Large', 'Lớn') },
+                  ]}
+                />
+              </FormRow>
+            </div>
+            <div className="px-4 py-3">
               <FormRow label={t(lang, 'Language', 'Ngôn ngữ')}>
                 <SegmentedControl
                   layoutId="settings-lang-pill"
@@ -47,6 +63,18 @@ export function GeneralSettingsSection() {
                   ]}
                 />
               </FormRow>
+            </div>
+            <div className="px-4 py-3">
+              <AppleSwitch
+                checked={soundEnabled}
+                onChange={setSoundEnabled}
+                label={t(lang, 'Feedback Sounds', 'Âm thanh phản hồi')}
+                description={t(
+                  lang,
+                  'Play a subtle chime when a task completes or encounters an error (never on ordinary clicks).',
+                  'Phát âm báo nhẹ khi tác vụ hoàn thành hoặc gặp lỗi (không phát tiếng khi bấm nút thường).',
+                )}
+              />
             </div>
             <div className="px-4 py-3 flex flex-col gap-1.5">
               <FormRow label={t(lang, 'Protection Mode', 'Chế độ bảo vệ')}>
@@ -68,31 +96,6 @@ export function GeneralSettingsSection() {
                 )}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                setActiveUtilitySheet('recovery');
-                void desktopApi.refreshHistory();
-              }}
-              className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-[var(--bg-row-hover)] transition-colors cursor-pointer"
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <History size={15} className="text-[var(--text-muted)] shrink-0" />
-                <div className="min-w-0">
-                  <div className="type-body font-medium text-[var(--text-primary)]">
-                    {t(lang, 'Recovery & Undo', 'Khôi phục & Hoàn tác')}
-                  </div>
-                  <div className="type-footnote text-[var(--text-muted)] truncate">
-                    {t(
-                      lang,
-                      'Restore removed system apps or undo recent operations.',
-                      'Khôi phục ứng dụng hệ thống đã gỡ hoặc hoàn tác các thao tác gần đây.',
-                    )}
-                  </div>
-                </div>
-              </div>
-              <ChevronRight size={15} className="text-[var(--text-muted)] shrink-0" />
-            </button>
           </AppleCard>
         </div>
   );

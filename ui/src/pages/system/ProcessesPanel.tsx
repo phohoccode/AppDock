@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react';
-import { Activity, Loader2, ShieldBan, Square } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Activity, ShieldBan, Square } from 'lucide-react';
 import { desktopApi } from '../../api/tauri';
 import { formatProcessCategory, t } from '../../lib/i18n';
 import { useAppStore } from '../../store/useAppStore';
 import type { PackageRowDto } from '../../types/ipc';
+import { AppIcon } from '../../components/AppIcon';
 import { AppleButton, AppleCard, PillBadge } from '../../components/AppleControls';
 
 export function ProcessesPanel({
@@ -22,6 +23,7 @@ export function ProcessesPanel({
   const lang = useAppStore((s) => s.lang);
   const activeDevice = useAppStore((s) => s.activeDevice);
   const detailsCache = useAppStore((s) => s.detailsCache);
+  const iconStates = useAppStore((s) => s.iconStates);
   const runningProcesses = useAppStore((s) => s.runningProcesses);
   const setRunningProcesses = useAppStore((s) => s.setRunningProcesses);
   const restrictedPkgs = useAppStore((s) => s.restrictedPackages);
@@ -29,10 +31,25 @@ export function ProcessesPanel({
   const pushToast = useAppStore((s) => s.pushToast);
 
   const [loadingProcs, setLoadingProcs] = useState(false);
+  const [lastScannedAt, setLastScannedAt] = useState<string | null>(null);
+  const requestedIconsRef = useRef<Set<string>>(new Set());
+
+  const visibleProcs = useMemo(() => runningProcesses.slice(0, 25), [runningProcesses]);
+
+  useEffect(() => {
+    const currentIcons = useAppStore.getState().iconStates;
+    for (const proc of visibleProcs) {
+      const matched = rowByPkg.get(proc.packageId);
+      if (!matched?.baseApkPath) continue;
+      if (currentIcons[proc.packageId] || requestedIconsRef.current.has(proc.packageId)) continue;
+      requestedIconsRef.current.add(proc.packageId);
+      void desktopApi.requestPackageIcon(proc.packageId, matched.baseApkPath, false);
+    }
+  }, [visibleProcs, rowByPkg]);
 
   const maxProcPss = useMemo(
-    () => runningProcesses.slice(0, 25).reduce((m, p) => Math.max(m, p.pssKb), 1),
-    [runningProcesses],
+    () => visibleProcs.reduce((m, p) => Math.max(m, p.pssKb), 1),
+    [visibleProcs],
   );
 
   const handleLoadProcesses = async () => {
@@ -41,6 +58,7 @@ export function ProcessesPanel({
     try {
       const list = await desktopApi.loadRunningProcesses();
       setRunningProcesses(list);
+      setLastScannedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
       if (list.length === 0) {
         pushToast({
           level: 'info',
@@ -60,10 +78,17 @@ export function ProcessesPanel({
 
   return (
         <div aria-label={t(lang, 'Apps Using the Most RAM', 'Ứng dụng đang dùng nhiều RAM nhất')}>
-          <h2 className="type-section-label px-1 mb-1.5">
-            {t(lang, 'Apps Using the Most RAM', 'Ứng dụng đang dùng nhiều RAM nhất')}
-            {runningProcesses.length > 0 ? ` (${Math.min(25, runningProcesses.length)})` : ''}
-          </h2>
+          <div className="flex items-center justify-between gap-2 px-1 mb-1.5">
+            <h2 className="type-section-label">
+              {t(lang, 'Apps Using the Most RAM', 'Ứng dụng đang dùng nhiều RAM nhất')}
+              {runningProcesses.length > 0 ? ` (${Math.min(25, runningProcesses.length)})` : ''}
+            </h2>
+            {lastScannedAt && (
+              <span className="text-[11.5px] font-mono-code text-[var(--text-muted)] tabular-nums">
+                {t(lang, `Updated ${lastScannedAt}`, `Cập nhật lúc ${lastScannedAt}`)}
+              </span>
+            )}
+          </div>
           <AppleCard padded={false} className="divide-y divide-[var(--border)]">
             <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-2">
               <p className="type-footnote text-[var(--text-muted)] flex-1 min-w-[240px]">
@@ -75,26 +100,25 @@ export function ProcessesPanel({
               </p>
               <AppleButton
                 variant="secondary"
-                disabled={loadingProcs}
-                icon={
-                  loadingProcs ? (
-                    <Loader2 size={15} className="animate-spin text-[var(--accent)]" />
-                  ) : (
-                    <Activity size={15} className="text-[var(--text-muted)]" />
-                  )
-                }
+                className="min-w-[144px]"
+                loading={loadingProcs}
+                icon={<Activity size={15} className="text-[var(--text-muted)]" />}
                 onClick={() => void handleLoadProcesses()}
               >
-                {runningProcesses.length > 0
-                  ? t(lang, 'Refresh RAM', 'Quét lại RAM')
-                  : t(lang, 'Scan RAM', 'Quét RAM')}
+                {loadingProcs
+                  ? t(lang, 'Scanning', 'Đang quét')
+                  : runningProcesses.length > 0
+                    ? t(lang, 'Refresh RAM', 'Quét lại RAM')
+                    : t(lang, 'Scan RAM', 'Quét RAM')}
               </AppleButton>
             </div>
 
             {runningProcesses.length > 0 && (
               <div className="divide-y divide-[var(--border)]">
-                {runningProcesses.slice(0, 25).map((proc, idx) => {
+                {visibleProcs.map((proc, idx) => {
                   const matchedRow = rowByPkg.get(proc.packageId);
+                  const iconInfo = iconStates[proc.packageId];
+                  const displayName = rowMap.get(proc.packageId) ?? proc.packageId;
                   const cachedDet = detailsCache[proc.packageId];
                   const cachedBgOp = cachedDet?.appOps?.find(
                     (o) => o.op === 'RUN_ANY_IN_BACKGROUND',
@@ -124,35 +148,44 @@ export function ProcessesPanel({
                       key={`${proc.packageId}-${proc.pid ?? idx}`}
                       className="px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-[13.5px]"
                     >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-semibold text-[var(--text-primary)] truncate">
-                            {rowMap.get(proc.packageId) ?? proc.packageId}
-                          </span>
-                          <PillBadge
-                            label={formatProcessCategory(proc.category, lang)}
-                            tone="neutral"
-                          />
-                          {isProtected && (
-                            <PillBadge label={t(lang, 'Protected', 'Được bảo vệ')} tone="danger" />
-                          )}
-                          {isRestricted && (
-                            <PillBadge label={t(lang, 'Restricted', 'Đã chặn nền')} tone="success" />
-                          )}
-                          {!isRestricted && failReason && (
+                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                        <AppIcon
+                          packageId={proc.packageId}
+                          friendlyName={displayName}
+                          origin={matchedRow?.origin}
+                          cacheKey={iconInfo?.status === 'ready' ? iconInfo.cacheKey : undefined}
+                          size={28}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-semibold text-[var(--text-primary)] truncate">
+                              {displayName}
+                            </span>
                             <PillBadge
-                              label={
-                                isExemptedFail
-                                  ? t(lang, 'System Priority', 'Máy ưu tiên')
-                                  : t(lang, 'Not Restricted', 'Chưa chặn được')
-                              }
-                              tone="warning"
-                              title={failReason}
+                              label={formatProcessCategory(proc.category, lang)}
+                              tone="neutral"
                             />
-                          )}
-                        </div>
-                        <div className="font-mono-code text-[12px] text-[var(--text-muted)] truncate">
-                          {proc.packageId}
+                            {isProtected && (
+                              <PillBadge label={t(lang, 'Protected', 'Được bảo vệ')} tone="danger" />
+                            )}
+                            {isRestricted && (
+                              <PillBadge label={t(lang, 'Restricted', 'Đã chặn nền')} tone="success" />
+                            )}
+                            {!isRestricted && failReason && (
+                              <PillBadge
+                                label={
+                                  isExemptedFail
+                                    ? t(lang, 'System Priority', 'Máy ưu tiên')
+                                    : t(lang, 'Not Restricted', 'Chưa chặn được')
+                                }
+                                tone="warning"
+                                title={failReason}
+                              />
+                            )}
+                          </div>
+                          <div className="font-mono-code text-[12px] text-[var(--text-muted)] truncate">
+                            {proc.packageId}
+                          </div>
                         </div>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
@@ -194,17 +227,14 @@ export function ProcessesPanel({
                           active={isRestricted}
                           size="compact"
                           disabled={isProtected || Boolean(restrictingPkg)}
+                          loading={isRestricting}
                           icon={
-                            isRestricting ? (
-                              <Loader2 size={12} className="animate-spin text-[var(--accent)]" />
-                            ) : (
-                              <ShieldBan
-                                size={12}
-                                className={
-                                  isRestricted ? 'text-[var(--accent)]' : 'text-[var(--warning)]'
-                                }
-                              />
-                            )
+                            <ShieldBan
+                              size={12}
+                              className={
+                                isRestricted ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]'
+                              }
+                            />
                           }
                           title={
                             lockTip ??

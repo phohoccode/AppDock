@@ -15,6 +15,18 @@ use jiff::Timestamp;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
+/// Recommended ADB shell timeout for each [`ControlAction`].
+///
+/// `pm clear` (and `--cache-only`) synchronously traverses and unlinks app data/cache
+/// directories inside Android's `installd`, which routinely exceeds 20 seconds on large
+/// apps (e.g. TikTok, Facebook, games with multi-GB caches).
+pub const fn recommended_control_timeout(action: &ControlAction) -> Duration {
+    match action {
+        ControlAction::ClearData | ControlAction::ClearCache => Duration::from_secs(120),
+        _ => Duration::from_secs(20),
+    }
+}
+
 /// Builds exact, shell-safe ADB commands for a sealed [`ValidatedControlPlan`].
 pub fn build_control_commands(plan: &ValidatedControlPlan) -> Vec<String> {
     let pkg = plan.package_id().as_str();
@@ -150,7 +162,7 @@ pub async fn execute_control_plan<T: AdbTransport + ?Sized>(
     let live_serial = verify_device_physical_serial(
         transport,
         &target.transport_serial,
-        timeout,
+        timeout.min(Duration::from_secs(15)),
         CancellationToken::new(),
     )
     .await?;
@@ -395,7 +407,7 @@ pub async fn execute_tweak_plan<T: AdbTransport + ?Sized>(
     let live_serial = verify_device_physical_serial(
         transport,
         &target.transport_serial,
-        timeout,
+        timeout.min(Duration::from_secs(15)),
         CancellationToken::new(),
     )
     .await?;
@@ -478,4 +490,37 @@ pub async fn execute_tweak_plan<T: AdbTransport + ?Sized>(
     store.mark_item_committed(item_id, "applied", None, None)?;
     store.update_operation_status(&op_id, JournalOperationStatus::Completed, true)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::recommended_control_timeout;
+    use appdock_android::StandbyBucket;
+    use appdock_safety::{AppOpMode, ControlAction, ManagedAppOp};
+    use std::time::Duration;
+
+    #[test]
+    fn clear_data_and_cache_use_extended_timeout() {
+        assert_eq!(
+            recommended_control_timeout(&ControlAction::ClearData),
+            Duration::from_secs(120)
+        );
+        assert_eq!(
+            recommended_control_timeout(&ControlAction::ClearCache),
+            Duration::from_secs(120)
+        );
+        assert_eq!(
+            recommended_control_timeout(&ControlAction::SetStandbyBucket {
+                bucket: StandbyBucket::Restricted,
+            }),
+            Duration::from_secs(20)
+        );
+        assert_eq!(
+            recommended_control_timeout(&ControlAction::SetAppOp {
+                op: ManagedAppOp::RunAnyInBackground,
+                mode: AppOpMode::Ignore,
+            }),
+            Duration::from_secs(20)
+        );
+    }
 }

@@ -1,19 +1,22 @@
 import { useEffect, useRef } from 'react';
-import { AlertCircle, Info, X } from 'lucide-react';
+import { Info, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { INSTANT_TRANSITION, SPRING_SNAPPY } from '../lib/motion';
+import { playFeedbackSound } from '../lib/soundEffects';
 import { useAppStore } from '../store/useAppStore';
 import { AppleIconButton } from './AppleControls';
-import { SuccessCheckmark } from './SuccessCheckmark';
+import { ErrorCrossmark, SuccessCheckmark } from './SuccessCheckmark';
 
 export function ToastStack() {
   const toasts = useAppStore((s) => s.toasts);
   const dismissToast = useAppStore((s) => s.dismissToast);
   const lang = useAppStore((s) => s.lang);
   const reduced = useAppStore((s) => s.reducedEffects);
+  const soundEnabled = useAppStore((s) => s.soundEnabled);
 
   // Independent per-toast timers so new toasts never reset the lifetime of existing toasts.
   const timersRef = useRef<Map<number, number>>(new Map());
+  const soundedRef = useRef<Set<number>>(new Set());
 
   useEffect(() => {
     const activeIds = new Set(toasts.map((toast) => toast.id));
@@ -26,6 +29,12 @@ export function ToastStack() {
     }
 
     for (const toast of toasts) {
+      if (!soundedRef.current.has(toast.id)) {
+        soundedRef.current.add(toast.id);
+        if (soundEnabled && !reduced && (toast.level === 'success' || toast.level === 'error')) {
+          playFeedbackSound(toast.level);
+        }
+      }
       if (!timersRef.current.has(toast.id)) {
         const ms = toast.level === 'error' ? 9500 : 4500;
         const timerId = window.setTimeout(() => {
@@ -35,7 +44,7 @@ export function ToastStack() {
         timersRef.current.set(toast.id, timerId);
       }
     }
-  }, [toasts, dismissToast]);
+  }, [toasts, dismissToast, soundEnabled, reduced]);
 
   useEffect(() => {
     const map = timersRef.current;
@@ -56,9 +65,7 @@ export function ToastStack() {
         {toasts.map((toast) => {
           const msg = lang === 'vi' ? toast.vi : toast.en;
           const isSuccess = toast.level === 'success';
-          const Icon = toast.level === 'error' ? AlertCircle : Info;
-          const iconCol =
-            toast.level === 'error' ? 'text-[var(--danger)]' : 'text-[var(--accent)]';
+          const isError = toast.level === 'error';
 
           return (
             <motion.div
@@ -70,13 +77,17 @@ export function ToastStack() {
               className={`apple-glass-popover pointer-events-auto flex items-start gap-2.5 px-3 py-2.5 rounded-[var(--radius-menu)] border text-[13px] overflow-hidden ${
                 isSuccess
                   ? 'border-[color-mix(in_srgb,var(--success)_38%,transparent)]'
-                  : ''
+                  : isError
+                    ? 'border-[var(--danger-border)]'
+                    : ''
               }`}
             >
               {isSuccess ? (
                 <SuccessCheckmark size="sm" className="mt-0.5" />
+              ) : isError ? (
+                <ErrorCrossmark size="sm" className="mt-0.5" />
               ) : (
-                <Icon size={16} strokeWidth={2} className={`${iconCol} shrink-0 mt-0.5`} />
+                <Info size={16} strokeWidth={2} className="text-[var(--accent)] shrink-0 mt-0.5" />
               )}
               <span className="text-[var(--text-primary)] leading-snug flex-1 min-w-0 break-words">
                 {msg}

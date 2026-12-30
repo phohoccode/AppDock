@@ -43,6 +43,16 @@ const KNOWN_PERMISSIONS: Record<string, PermDef> = {
   READ_MEDIA_IMAGES: { en: 'Access photos', vi: 'Truy cập ảnh', sensitive: true },
   READ_MEDIA_VIDEO: { en: 'Access videos', vi: 'Truy cập video', sensitive: true },
   READ_MEDIA_AUDIO: { en: 'Access music & audio', vi: 'Truy cập nhạc & âm thanh', sensitive: true },
+  READ_MEDIA_VISUAL_USER_SELECTED: {
+    en: 'Selected photos & videos',
+    vi: 'Ảnh & video bạn đã chọn',
+    sensitive: true,
+  },
+  ACCESS_MEDIA_LOCATION: {
+    en: 'Read photo & video locations',
+    vi: 'Đọc vị trí trong ảnh & video',
+    sensitive: true,
+  },
   SYSTEM_ALERT_WINDOW: {
     en: 'Display over other apps',
     vi: 'Hiển thị đè lên ứng dụng khác',
@@ -69,7 +79,13 @@ const KNOWN_PERMISSIONS: Record<string, PermDef> = {
     sensitive: true,
   },
   BODY_SENSORS: { en: 'Body sensors', vi: 'Cảm biến sức khỏe', sensitive: true },
+  BODY_SENSORS_BACKGROUND: {
+    en: 'Body sensors in background',
+    vi: 'Cảm biến sức khỏe chạy nền',
+    sensitive: true,
+  },
   ACTIVITY_RECOGNITION: { en: 'Physical activity', vi: 'Nhận diện hoạt động thể chất', sensitive: true },
+  UWB_RANGING: { en: 'Ultra-wideband nearby distance', vi: 'Đo khoảng cách gần (UWB)' },
   WRITE_SETTINGS: { en: 'Modify system settings', vi: 'Thay đổi cài đặt hệ thống', sensitive: true },
 
   // Common everyday permissions

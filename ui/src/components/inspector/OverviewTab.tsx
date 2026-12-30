@@ -338,8 +338,8 @@ export function OverviewTab({
                   <p className="type-footnote text-[var(--text-muted)]">
                     {t(
                       lang,
-                      'No direct manifest library, overlay, or sharedUserId coupling detected.',
-                      'Không phát hiện phụ thuộc thư viện manifest, overlay hay liên kết sharedUserId.',
+                      'No other apps are known to directly depend on this app.',
+                      'Không phát hiện ứng dụng nào khác phụ thuộc trực tiếp vào ứng dụng này.',
                     )}
                   </p>
                 ) : (

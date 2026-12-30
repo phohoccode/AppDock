@@ -6,7 +6,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
-import { Check, ChevronRight, Copy, Minus, Search, X } from 'lucide-react';
+import { Check, ChevronRight, Copy, Loader2, Minus, Search, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { INSTANT_TRANSITION, SPRING_GENTLE, SPRING_SNAPPY } from '../lib/motion';
 import { useAppStore } from '../store/useAppStore';
@@ -17,6 +17,7 @@ interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: 'primary' | 'secondary' | 'danger' | 'ghost' | 'toggle' | 'link';
   size?: 'default' | 'compact';
   active?: boolean;
+  loading?: boolean;
   icon?: ReactNode;
   children?: ReactNode;
 }
@@ -26,6 +27,7 @@ export const AppleButton = forwardRef<HTMLButtonElement, ButtonProps>(function A
     variant = 'secondary',
     size = 'default',
     active = false,
+    loading = false,
     icon,
     children,
     className = '',
@@ -34,6 +36,14 @@ export const AppleButton = forwardRef<HTMLButtonElement, ButtonProps>(function A
   },
   ref,
 ) {
+  const isDisabled = Boolean(disabled || loading);
+  const spinnerSize = size === 'compact' ? 12.5 : 14;
+  const resolvedIcon = loading ? (
+    <Loader2 size={spinnerSize} className="animate-spin" />
+  ) : (
+    icon
+  );
+
   if (variant === 'link') {
     const linkHeightCls =
       size === 'compact'
@@ -43,11 +53,14 @@ export const AppleButton = forwardRef<HTMLButtonElement, ButtonProps>(function A
       <button
         ref={ref}
         type="button"
-        disabled={disabled}
+        disabled={isDisabled}
+        aria-busy={loading || undefined}
         className={`inline-flex items-center justify-center gap-1.5 ${linkHeightCls} rounded-full font-medium leading-none whitespace-nowrap text-[var(--accent-text)] hover:bg-[var(--accent-soft)] transition-colors duration-100 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.98] ${className}`}
         {...rest}
       >
-        {icon && <span className="inline-flex items-center justify-center shrink-0">{icon}</span>}
+        {resolvedIcon && (
+          <span className="inline-flex items-center justify-center shrink-0">{resolvedIcon}</span>
+        )}
         {children && <span className="inline-flex items-center leading-none">{children}</span>}
       </button>
     );
@@ -57,36 +70,39 @@ export const AppleButton = forwardRef<HTMLButtonElement, ButtonProps>(function A
     size === 'compact'
       ? 'h-[var(--control-h-sm)] px-3 text-[12.5px]'
       : 'h-[var(--control-h-md)] px-3.5 text-[13px]';
-  const base = `inline-flex items-center justify-center gap-1.5 ${heightCls} rounded-full font-medium leading-none whitespace-nowrap transition-[background-color,border-color,color,transform] duration-100 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.98]`;
+  const base = `inline-flex items-center justify-center gap-1.5 ${heightCls} rounded-full font-medium leading-none whitespace-nowrap transition-[background-color,border-color,color,box-shadow,transform] duration-100 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.98] focus-visible:outline-none`;
 
   let style = '';
   if (variant === 'primary') {
     style =
-      'bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] border border-transparent shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]';
+      'bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] border border-transparent shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] focus-visible:shadow-[0_0_0_3px_var(--focus-halo)]';
   } else if (variant === 'danger') {
     style =
-      'bg-[var(--danger-soft)] text-[var(--danger)] border border-[color-mix(in_srgb,var(--danger)_28%,transparent)] hover:bg-[color-mix(in_srgb,var(--danger)_18%,transparent)]';
+      'bg-[var(--danger-soft)] text-[var(--danger)] border border-[var(--danger-border)] hover:bg-[var(--danger-hover)] focus-visible:shadow-[0_0_0_3px_var(--focus-halo-danger)]';
   } else if (variant === 'toggle') {
     style = active
-      ? 'bg-[var(--accent-soft)] text-[var(--accent-text)] border border-[var(--accent-border)]'
-      : 'bg-transparent text-[var(--text-secondary)] border border-[var(--border)] hover:bg-[var(--bg-control)] hover:text-[var(--text-primary)]';
+      ? 'bg-[var(--accent-soft)] text-[var(--accent-text)] border border-[var(--accent-border)] focus-visible:shadow-[0_0_0_3px_var(--focus-halo)]'
+      : 'bg-transparent text-[var(--text-secondary)] border border-[var(--border)] hover:bg-[var(--bg-control)] hover:text-[var(--text-primary)] focus-visible:shadow-[0_0_0_3px_var(--focus-halo)]';
   } else if (variant === 'ghost') {
     style =
-      'bg-transparent text-[var(--text-muted)] border border-transparent hover:bg-[var(--bg-control)] hover:text-[var(--text-primary)]';
+      'bg-transparent text-[var(--text-muted)] border border-transparent hover:bg-[var(--bg-control)] hover:text-[var(--text-primary)] focus-visible:shadow-[0_0_0_3px_var(--focus-halo)]';
   } else {
     style =
-      'bg-[var(--bg-card-elevated)] text-[var(--text-primary)] border border-[var(--border)] shadow-[var(--shadow-control)] hover:bg-[var(--bg-control)] hover:border-[var(--border-strong)]';
+      'bg-[var(--bg-control)] text-[var(--text-primary)] border border-[var(--border)] shadow-[var(--shadow-control)] hover:bg-[var(--bg-control-hover)] hover:border-[var(--border-strong)] focus-visible:shadow-[0_0_0_3px_var(--focus-halo)]';
   }
 
   return (
     <button
       ref={ref}
       type="button"
-      disabled={disabled}
+      disabled={isDisabled}
+      aria-busy={loading || undefined}
       className={`${base} ${style} ${className}`}
       {...rest}
     >
-      {icon && <span className="inline-flex items-center justify-center shrink-0">{icon}</span>}
+      {resolvedIcon && (
+        <span className="inline-flex items-center justify-center shrink-0">{resolvedIcon}</span>
+      )}
       {children && <span className="inline-flex items-center leading-none">{children}</span>}
     </button>
   );

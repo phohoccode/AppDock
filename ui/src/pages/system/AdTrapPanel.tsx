@@ -1,9 +1,10 @@
-import { useState } from 'react';
-import { Loader2, Radar, Square } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Radar, Square } from 'lucide-react';
 import { desktopApi } from '../../api/tauri';
 import { t } from '../../lib/i18n';
 import { useAppStore } from '../../store/useAppStore';
 import type { ActionItemInput, PackageRowDto } from '../../types/ipc';
+import { AppIcon } from '../../components/AppIcon';
 import { AppleButton, AppleCard, PillBadge } from '../../components/AppleControls';
 
 export function AdTrapPanel({
@@ -24,11 +25,30 @@ export function AdTrapPanel({
   const adTrapRunning = useAppStore((s) => s.adTrapRunning);
   const adTrapRemainingSecs = useAppStore((s) => s.adTrapRemainingSecs);
   const adTrapHits = useAppStore((s) => s.adTrapHits);
+  const iconStates = useAppStore((s) => s.iconStates);
   const clearAdTrapHits = useAppStore((s) => s.clearAdTrapHits);
   const pushToast = useAppStore((s) => s.pushToast);
 
   const [loadingCulprit, setLoadingCulprit] = useState(false);
   const [togglingTrap, setTogglingTrap] = useState(false);
+  const [lastCheckedAt, setLastCheckedAt] = useState<string | null>(null);
+  const requestedIconsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    const currentIcons = useAppStore.getState().iconStates;
+    const pkgs = [
+      ...adTrapHits.map((h) => h.packageId),
+      ...(foregroundReport?.focusedPackage ? [foregroundReport.focusedPackage] : []),
+      ...(foregroundReport?.overlayWindows.map((w) => w.packageId) ?? []),
+    ];
+    for (const pid of pkgs) {
+      const matched = rowByPkg.get(pid);
+      if (!matched?.baseApkPath) continue;
+      if (currentIcons[pid] || requestedIconsRef.current.has(pid)) continue;
+      requestedIconsRef.current.add(pid);
+      void desktopApi.requestPackageIcon(pid, matched.baseApkPath, false);
+    }
+  }, [adTrapHits, foregroundReport, rowByPkg]);
 
   const handleToggleAdTrap = async () => {
     if (!activeDevice || togglingTrap) return;
@@ -52,6 +72,7 @@ export function AdTrapPanel({
     try {
       const rep = await desktopApi.findPopupAdCulprit();
       setForegroundReport(rep);
+      setLastCheckedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
       if (!rep.focusedPackage && rep.overlayWindows.length === 0) {
         pushToast({
           level: 'info',
@@ -73,9 +94,16 @@ export function AdTrapPanel({
           aria-label={t(lang, 'Pop-up Ad Finder', 'Tìm ứng dụng gây quảng cáo bật lên')}
           className="flex-1 min-h-0 flex flex-col overflow-hidden"
         >
-          <h2 className="type-section-label px-1 mb-1.5 shrink-0">
-            {t(lang, 'Pop-up Ad Finder', 'Tìm ứng dụng gây quảng cáo bật lên')}
-          </h2>
+          <div className="flex items-center justify-between gap-2 px-1 mb-1.5 shrink-0">
+            <h2 className="type-section-label">
+              {t(lang, 'Pop-up Ad Finder', 'Tìm ứng dụng gây quảng cáo bật lên')}
+            </h2>
+            {lastCheckedAt && (
+              <span className="text-[11.5px] font-mono-code text-[var(--text-muted)] tabular-nums">
+                {t(lang, `Checked ${lastCheckedAt}`, `Kiểm tra lúc ${lastCheckedAt}`)}
+              </span>
+            )}
+          </div>
           <AppleCard padded={false} className="max-h-full flex flex-col overflow-hidden divide-y divide-[var(--border)]">
             <div className="shrink-0 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
               <p className="type-footnote text-[var(--text-muted)] flex-1 min-w-[240px]">
@@ -88,28 +116,16 @@ export function AdTrapPanel({
               <div className="flex items-center gap-1.5 shrink-0">
                 <AppleButton
                   variant="secondary"
-                  disabled={loadingCulprit}
-                  icon={
-                    loadingCulprit ? (
-                      <Loader2 size={14} className="animate-spin text-[var(--accent)]" />
-                    ) : (
-                      <Radar size={14} className="text-[var(--text-muted)]" />
-                    )
-                  }
+                  loading={loadingCulprit}
+                  icon={<Radar size={14} className="text-[var(--text-muted)]" />}
                   onClick={() => void handleFindAdCulprit()}
                 >
                   {t(lang, 'Scan Now', 'Quét ngay')}
                 </AppleButton>
                 <AppleButton
                   variant={adTrapRunning ? 'danger' : 'primary'}
-                  disabled={togglingTrap}
-                  icon={
-                    adTrapRunning ? (
-                      <Square size={12} />
-                    ) : (
-                      <Radar size={14} />
-                    )
-                  }
+                  loading={togglingTrap}
+                  icon={adTrapRunning ? <Square size={12} /> : <Radar size={14} />}
                   onClick={() => void handleToggleAdTrap()}
                 >
                   {adTrapRunning
@@ -169,34 +185,47 @@ export function AdTrapPanel({
                           key={`${hit.timestamp}-${hit.packageId}-${idx}`}
                           className="py-2 flex flex-wrap items-center justify-between gap-2 text-[13.5px]"
                         >
-                          <div className="min-w-0 flex-1">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="font-mono-code text-[12px] text-[var(--text-muted)] tabular-nums">
-                                {hit.timestamp}
-                              </span>
-                              <span className="font-semibold text-[var(--text-primary)] truncate">
-                                {rowMap.get(hit.packageId) ?? hit.friendlyName}
-                              </span>
-                              <PillBadge
-                                label={
-                                  hit.kind === 'overlay'
-                                    ? t(lang, 'Pop-up Overlay', 'Quảng cáo nổi đè')
-                                    : t(lang, 'Opened Full Screen', 'Tự bật toàn màn')
-                                }
-                                tone={hit.kind === 'overlay' ? 'warning' : 'neutral'}
-                              />
-                              {hit.safetyLocked && (
-                                <PillBadge label={t(lang, 'Protected', 'Được bảo vệ')} tone="danger" />
-                              )}
-                              {liveState === 'disabled' && (
-                                <PillBadge label={t(lang, 'Disabled', 'Đã tắt')} tone="success" />
-                              )}
-                              {liveState === 'uninstalledForUser' && (
-                                <PillBadge label={t(lang, 'Removed', 'Đã gỡ')} tone="success" />
-                              )}
-                            </div>
-                            <div className="font-mono-code text-[12px] text-[var(--text-muted)] truncate">
-                              {hit.packageId}
+                          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                            <AppIcon
+                              packageId={hit.packageId}
+                              friendlyName={rowMap.get(hit.packageId) ?? hit.friendlyName}
+                              origin={liveRow?.origin}
+                              cacheKey={
+                                iconStates[hit.packageId]?.status === 'ready'
+                                  ? iconStates[hit.packageId]?.cacheKey
+                                  : undefined
+                              }
+                              size={26}
+                            />
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-mono-code text-[12px] text-[var(--text-muted)] tabular-nums">
+                                  {hit.timestamp}
+                                </span>
+                                <span className="font-semibold text-[var(--text-primary)] truncate">
+                                  {rowMap.get(hit.packageId) ?? hit.friendlyName}
+                                </span>
+                                <PillBadge
+                                  label={
+                                    hit.kind === 'overlay'
+                                      ? t(lang, 'Pop-up Overlay', 'Quảng cáo nổi đè')
+                                      : t(lang, 'Opened Full Screen', 'Tự bật toàn màn')
+                                  }
+                                  tone={hit.kind === 'overlay' ? 'warning' : 'neutral'}
+                                />
+                                {hit.safetyLocked && (
+                                  <PillBadge label={t(lang, 'Protected', 'Được bảo vệ')} tone="danger" />
+                                )}
+                                {liveState === 'disabled' && (
+                                  <PillBadge label={t(lang, 'Disabled', 'Đã tắt')} tone="success" />
+                                )}
+                                {liveState === 'uninstalledForUser' && (
+                                  <PillBadge label={t(lang, 'Removed', 'Đã gỡ')} tone="success" />
+                                )}
+                              </div>
+                              <div className="font-mono-code text-[12px] text-[var(--text-muted)] truncate">
+                                {hit.packageId}
+                              </div>
                             </div>
                           </div>
                           <div className="flex items-center gap-1 shrink-0">

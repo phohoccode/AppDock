@@ -63,8 +63,8 @@ pub fn build_oem_advisories(
                 advisories.push(OemAdvisory {
                     id: "coloros-perm-monitoring".into(),
                     severity: AdvisorySeverity::Warning,
-                    title_en: "Enable 'Disable permission monitoring' for AppOps/Tame".into(),
-                    title_vi: "Bật 'Tắt giám sát quyền' để AppOps & Thuần hóa hoạt động".into(),
+                    title_en: "Enable 'Disable permission monitoring' for Activity Limits".into(),
+                    title_vi: "Bật 'Tắt giám sát quyền' để dùng Giới hạn hoạt động".into(),
                     detail_en: "ColorOS/RealmeUI/OxygenOS blocks ADB AppOps changes unless 'Disable permission monitoring' is turned on in Developer Options.".into(),
                     detail_vi: "ColorOS/RealmeUI/OxygenOS chặn ADB chỉnh AppOps nếu chưa bật 'Tắt giám sát quyền' trong Tùy chọn nhà phát triển.".into(),
                     candidate_packages: Vec::new(),
@@ -91,10 +91,10 @@ pub fn build_oem_advisories(
         advisories.push(OemAdvisory {
             id: "oem-uninstall-blocked".into(),
             severity: AdvisorySeverity::Warning,
-            title_en: "Vendor blocked uninstall — prefer Disable or Tamed Mode".into(),
-            title_vi: "Hãng chặn gỡ bỏ — hãy dùng Tắt hoặc Thuần hóa".into(),
-            detail_en: "Some vendor ROMs/Knox lock system uninstall commands. Use Disable or Tamed Mode (Balanced) instead.".into(),
-            detail_vi: "Một số ROM hãng/Knox khóa lệnh gỡ app hệ thống. Hãy dùng Tắt hoặc Thuần hóa (Cân bằng) thay thế.".into(),
+            title_en: "Vendor blocked uninstall — prefer Disable or Activity Limits".into(),
+            title_vi: "Hãng chặn gỡ bỏ — hãy dùng Tắt hoặc Giới hạn hoạt động".into(),
+            detail_en: "Some vendor ROMs/Knox lock system uninstall commands. Use Disable or Activity Limits (Balanced) instead.".into(),
+            detail_vi: "Một số ROM hãng/Knox khóa lệnh gỡ app hệ thống. Hãy dùng Tắt hoặc Giới hạn hoạt động (Vừa) thay thế.".into(),
             candidate_packages: Vec::new(),
             suggested_action: None,
         });
@@ -133,8 +133,8 @@ pub fn build_oem_advisories(
                     severity: AdvisorySeverity::Info,
                     title_en: "Keep Security Center & PowerKeeper enabled".into(),
                     title_vi: "Giữ nguyên Security Center & PowerKeeper".into(),
-                    detail_en: "Disabling HyperOS Security Center or PowerKeeper can break permission dialogs or cause boot issues. Prefer Gentle Tamed Mode on noisy companion apps instead.".into(),
-                    detail_vi: "Tắt Security Center hoặc PowerKeeper trên HyperOS dễ làm hỏng hộp thoại cấp quyền hoặc treo máy. Hãy dùng Thuần hóa Nhẹ cho app phụ trợ thay vì xóa.".into(),
+                    detail_en: "Disabling HyperOS Security Center or PowerKeeper can break permission dialogs or cause boot issues. Prefer Gentle Activity Limits on noisy companion apps instead.".into(),
+                    detail_vi: "Tắt Security Center hoặc PowerKeeper trên HyperOS dễ làm hỏng hộp thoại cấp quyền hoặc treo máy. Hãy dùng Giới hạn hoạt động (Nhẹ) cho app phụ trợ thay vì xóa.".into(),
                     candidate_packages: Vec::new(),
                     suggested_action: None,
                 });
@@ -171,10 +171,10 @@ pub fn build_oem_advisories(
                 advisories.push(OemAdvisory {
                     id: "coloros-market-tame".into(),
                     severity: AdvisorySeverity::Action,
-                    title_en: "App Market (HeyTap) can be Tamed without breaking updates".into(),
-                    title_vi: "Có thể Thuần hóa App Market để giảm chạy ngầm".into(),
-                    detail_en: "If your phone blocks disabling App Market, Tamed Mode (Balanced) limits its background wakeups and floating overlays.".into(),
-                    detail_vi: "Nếu máy khóa không cho tắt App Market, chế độ Thuần hóa (Cân bằng) giúp chặn chạy ngầm và cửa sổ nổi.".into(),
+                    title_en: "App Market (HeyTap) can be limited without breaking updates".into(),
+                    title_vi: "Có thể giới hạn App Market để giảm chạy ngầm".into(),
+                    detail_en: "If your phone blocks disabling App Market, Balanced Activity Limits stops its background wakeups and floating overlays.".into(),
+                    detail_vi: "Nếu máy khóa không cho tắt App Market, Giới hạn hoạt động (Vừa) giúp chặn chạy ngầm và cửa sổ nổi.".into(),
                     candidate_packages: vec!["com.heytap.market".into()],
                     suggested_action: Some("tameBalanced".into()),
                 });
@@ -230,8 +230,8 @@ pub fn build_oem_advisories(
             severity: AdvisorySeverity::Info,
             title_en: format!("{rom_label} profile looks clean"),
             title_vi: format!("Hồ sơ {rom_label} đang gọn gàng"),
-            detail_en: "No unaddressed vendor ad stubs or permission errors detected. Prefer Tamed Mode over removing core OEM utilities.".into(),
-            detail_vi: "Không phát hiện gói quảng cáo hãng còn bật hay lỗi quyền gần đây. Nên ưu tiên Thuần hóa thay vì gỡ các tiện ích gốc của hãng.".into(),
+            detail_en: "No unaddressed vendor ad stubs or permission errors detected. Prefer Activity Limits over removing core OEM utilities.".into(),
+            detail_vi: "Không phát hiện gói quảng cáo hãng còn bật hay lỗi quyền gần đây. Nên ưu tiên Giới hạn hoạt động thay vì gỡ các tiện ích gốc của hãng.".into(),
             candidate_packages: Vec::new(),
             suggested_action: None,
         });

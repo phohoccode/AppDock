@@ -88,7 +88,7 @@ export function SystemToolSidebar() {
         className="w-[216px] shrink-0 h-full bg-[var(--bg-surface)] border-r border-[var(--border)] p-2.5 flex flex-col justify-between gap-3 select-none overflow-y-auto"
       >
         <div className="flex flex-col gap-0.5">
-          <div className="px-2 pb-1.5 text-[10.5px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]">
+          <div className="px-2 pb-1.5 text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]">
             {t(lang, 'Diagnostic Tools', 'Công cụ chẩn đoán')}
           </div>
           {toolItems.map((item) => {
@@ -100,10 +100,10 @@ export function SystemToolSidebar() {
                 type="button"
                 aria-current={active ? 'page' : undefined}
                 onClick={() => setSystemTool(item.id)}
-                className={`h-[34px] px-3 rounded-full flex items-center justify-between gap-2 text-[12.5px] cursor-pointer transition-colors duration-100 ${
+                className={`h-[34px] px-3 rounded-full flex items-center justify-between gap-2 text-[13px] cursor-pointer transition-colors duration-100 ${
                   active
-                    ? 'bg-[var(--accent-soft)] text-[var(--accent-text)] font-medium'
-                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-control)] hover:text-[var(--text-primary)]'
+                    ? 'bg-[var(--accent-soft)] text-[var(--accent-text)] font-semibold'
+                    : 'text-[var(--text-secondary)] font-medium hover:bg-[var(--bg-control)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 <span className="flex items-center gap-2 min-w-0">
@@ -111,7 +111,7 @@ export function SystemToolSidebar() {
                   <span className="truncate">{item.label}</span>
                 </span>
                 {item.badge && (
-                  <span className="font-mono-code text-[11px] opacity-80 tabular-nums shrink-0">
+                  <span className="font-mono-code text-[11.5px] font-medium tabular-nums shrink-0">
                     {item.badge}
                   </span>
                 )}
@@ -122,7 +122,7 @@ export function SystemToolSidebar() {
 
         {/* Pinned Live Vitals & Impact Summary */}
         <div className="rounded-[var(--radius-card)] bg-[var(--bg-canvas)] border border-[var(--border)] p-3 flex flex-col gap-1.5 text-[11.5px]">
-          <div className="text-[10.5px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]">
+          <div className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]">
             {memDeltaKbGlobal != null && Math.abs(memDeltaKbGlobal) >= 1024
               ? t(lang, 'Before → After Impact', 'Hiệu quả sau dọn')
               : t(lang, 'Live Device Vitals', 'Thông số hiện tại')}

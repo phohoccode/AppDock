@@ -202,19 +202,14 @@ export function ControlsTab({
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-2">
                 {row.state === 'enabled' && (
                   <AppleButton
                     variant="secondary"
-                    size="compact"
+                    className="flex-1 min-w-[122px]"
                     disabled={lockedOrBusy}
-                    icon={
-                      restricting ? (
-                        <Loader2 size={12.5} className="animate-spin text-[var(--accent)]" />
-                      ) : (
-                        <ShieldBan size={12.5} className="text-[var(--warning)]" />
-                      )
-                    }
+                    loading={restricting}
+                    icon={<ShieldBan size={13} className="text-[var(--text-muted)]" />}
                     onClick={() => void handleRestrictBackground()}
                   >
                     {t(lang, 'Restrict Background', 'Chặn chạy ngầm')}
@@ -222,7 +217,7 @@ export function ControlsTab({
                 )}
                 <AppleButton
                   variant="secondary"
-                  size="compact"
+                  className="flex-1 min-w-[122px]"
                   disabled={controlBusy || busy || !details?.clearCacheSupported || row.safetyLocked}
                   title={
                     details?.clearCacheSupported === false
@@ -241,16 +236,16 @@ export function ControlsTab({
                 </AppleButton>
                 <AppleButton
                   variant="danger"
-                  size="compact"
+                  className="flex-1 min-w-[122px]"
                   disabled={controlBusy || busy || row.safetyLocked}
                   onClick={() => void requestControl({ kind: 'clearData' })}
                 >
-                  {t(lang, 'Clear Data...', 'Xóa dữ liệu...')}
+                  {t(lang, 'Clear Data', 'Xóa dữ liệu')}
                 </AppleButton>
                 {supportsRestrictedSettings && row.origin === 'user' && (
                   <AppleButton
                     variant="secondary"
-                    size="compact"
+                    className="flex-1 min-w-[122px]"
                     disabled={controlBusy || busy || row.safetyLocked}
                     title={t(
                       lang,
@@ -259,54 +254,78 @@ export function ControlsTab({
                     )}
                     onClick={() => void requestControl({ kind: 'allowRestrictedSettings' })}
                   >
-                    {t(lang, 'Restricted Settings...', 'Cài đặt bị hạn chế...')}
+                    {t(lang, 'Restricted Settings', 'Cài đặt bị hạn chế')}
                   </AppleButton>
                 )}
               </div>
 
-              {/* Tamed Mode (Gentle / Balanced / Aggressive + Baseline Untame) */}
+              {/* Activity Limits (Gentle / Balanced / Max + Restore Normal) */}
               {row.state === 'enabled' && (
                 <div className="mt-1 pt-2.5 border-t border-[var(--border)] flex flex-col gap-2">
-                  <div className="flex items-center justify-between gap-2">
+                  <div>
                     <span className="text-[12.5px] font-medium text-[var(--text-primary)]">
-                      {t(lang, 'Tamed Mode (Control without deleting)', 'Thuần hóa (Hạn chế không cần xóa)')}
+                      {t(lang, 'Activity Limits', 'Giới hạn hoạt động')}
                     </span>
-                    {details?.tameLevel && (
-                      <PillBadge
-                        label={`${details.tameLevel}`}
-                        tone={details.tameLevel === 'Aggressive' ? 'warning' : 'accent'}
-                      />
-                    )}
+                    <p className="type-footnote text-[var(--text-muted)] mt-0.5">
+                      {t(
+                        lang,
+                        'Limit how much this app can run without disabling or deleting it.',
+                        'Hạn chế từng mức mà không cần tắt hay xóa app.',
+                      )}
+                    </p>
                   </div>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {(['Gentle', 'Balanced', 'Aggressive'] as TameLevel[]).map((lvl) => (
-                      <AppleButton
-                        key={lvl}
-                        variant={details?.tameLevel === lvl ? 'toggle' : 'secondary'}
-                        size="compact"
-                        active={details?.tameLevel === lvl}
-                        disabled={tameBusy || lockedOrBusy}
-                        onClick={() => void applyTame(lvl, false)}
-                      >
-                        {lvl === 'Gentle'
-                          ? t(lang, 'Gentle', 'Nhẹ')
-                          : lvl === 'Balanced'
-                            ? t(lang, 'Balanced', 'Cân bằng')
-                            : t(lang, 'Aggressive', 'Mạnh')}
-                      </AppleButton>
-                    ))}
-                    {details?.tameLevel && (
-                      <AppleButton
-                        variant="secondary"
-                        size="compact"
-                        disabled={tameBusy || busy}
-                        icon={<RotateCcw size={12} />}
-                        onClick={() => void handleUntame()}
-                      >
-                        {t(lang, 'Untame', 'Gỡ thuần hóa')}
-                      </AppleButton>
-                    )}
+                  <div
+                    role="group"
+                    aria-label={t(lang, 'Activity limit levels', 'Mức giới hạn hoạt động')}
+                    className="grid grid-cols-3 items-center h-[var(--control-h-md)] p-[2px] rounded-full bg-[var(--bg-control)] border border-[var(--border)] gap-0.5"
+                  >
+                    {(['Gentle', 'Balanced', 'Aggressive'] as TameLevel[]).map((lvl) => {
+                      const isActive = details?.tameLevel === lvl;
+                      const activeCls =
+                        lvl === 'Aggressive'
+                          ? 'bg-[var(--bg-card)] text-[var(--danger)] shadow-[var(--shadow-control)] font-semibold'
+                          : 'bg-[var(--bg-card)] text-[var(--accent-text)] shadow-[var(--shadow-control)] font-semibold';
+                      return (
+                        <button
+                          key={lvl}
+                          type="button"
+                          aria-pressed={isActive}
+                          disabled={tameBusy || lockedOrBusy}
+                          onClick={() => void applyTame(lvl, false)}
+                          className={`h-full rounded-full text-[12.5px] leading-none whitespace-nowrap transition-[background-color,color,box-shadow] duration-100 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                            isActive
+                              ? activeCls
+                              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] font-medium'
+                          }`}
+                        >
+                          {lvl === 'Gentle'
+                            ? t(lang, 'Gentle', 'Nhẹ')
+                            : lvl === 'Balanced'
+                              ? t(lang, 'Balanced', 'Vừa')
+                              : t(lang, 'Max', 'Tối đa')}
+                        </button>
+                      );
+                    })}
                   </div>
+                  <p className="text-[11.5px] text-[var(--text-muted)] leading-snug">
+                    {t(
+                      lang,
+                      'Gentle: less background · Balanced: blocks background & pop-ups · Max: also blocks notifications',
+                      'Nhẹ: giảm nền · Vừa: chặn nền & quảng cáo nổi đè · Tối đa: chặn cả thông báo',
+                    )}
+                  </p>
+                  {details?.tameLevel && (
+                    <AppleButton
+                      variant="secondary"
+                      className="w-full"
+                      disabled={busy}
+                      loading={tameBusy}
+                      icon={<RotateCcw size={13} className="text-[var(--text-muted)]" />}
+                      onClick={() => void handleUntame()}
+                    >
+                      {t(lang, 'Restore Normal', 'Khôi phục bình thường')}
+                    </AppleButton>
+                  )}
                   {confirmAggressive && (
                     <div className="rounded-[var(--radius-inner)] bg-[var(--warning-soft)] border border-[color-mix(in_srgb,var(--warning)_35%,transparent)] px-2.5 py-2 flex flex-col gap-1.5 text-[12.5px]">
                       <div className="flex items-start gap-1.5 text-[var(--text-primary)]">
@@ -314,8 +333,8 @@ export function ControlsTab({
                         <span>
                           {t(
                             lang,
-                            'Aggressive Tame blocks notifications, foreground services, settings writes, and usage stats. Original baseline is saved for exact Untame.',
-                            'Thuần hóa Mạnh sẽ chặn thông báo, dịch vụ chạy nổi, ghi cài đặt và thống kê sử dụng. Trạng thái gốc được lưu lại để Untame chính xác.',
+                            'Max limit blocks notifications, foreground services, settings changes, and usage access. Original settings are saved so you can restore normal behavior anytime.',
+                            'Mức Tối đa sẽ chặn thông báo, dịch vụ chạy nổi, ghi cài đặt và thống kê sử dụng. Cài đặt gốc đã được lưu lại để bạn bấm "Khôi phục bình thường" bất cứ lúc nào.',
                           )}
                         </span>
                       </div>
@@ -328,12 +347,12 @@ export function ControlsTab({
                           {t(lang, 'Cancel', 'Hủy')}
                         </AppleButton>
                         <AppleButton
-                          variant="primary"
+                          variant="danger"
                           size="compact"
-                          disabled={tameBusy}
+                          loading={tameBusy}
                           onClick={() => void applyTame('Aggressive', true)}
                         >
-                          {t(lang, 'Confirm Aggressive', 'Xác nhận mức Mạnh')}
+                          {t(lang, 'Confirm Max Limit', 'Xác nhận mức Tối đa')}
                         </AppleButton>
                       </div>
                     </div>

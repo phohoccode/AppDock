@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Download, Loader2 } from 'lucide-react';
+import { Download } from 'lucide-react';
 import { desktopApi } from '../../api/tauri';
 import { t } from '../../lib/i18n';
 import { useAppStore } from '../../store/useAppStore';
@@ -44,18 +44,12 @@ export function DiagnosticsSettingsSection() {
               </div>
               <AppleButton
                 variant="secondary"
-                disabled={checkingUpdate}
-                icon={
-                  checkingUpdate ? (
-                    <Loader2 size={15} className="animate-spin text-[var(--accent)]" />
-                  ) : (
-                    <Download size={15} className="text-[var(--text-muted)]" />
-                  )
-                }
+                loading={checkingUpdate}
+                icon={<Download size={15} className="text-[var(--text-muted)]" />}
                 onClick={() => void handleCheckUpdate()}
               >
                 {checkingUpdate
-                  ? t(lang, 'Checking...', 'Đang kiểm tra...')
+                  ? t(lang, 'Checking', 'Đang kiểm tra')
                   : t(lang, 'Check for Updates', 'Kiểm tra cập nhật')}
               </AppleButton>
             </div>

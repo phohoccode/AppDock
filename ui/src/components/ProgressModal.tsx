@@ -1,7 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  AlertCircle,
-  AlertTriangle,
   Check,
   Loader2,
   PackageCheck,
@@ -19,11 +17,12 @@ import {
   SPRING_SHEET,
   TRANSITION_FAST_FADE,
 } from '../lib/motion';
+import { playFeedbackSound } from '../lib/soundEffects';
 import { useFocusTrap } from '../lib/useFocusTrap';
 import { useAppStore } from '../store/useAppStore';
 import { AppIcon } from './AppIcon';
 import { AppleButton, AppleDisclosure, PillBadge } from './AppleControls';
-import { SuccessCheckmark } from './SuccessCheckmark';
+import { ErrorCrossmark, SuccessCheckmark, WarningBadgeMotion } from './SuccessCheckmark';
 
 export function ProgressModal({
   onRecheckAudit,
@@ -42,17 +41,27 @@ export function ProgressModal({
   const iconStates = useAppStore((s) => s.iconStates);
   const setCancelRequested = useAppStore((s) => s.setCancelRequested);
   const reduced = useAppStore((s) => s.reducedEffects);
+  const soundEnabled = useAppStore((s) => s.soundEnabled);
 
   const isRunning = bp.running || apkInstall.running;
   const showingCompletion = !isRunning && Boolean(actionCompletion);
   const open = isRunning || showingCompletion;
   const sheetRef = useRef<HTMLDivElement>(null);
+  const lastSoundedIdRef = useRef<number | null>(null);
   const [techOpen, setTechOpen] = useState(false);
   useFocusTrap(sheetRef, open);
 
   useEffect(() => {
     setTechOpen(false);
-  }, [actionCompletion?.id]);
+    if (!actionCompletion || !soundEnabled || reduced) return;
+    if (lastSoundedIdRef.current === actionCompletion.id) return;
+    lastSoundedIdRef.current = actionCompletion.id;
+    if (actionCompletion.outcome === 'success') {
+      playFeedbackSound('success');
+    } else if (actionCompletion.outcome === 'error' || actionCompletion.outcome === 'partial') {
+      playFeedbackSound('error');
+    }
+  }, [actionCompletion, soundEnabled, reduced]);
 
   // Allow instant Escape / Enter dismissal when in the Completion View
   useEffect(() => {
@@ -153,7 +162,7 @@ export function ProgressModal({
                     <div className="mt-4 flex justify-end">
                       <AppleButton
                         variant="secondary"
-                        disabled={apkInstallCancelRequested}
+                        loading={apkInstallCancelRequested}
                         icon={<X size={14} className="text-[var(--text-muted)]" />}
                         onClick={() => {
                           setApkInstallCancelRequested(true);
@@ -161,7 +170,7 @@ export function ProgressModal({
                         }}
                       >
                         {apkInstallCancelRequested
-                          ? t(lang, 'Stopping...', 'Đang dừng...')
+                          ? t(lang, 'Stopping', 'Đang dừng')
                           : t(lang, 'Stop', 'Dừng lại')}
                       </AppleButton>
                     </div>
@@ -241,7 +250,7 @@ export function ProgressModal({
 
                       <AppleButton
                         variant="secondary"
-                        disabled={bp.cancelRequested}
+                        loading={bp.cancelRequested}
                         icon={<X size={14} className="text-[var(--text-muted)]" />}
                         onClick={() => {
                           setCancelRequested(true);
@@ -249,7 +258,7 @@ export function ProgressModal({
                         }}
                       >
                         {bp.cancelRequested
-                          ? t(lang, 'Stopping...', 'Đang dừng...')
+                          ? t(lang, 'Stopping', 'Đang dừng')
                           : t(lang, 'Stop', 'Dừng lại')}
                       </AppleButton>
                     </div>
@@ -263,17 +272,13 @@ export function ProgressModal({
                   {actionCompletion.outcome === 'success' ? (
                     <SuccessCheckmark size="lg" />
                   ) : actionCompletion.outcome === 'partial' ? (
-                    <div className="w-[54px] h-[54px] rounded-full bg-[var(--warning-soft)] border border-[color-mix(in_srgb,var(--warning)_35%,transparent)] flex items-center justify-center">
-                      <AlertTriangle size={26} className="text-[var(--warning)]" />
-                    </div>
+                    <WarningBadgeMotion />
                   ) : actionCompletion.outcome === 'cancelled' ? (
                     <div className="w-[54px] h-[54px] rounded-full bg-[var(--bg-control)] border border-[var(--border)] flex items-center justify-center">
                       <X size={24} className="text-[var(--text-muted)]" />
                     </div>
                   ) : (
-                    <div className="w-[54px] h-[54px] rounded-full bg-[var(--danger-soft)] border border-[color-mix(in_srgb,var(--danger)_35%,transparent)] flex items-center justify-center">
-                      <AlertCircle size={26} className="text-[var(--danger)]" />
-                    </div>
+                    <ErrorCrossmark size="lg" />
                   )}
 
                   <h2

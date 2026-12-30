@@ -346,10 +346,13 @@ export function ReviewChangesModal({
               <AppleButton
                 variant={report.requiresUserDataLossAck ? 'danger' : 'primary'}
                 disabled={!canApply}
+                loading={submitting}
                 icon={report.requiresUserDataLossAck ? <Trash2 size={14} /> : <Check size={14} />}
                 onClick={() => void handleApply()}
               >
-                {t(lang, 'Apply Changes', 'Áp dụng thay đổi')} ({report.executableSteps.length})
+                {submitting
+                  ? t(lang, 'Applying', 'Đang áp dụng')
+                  : `${t(lang, 'Apply Changes', 'Áp dụng thay đổi')} (${report.executableSteps.length})`}
               </AppleButton>
             </div>
           </motion.div>

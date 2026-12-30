@@ -50,7 +50,7 @@ pub use commands::{
 };
 pub use controls::{
     build_control_commands, build_control_preview, build_tweak_preview, execute_control_plan,
-    execute_tweak_plan, open_app_info_settings,
+    execute_tweak_plan, open_app_info_settings, recommended_control_timeout,
 };
 pub use culprit_bisect::{
     BisectCandidateAction, BisectSessionState, BisectSessionStatus, BisectStepRecord,

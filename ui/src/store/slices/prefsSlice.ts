@@ -1,4 +1,5 @@
-import type { NavTab, SafetyMode, UtilitySheet } from '../../types/ipc';
+import { formatErrorNotice } from '../../lib/errorNotice';
+import type { FontScale, NavTab, SafetyMode, UtilitySheet } from '../../types/ipc';
 import {
   clampInspectorWidth,
   extractPrefs,
@@ -19,6 +20,8 @@ export function initialPrefsState(overrides?: Partial<PersistedPrefs>) {
   return {
     lang: overrides?.lang ?? INITIAL_PREFS.lang,
     theme: overrides?.theme ?? INITIAL_PREFS.theme,
+    fontScale: (overrides?.fontScale ?? INITIAL_PREFS.fontScale) as FontScale,
+    soundEnabled: overrides?.soundEnabled ?? INITIAL_PREFS.soundEnabled,
     reducedEffects: overrides?.reducedEffects ?? INITIAL_PREFS.reducedEffects,
     windowFocused: true,
     windowMaximized: false,
@@ -48,6 +51,16 @@ export const createPrefsSlice: AppSliceCreator<PrefsSlice> = (set) => ({
     set((s) => {
       savePersistedPrefs(extractPrefs(s, { theme }));
       return { theme };
+    }),
+  setFontScale: (fontScale) =>
+    set((s) => {
+      savePersistedPrefs(extractPrefs(s, { fontScale }));
+      return { fontScale };
+    }),
+  setSoundEnabled: (soundEnabled) =>
+    set((s) => {
+      savePersistedPrefs(extractPrefs(s, { soundEnabled }));
+      return { soundEnabled };
     }),
   setWindowFocused: (windowFocused) => set({ windowFocused }),
   setWindowMaximized: (windowMaximized) => set({ windowMaximized }),
@@ -79,8 +92,26 @@ export const createPrefsSlice: AppSliceCreator<PrefsSlice> = (set) => ({
   setSettingsSection: (settingsSection) => set({ settingsSection }),
   pushToast: (notice) =>
     set((s) => {
+      const normalized =
+        notice.level === 'error' && notice.en === notice.vi
+          ? { level: 'error' as const, ...formatErrorNotice(notice.en) }
+          : notice;
+      // Deduplicate identical active toasts and cap visible stack at 3 for a clean corner.
+      const deduped = s.toasts.filter(
+        (t) => !(t.level === normalized.level && t.en === normalized.en && t.vi === normalized.vi),
+      );
       const id = nextNotificationId();
-      const next = [...s.toasts.slice(-3), { id, ...notice }];
+      const next = [...deduped.slice(-2), { id, ...normalized }];
+      return { toasts: next };
+    }),
+  pushErrorToast: (err) =>
+    set((s) => {
+      const normalized = { level: 'error' as const, ...formatErrorNotice(err) };
+      const deduped = s.toasts.filter(
+        (t) => !(t.level === normalized.level && t.en === normalized.en && t.vi === normalized.vi),
+      );
+      const id = nextNotificationId();
+      const next = [...deduped.slice(-2), { id, ...normalized }];
       return { toasts: next };
     }),
   dismissToast: (id) =>

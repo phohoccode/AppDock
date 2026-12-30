@@ -23,6 +23,7 @@ export function TitleBar() {
   const [devMenuOpen, setDevMenuOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [devMenuPos, setDevMenuPos] = useState<{ left: number; top: number }>({ left: 14, top: 50 });
   const [userMenuPos, setUserMenuPos] = useState<{ left: number; top: number }>({ left: 220, top: 50 });
   const [cmdPos, setCmdPos] = useState<{ left: number; top: number; width: number }>({
@@ -138,12 +139,24 @@ export function TitleBar() {
   }, []);
 
   const handleRefresh = async () => {
+    if (refreshing) return;
+    setRefreshing(true);
     if (activeDevice) setLoadingPackages(true);
     try {
       await desktopApi.refreshDevices();
+      const s = useAppStore.getState();
+      if (!s.activeDevice && s.devices.length === 0) {
+        pushToast({
+          level: 'info',
+          en: 'No Android devices found over USB or Wi-Fi. Check your cable or Wireless debugging.',
+          vi: 'Chưa tìm thấy điện thoại Android nào qua USB hoặc Wi-Fi. Hãy kiểm tra cáp hoặc Gỡ lỗi không dây.',
+        });
+      }
     } catch (e) {
       setLoadingPackages(false);
       pushToast({ level: 'error', en: String(e), vi: String(e) });
+    } finally {
+      setRefreshing(false);
     }
   };
 
@@ -230,7 +243,7 @@ export function TitleBar() {
         />
 
         <AppleIconButton
-          disabled={loadingPackages || batchRunning}
+          disabled={loadingPackages || batchRunning || refreshing}
           aria-label={t(lang, 'Refresh', 'Làm mới')}
           aria-keyshortcuts="Control+R"
           title={t(
@@ -243,7 +256,7 @@ export function TitleBar() {
           <RefreshCw
             size={14}
             strokeWidth={1.9}
-            className={loadingPackages ? 'animate-spin text-[var(--accent)]' : undefined}
+            className={loadingPackages || refreshing ? 'animate-spin text-[var(--accent)]' : undefined}
           />
         </AppleIconButton>
       </div>

@@ -134,7 +134,7 @@ export function PrivateDnsPanel({
                   containerClassName="flex-1"
                 />
                 <AppleButton
-                  variant="secondary"
+                  variant="primary"
                   disabled={tweakBusy || privateDnsUnsupported || !customDns.trim()}
                   onClick={handleApplyCustomDns}
                 >

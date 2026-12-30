@@ -806,11 +806,11 @@ pub fn build_tame_action_sequence(
             mode: AppOpMode::Ignore,
         });
         warnings_en.push(
-            "Aggressive Tamed Mode suppresses notifications, foreground services, system settings writes, and usage tracking. Real-time alerts, alarms, or background sync for this app may stop until Untamed."
+            "Max Activity Limit suppresses notifications, foreground services, system settings writes, and usage tracking. Real-time alerts, alarms, or background sync for this app may stop until restored to normal."
                 .into(),
         );
         warnings_vi.push(
-            "Chế độ Thuần hóa Mạnh sẽ chặn thông báo, dịch vụ chạy nổi (foreground), ghi cài đặt và truy cập thống kê sử dụng. Thông báo tức thời hoặc đồng bộ nền của ứng dụng có thể ngừng cho đến khi bạn Gỡ thuần hóa (Untame)."
+            "Giới hạn mức Tối đa sẽ chặn thông báo, dịch vụ chạy nổi (foreground), ghi cài đặt và truy cập thống kê sử dụng. Thông báo tức thời hoặc đồng bộ nền của ứng dụng có thể ngừng cho đến khi bạn bấm Khôi phục bình thường."
                 .into(),
         );
     }

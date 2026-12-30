@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Ban, Check, CheckCircle2, Loader2, Play, RotateCcw, ShieldBan, Trash2, X } from 'lucide-react';
+import { Ban, Check, CheckCircle2, Play, RotateCcw, ShieldBan, Trash2, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { desktopApi } from '../api/tauri';
 import { t } from '../lib/i18n';
@@ -33,6 +33,7 @@ export function SelectionBar({
   const reduced = useAppStore((s) => s.reducedEffects);
   const pushToast = useAppStore((s) => s.pushToast);
   const [restricting, setRestricting] = useState(false);
+  const [taming, setTaming] = useState(false);
 
   const selectedIds = Object.keys(selectedPackages);
   const count = selectedIds.length;
@@ -53,7 +54,7 @@ export function SelectionBar({
     else if (r.origin !== 'user') hasRestorableSys = true;
   }
   const hasRemovable = hasEnabled || hasDisabled;
-  const busy = batchRunning || dryRunLoading || restricting;
+  const busy = batchRunning || dryRunLoading || restricting || taming;
 
   const trigger = (action: string) => {
     onRequestDryRun(selectedIds.map((packageId) => ({ packageId, action })));
@@ -83,7 +84,7 @@ export function SelectionBar({
 
   const handleBatchTameBalanced = async () => {
     if (busy || selectedIds.length === 0) return;
-    setRestricting(true);
+    setTaming(true);
     try {
       await desktopApi.applyTamePackages({
         packageIds: selectedIds,
@@ -95,7 +96,7 @@ export function SelectionBar({
     } catch (e) {
       pushToast({ level: 'error', en: String(e), vi: String(e) });
     } finally {
-      setRestricting(false);
+      setTaming(false);
     }
   };
 
@@ -161,13 +162,8 @@ export function SelectionBar({
                 <AppleButton
                   variant="secondary"
                   disabled={busy}
-                  icon={
-                    restricting ? (
-                      <Loader2 size={14} className="animate-spin text-[var(--accent)]" />
-                    ) : (
-                      <ShieldBan size={14} className="text-[var(--warning)]" />
-                    )
-                  }
+                  loading={restricting}
+                  icon={<ShieldBan size={14} className="text-[var(--text-muted)]" />}
                   title={t(
                     lang,
                     'Stop selected apps from running in the background to save RAM and battery.',
@@ -180,14 +176,15 @@ export function SelectionBar({
                 <AppleButton
                   variant="secondary"
                   disabled={busy}
+                  loading={taming}
                   title={t(
                     lang,
-                    'Apply Balanced Tamed Mode (saves exact pre-tame baseline for Untame).',
-                    'Thuần hóa Cân bằng (lưu trạng thái gốc để gỡ thuần hóa chính xác).',
+                    'Apply Balanced activity limit (blocks background & overlays; saves original settings to restore later).',
+                    'Giới hạn hoạt động mức Vừa (chặn chạy nền & nổi đè; tự lưu trạng thái gốc để khôi phục lại).',
                   )}
                   onClick={() => void handleBatchTameBalanced()}
                 >
-                  {t(lang, 'Tame (Balanced)', 'Thuần hóa')}
+                  {t(lang, 'Limit (Balanced)', 'Giới hạn vừa')}
                 </AppleButton>
                 <AppleButton
                   variant="primary"

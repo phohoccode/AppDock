@@ -3,7 +3,6 @@ import {
   BatteryCharging,
   Cpu,
   HardDrive,
-  Loader2,
   Plug,
   ShieldCheck,
   Smartphone,
@@ -59,6 +58,7 @@ export function DeviceVitalsPanel() {
   const pushToast = useAppStore((s) => s.pushToast);
   const [healthCheckBusy, setHealthCheckBusy] = useState(false);
   const [healthReport, setHealthReport] = useState<PostDebloatHealthReportDto | null>(null);
+  const [lastCheckedAt, setLastCheckedAt] = useState<string | null>(null);
 
   const runHealthCheck = async () => {
     if (!activeDevice || healthCheckBusy) return;
@@ -66,6 +66,9 @@ export function DeviceVitalsPanel() {
     try {
       const rep = await desktopApi.runPostDebloatHealthCheck();
       setHealthReport(rep);
+      setLastCheckedAt(
+        new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+      );
     } catch (e) {
       pushToast({ level: 'error', en: String(e), vi: String(e) });
     } finally {
@@ -185,42 +188,44 @@ export function DeviceVitalsPanel() {
     >
       {/* Post-Debloat Health Check (top of Device Health for immediate visibility) */}
       <div>
-        <h2 className="type-section-label px-1 mb-1.5">
-          {t(lang, 'Post-Debloat Health Check', 'Kiểm tra ổn định sau dọn dẹp')}
-        </h2>
+        <div className="flex items-center justify-between gap-2 px-1 mb-1.5">
+          <h2 className="type-section-label">
+            {t(lang, 'Post-Debloat Health Check', 'Kiểm tra ổn định sau dọn dẹp')}
+          </h2>
+          {lastCheckedAt && (
+            <span className="text-[11.5px] font-mono-code text-[var(--text-muted)] tabular-nums">
+              {t(lang, `Checked ${lastCheckedAt}`, `Kiểm tra lúc ${lastCheckedAt}`)}
+            </span>
+          )}
+        </div>
         <AppleCard padded={false} className="divide-y divide-[var(--border)]">
           <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-2.5">
             <div className="min-w-0 flex-1">
               <div className="type-body font-medium text-[var(--text-primary)]">
                 {t(
                   lang,
-                  'Verify Launcher, Keyboard, WebView, Installer & System Capabilities',
-                  'Kiểm tra Launcher, Bàn phím, WebView, Trình cài APK & Vai trò hệ thống',
+                  'Verify Home Screen, Keyboard, Web Viewer & App Installer',
+                  'Kiểm tra Màn hình chính, Bàn phím, Trình hiển thị web (WebView) & Cài đặt ứng dụng',
                 )}
               </div>
               <p className="type-footnote text-[var(--text-muted)] mt-0.5">
                 {t(
                   lang,
-                  'Separates package state from live runtime capability and marks unverified areas as Unknown/Unsupported.',
-                  'Tách bạch trạng thái gói với khả năng hoạt động thực tế; mục chưa thể kiểm chứng qua ADB sẽ ghi rõ Chưa rõ / Không áp dụng.',
+                  'Checks both app state and real readiness; items that cannot be tested from a computer are clearly marked Unknown / Not applicable.',
+                  'Tách bạch trạng thái bật/tắt với khả năng hoạt động thực tế; mục chưa thể kiểm tra tự động từ máy tính sẽ ghi rõ Chưa rõ / Không áp dụng.',
                 )}
               </p>
             </div>
             <AppleButton
               variant="primary"
-              size="compact"
-              disabled={healthCheckBusy || !activeDevice}
-              icon={
-                healthCheckBusy ? (
-                  <Loader2 size={13} className="animate-spin" />
-                ) : (
-                  <ShieldCheck size={13} />
-                )
-              }
+              className="min-w-[144px]"
+              disabled={!activeDevice}
+              loading={healthCheckBusy}
+              icon={<ShieldCheck size={14} />}
               onClick={() => void runHealthCheck()}
             >
               {healthCheckBusy
-                ? t(lang, 'Checking...', 'Đang kiểm tra...')
+                ? t(lang, 'Checking', 'Đang kiểm tra')
                 : t(lang, 'Run Health Check', 'Kiểm tra ngay')}
             </AppleButton>
           </div>

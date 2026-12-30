@@ -130,6 +130,14 @@ export function RecoverySheet({
     setOtaBusy(true);
     try {
       const res = await desktopApi.preparePreOtaRestore(mode, safetyMode);
+      if (res.dryRun.executableSteps.length === 0) {
+        pushToast({
+          level: 'info',
+          en: 'No disabled or removed system apps need restoring before updating.',
+          vi: 'Hiện không có ứng dụng hệ thống nào cần khôi phục trước khi cập nhật.',
+        });
+        return;
+      }
       setDryRunReport(res.dryRun);
     } catch (e) {
       pushToast({ level: 'error', en: String(e), vi: String(e) });
@@ -143,11 +151,19 @@ export function RecoverySheet({
     setOtaBusy(true);
     try {
       const res = await desktopApi.previewPostOtaReapply(snapshotId, safetyMode, true);
+      if (res.dryRun.executableSteps.length === 0) {
+        pushToast({
+          level: 'info',
+          en: 'All apps are already in the expected state — nothing to re-apply.',
+          vi: 'Tất cả ứng dụng đã ở đúng trạng thái, không có gì cần áp dụng lại.',
+        });
+        return;
+      }
       if (res.otaFingerprintChanged) {
         pushToast({
           level: 'info',
           en: 'ROM update detected. Review the newly validated re-apply plan carefully.',
-          vi: 'Phát hiện máy vừa cập nhật ROM mới. Vui lòng xem kỹ kế hoạch áp dụng lại đã được Safety Engine kiểm tra.',
+          vi: 'Phát hiện máy vừa cập nhật ROM mới. Vui lòng xem kỹ kế hoạch áp dụng lại đã được kiểm tra an toàn.',
         });
       }
       setDryRunReport(res.dryRun);
@@ -252,12 +268,12 @@ export function RecoverySheet({
                     <div className="flex items-center gap-2">
                       <SearchCheck size={15} className="text-[var(--accent)]" />
                       <span className="font-semibold text-[var(--text-primary)]">
-                        {t(lang, 'Culprit Finder (Smart Rollback)', 'Tìm gói gây lỗi (Smart Rollback)')}
+                        {t(lang, 'Find Problem App', 'Tìm ứng dụng gây lỗi')}
                       </span>
                       <PillBadge
                         label={
                           activeBisect.session.status === 'active'
-                            ? t(lang, 'Active', 'Đang tìm')
+                            ? t(lang, 'Waiting for You', 'Chờ bạn kiểm tra')
                             : activeBisect.session.status === 'cancelled'
                               ? t(lang, 'Paused', 'Tạm dừng')
                               : t(lang, 'Completed', 'Hoàn tất')
@@ -280,6 +296,9 @@ export function RecoverySheet({
                             void desktopApi
                               .cancelCulpritBisect(activeBisect.session.sessionId)
                               .then(setActiveBisect)
+                              .catch((e) =>
+                                pushToast({ level: 'error', en: String(e), vi: String(e) }),
+                              )
                           }
                         >
                           {t(lang, 'Pause', 'Tạm dừng')}
@@ -293,6 +312,9 @@ export function RecoverySheet({
                             void desktopApi
                               .resumeCulpritBisect(activeBisect.session.sessionId)
                               .then(setActiveBisect)
+                              .catch((e) =>
+                                pushToast({ level: 'error', en: String(e), vi: String(e) }),
+                              )
                           }
                         >
                           {t(lang, 'Resume', 'Tiếp tục')}
@@ -310,6 +332,24 @@ export function RecoverySheet({
                   <p className="type-footnote text-[var(--text-muted)]">
                     {lang === 'vi' ? activeBisect.session.noteVi : activeBisect.session.noteEn}
                   </p>
+                  {activeBisect.session.status === 'active' && (
+                    <ol className="rounded-[var(--radius-inner)] bg-[var(--bg-surface)] border border-[var(--hairline)] px-3 py-2 text-[12px] text-[var(--text-secondary)] space-y-1 list-decimal list-inside leading-relaxed">
+                      <li>
+                        {t(
+                          lang,
+                          `Click "Restore Probe (${activeBisect.probeRestoreItems.length})" below to temporarily turn half of the apps back on.`,
+                          `Bấm "Khôi phục nhóm thử (${activeBisect.probeRestoreItems.length})" ở dưới để bật tạm một nửa nhóm ứng dụng.`,
+                        )}
+                      </li>
+                      <li>
+                        {t(
+                          lang,
+                          'Test your phone to see if the issue is gone, then click Fixed, Still Broken, or Inconclusive.',
+                          'Dùng thử điện thoại xem lỗi đã hết chưa, rồi bấm "Đã hết lỗi", "Vẫn lỗi" hoặc "Chưa chắc chắn".',
+                        )}
+                      </li>
+                    </ol>
+                  )}
                   {activeBisect.session.confirmedCulprits.length > 0 && (
                     <div className="text-[12.5px] text-[var(--danger)] font-medium">
                       {t(lang, 'Confirmed culprit(s)', 'Thủ phạm đã xác định')}:{' '}
@@ -375,6 +415,9 @@ export function RecoverySheet({
                             void desktopApi
                               .continueCulpritBisectMulti(activeBisect.session.sessionId)
                               .then(setActiveBisect)
+                              .catch((e) =>
+                                pushToast({ level: 'error', en: String(e), vi: String(e) }),
+                              )
                           }
                         >
                           {t(lang, 'Find Additional Culprit', 'Tìm thêm thủ phạm khác')}
@@ -663,13 +706,13 @@ export function RecoverySheet({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <div className="font-semibold text-[var(--text-primary)]">
-                        {t(lang, 'System Update (OTA) Lifecycle', 'Chuẩn bị Cập nhật Hệ thống (OTA)')}
+                        {t(lang, 'System Update Prep (OTA)', 'Chuẩn bị Cập nhật Hệ thống (OTA)')}
                       </div>
                       <p className="type-footnote text-[var(--text-muted)]">
                         {t(
                           lang,
-                          'Save a Pre-OTA checkpoint, temporarily restore OTA-critical apps, and safely re-validate after updating.',
-                          'Lưu điểm kiểm tra trước OTA, khôi phục tạm gói hệ thống cần cho cập nhật, và kiểm tra lại với Safety Engine sau khi lên đời.',
+                          'Save a checkpoint before updating Android, temporarily restore apps needed for the update, then safely re-check afterward.',
+                          'Lưu mốc trước khi cập nhật Android, tạm khôi phục các ứng dụng cần cho bản cập nhật, và kiểm tra lại qua bộ lọc an toàn sau khi cập nhật xong.',
                         )}
                       </p>
                     </div>
@@ -677,18 +720,20 @@ export function RecoverySheet({
                       <AppleButton
                         variant="secondary"
                         size="compact"
-                        disabled={otaBusy || batchRunning}
+                        disabled={batchRunning}
+                        loading={otaBusy}
                         onClick={() => void handlePreparePreOta('otaCriticalOnly')}
                       >
-                        {t(lang, 'Pre-OTA (Critical)', 'Trước OTA (Thiết yếu)')}
+                        {t(lang, 'Pre-OTA (Critical)', 'Trước cập nhật (Thiết yếu)')}
                       </AppleButton>
                       <AppleButton
                         variant="secondary"
                         size="compact"
-                        disabled={otaBusy || batchRunning}
+                        disabled={batchRunning}
+                        loading={otaBusy}
                         onClick={() => void handlePreparePreOta('allDebloatedSystem')}
                       >
-                        {t(lang, 'Pre-OTA (Restore All)', 'Trước OTA (Khôi phục hết)')}
+                        {t(lang, 'Pre-OTA (Restore All)', 'Trước cập nhật (Khôi phục hết)')}
                       </AppleButton>
                     </div>
                   </div>
@@ -710,10 +755,11 @@ export function RecoverySheet({
                           <AppleButton
                             variant="primary"
                             size="compact"
-                            disabled={otaBusy || batchRunning}
+                            disabled={batchRunning}
+                            loading={otaBusy}
                             onClick={() => void handlePreviewPostOta(s.snapshotId)}
                           >
-                            {t(lang, 'Post-OTA Re-apply', 'Áp dụng lại sau OTA')}
+                            {t(lang, 'Post-OTA Re-apply', 'Áp dụng lại sau cập nhật')}
                           </AppleButton>
                         </div>
                       ))}

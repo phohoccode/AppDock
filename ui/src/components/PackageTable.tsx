@@ -72,6 +72,7 @@ export function PackageTable({
   onRequestDryRun: (items: ActionItemInput[]) => void;
 }) {
   const lang = useAppStore((s) => s.lang);
+  const fontScale = useAppStore((s) => s.fontScale);
   const sortCol = useAppStore((s) => s.sortCol);
   const sortAsc = useAppStore((s) => s.sortAsc);
   const toggleSort = useAppStore((s) => s.toggleSort);
@@ -120,12 +121,18 @@ export function PackageTable({
     setCtxMenu(null);
   }, [activeViewGen]);
 
+  const rowHeight = fontScale === 'large' ? 48 : fontScale === 'comfortable' ? 44 : 40;
+
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => parentRef.current,
-    estimateSize: () => 40,
+    estimateSize: () => rowHeight,
     overscan: 10,
   });
+
+  useEffect(() => {
+    virtualizer.measure();
+  }, [rowHeight, virtualizer]);
 
   const virtualItems = virtualizer.getVirtualItems();
 
@@ -153,7 +160,7 @@ export function PackageTable({
   const totalHeight = virtualizer.getTotalSize();
 
   const headerBtn =
-    'inline-flex items-center gap-1 py-0.5 text-[11px] font-semibold uppercase tracking-[0.04em] leading-[1.35] cursor-pointer transition-colors duration-100 hover:text-[var(--text-primary)] truncate';
+    'inline-flex items-center gap-1 py-0.5 text-[11.5px] font-semibold uppercase tracking-[0.04em] leading-[1.35] cursor-pointer transition-colors duration-100 hover:text-[var(--text-primary)] truncate';
 
   const handleTableKeyDown = useCallback(
     (e: KeyboardEvent<HTMLDivElement>) => {
@@ -259,7 +266,7 @@ export function PackageTable({
     if (ctxRow.state === 'enabled') {
       list.push({
         id: 'disable',
-        label: t(lang, 'Disable App...', 'Tắt ứng dụng...'),
+        label: t(lang, 'Disable App', 'Tắt ứng dụng'),
         icon: <Ban size={14} className="text-[var(--text-muted)]" />,
         disabled: lockedOrBusy,
         title: lockTitle,
@@ -268,7 +275,7 @@ export function PackageTable({
       });
       list.push({
         id: 'remove',
-        label: t(lang, 'Remove App...', 'Gỡ bỏ ứng dụng...'),
+        label: t(lang, 'Remove App', 'Gỡ bỏ ứng dụng'),
         icon: <Trash2 size={14} />,
         danger: true,
         disabled: lockedOrBusy,
@@ -278,7 +285,7 @@ export function PackageTable({
     } else if (ctxRow.state === 'disabled') {
       list.push({
         id: 'enable',
-        label: t(lang, 'Enable App...', 'Bật lại ứng dụng...'),
+        label: t(lang, 'Enable App', 'Bật lại ứng dụng'),
         icon: <Play size={14} className="text-[var(--text-muted)]" />,
         disabled: busy,
         dividerBefore: true,
@@ -286,7 +293,7 @@ export function PackageTable({
       });
       list.push({
         id: 'remove',
-        label: t(lang, 'Remove App...', 'Gỡ bỏ ứng dụng...'),
+        label: t(lang, 'Remove App', 'Gỡ bỏ ứng dụng'),
         icon: <Trash2 size={14} />,
         danger: true,
         disabled: lockedOrBusy,
@@ -296,7 +303,7 @@ export function PackageTable({
     } else if (ctxRow.origin !== 'user') {
       list.push({
         id: 'restore',
-        label: t(lang, 'Restore System App...', 'Khôi phục ứng dụng hệ thống...'),
+        label: t(lang, 'Restore System App', 'Khôi phục ứng dụng hệ thống'),
         icon: <RotateCcw size={14} className="text-[var(--text-muted)]" />,
         disabled: busy,
         dividerBefore: true,
@@ -330,7 +337,7 @@ export function PackageTable({
       }
       list.push({
         id: 'export-apk',
-        label: t(lang, 'Export APK...', 'Xuất tệp APK...'),
+        label: t(lang, 'Export APK', 'Xuất tệp APK'),
         icon: <Download size={14} className="text-[var(--text-muted)]" />,
         disabled: busy,
         dividerBefore: !hasRunSection,
@@ -558,7 +565,7 @@ const PackageTableRow = memo(function PackageTableRow({
 
   const statusTextCls =
     row.state === 'enabled'
-      ? 'text-[var(--success)]'
+      ? 'text-[var(--text-secondary)]'
       : row.state === 'disabled'
         ? 'text-[var(--text-muted)]'
         : 'text-[var(--danger)]';
@@ -568,11 +575,7 @@ const PackageTableRow = memo(function PackageTableRow({
       ? 'text-[var(--recommended)]'
       : badgeTone === 'danger'
         ? 'text-[var(--protected)]'
-        : badgeTone === 'accent'
-          ? 'text-[var(--accent-text)]'
-          : badgeTone === 'warning' || badgeTone === 'expert'
-            ? 'text-[var(--warning)]'
-            : 'text-[var(--text-muted)]';
+        : 'text-[var(--text-muted)]';
 
   return (
     <div
@@ -640,7 +643,7 @@ const PackageTableRow = memo(function PackageTableRow({
         <div className="min-w-0 flex flex-col justify-center">
           <span
             title={row.friendlyName}
-            className={`text-[13.5px] font-medium leading-tight truncate ${
+            className={`text-[calc(13.5px*var(--text-scale,1))] font-medium leading-tight truncate ${
               isFocused
                 ? 'text-[var(--text-primary)] font-semibold'
                 : 'text-[var(--text-primary)]'
@@ -650,9 +653,9 @@ const PackageTableRow = memo(function PackageTableRow({
           </span>
           <span
             title={row.packageId}
-            className="text-[11px] text-[var(--text-muted)] leading-tight truncate mt-0.5"
+            className="text-[calc(11.5px*var(--text-scale,1))] text-[var(--text-muted)] leading-tight truncate mt-0.5"
           >
-            <span className="font-mono-code text-[11px]">{row.packageId}</span>
+            <span className="font-mono-code text-[calc(11.5px*var(--text-scale,1))]">{row.packageId}</span>
             <span className="mx-1 opacity-55">·</span>
             <span>{shortOriginLabel(row.origin, lang)}</span>
           </span>
@@ -660,14 +663,14 @@ const PackageTableRow = memo(function PackageTableRow({
       </div>
 
       {showApkSize && (
-        <div className="px-2 text-right font-mono-code text-[11.5px] text-[var(--text-muted)] tabular-nums truncate">
+        <div className="px-2 text-right font-mono-code text-[calc(12px*var(--text-scale,1))] text-[var(--text-muted)] tabular-nums truncate">
           {apkBytes != null && apkBytes > 0 ? formatBytes(apkBytes) : '—'}
         </div>
       )}
 
       {/* Semantic Status Label (colored ink, no dots) */}
       <div className="px-2 flex items-center min-w-0">
-        <span className={`text-[12px] font-medium truncate ${statusTextCls}`}>
+        <span className={`text-[calc(12.5px*var(--text-scale,1))] font-medium truncate ${statusTextCls}`}>
           {stateLabel(row.state, lang)}
         </span>
       </div>
@@ -683,7 +686,7 @@ const PackageTableRow = memo(function PackageTableRow({
         ) : (
           <span
             title={rowTierTooltip(row, lang)}
-            className={`text-[12px] font-medium truncate ${safetyTextCls}`}
+            className={`text-[calc(12.5px*var(--text-scale,1))] font-medium truncate ${safetyTextCls}`}
           >
             {rowTierLabel(row, lang)}
           </span>

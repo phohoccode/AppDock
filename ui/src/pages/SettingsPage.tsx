@@ -28,7 +28,7 @@ export function SettingsPage() {
         aria-label={t(lang, 'Settings categories', 'Danh mục cài đặt')}
         className="w-[206px] shrink-0 h-full bg-[var(--bg-surface)] border-r border-[var(--border)] p-2.5 flex flex-col gap-0.5 select-none overflow-y-auto"
       >
-        <div className="px-2 pb-1.5 text-[10.5px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]">
+        <div className="px-2 pb-1.5 text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]">
           {t(lang, 'Settings', 'Cài đặt')}
         </div>
         {sections.map((sec) => {
@@ -40,10 +40,10 @@ export function SettingsPage() {
               type="button"
               aria-current={active ? 'page' : undefined}
               onClick={() => setSettingsSection(sec.id)}
-              className={`h-[34px] px-3 rounded-full flex items-center gap-2 text-[12.5px] cursor-pointer transition-colors duration-100 ${
+              className={`h-[34px] px-3 rounded-full flex items-center gap-2 text-[13px] cursor-pointer transition-colors duration-100 ${
                 active
-                  ? 'bg-[var(--accent-soft)] text-[var(--accent-text)] font-medium'
-                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-control)] hover:text-[var(--text-primary)]'
+                  ? 'bg-[var(--accent-soft)] text-[var(--accent-text)] font-semibold'
+                  : 'text-[var(--text-secondary)] font-medium hover:bg-[var(--bg-control)] hover:text-[var(--text-primary)]'
               }`}
             >
               <Icon size={14} className="shrink-0" />

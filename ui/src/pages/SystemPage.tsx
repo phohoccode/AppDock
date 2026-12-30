@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Loader2, Play, Power, RefreshCw, Smartphone, Tv } from 'lucide-react';
+import { Play, Power, Smartphone, Tv } from 'lucide-react';
 import { desktopApi } from '../api/tauri';
 import { formatFormFactor, isTvFormFactor, t } from '../lib/i18n';
 import { useAppStore } from '../store/useAppStore';
@@ -86,6 +86,15 @@ export function SystemPage({
       void refreshHealth();
     }
   }, [activeDevice, deviceHealth, loadingHealth, refreshHealth]);
+
+  useEffect(() => {
+    if (activeDevice && systemTool === 'vitals') {
+      void desktopApi
+        .probeDeviceHealth()
+        .then((h) => setDeviceHealth(h))
+        .catch(() => undefined);
+    }
+  }, [activeDevice, systemTool, setDeviceHealth]);
 
   const requestTweak = useCallback(
     async (action: SystemTweakAction) => {
@@ -178,31 +187,11 @@ export function SystemPage({
             <div className="flex items-center gap-2">
               <AppleButton
                 variant="secondary"
-                onClick={() => useAppStore.getState().setSystemTool('vitals')}
-              >
-                {t(lang, 'Health Check', 'Kiểm tra ổn định')}
-              </AppleButton>
-              <AppleButton
-                variant="secondary"
-                disabled={tweakBusy}
+                loading={tweakBusy}
                 icon={<Power size={14} className="text-[var(--text-muted)]" />}
                 onClick={() => void requestTweak({ kind: 'safeReboot', target: 'normal' })}
               >
                 {t(lang, 'Reboot', 'Khởi động lại')}
-              </AppleButton>
-              <AppleButton
-                variant="secondary"
-                disabled={loadingHealth}
-                icon={
-                  loadingHealth ? (
-                    <Loader2 size={14} className="animate-spin text-[var(--accent)]" />
-                  ) : (
-                    <RefreshCw size={14} className="text-[var(--text-muted)]" />
-                  )
-                }
-                onClick={() => void refreshHealth()}
-              >
-                {t(lang, 'Refresh Health', 'Làm mới thông số')}
               </AppleButton>
             </div>
           </div>
@@ -212,7 +201,7 @@ export function SystemPage({
               {isTvDevice && (
                 <div>
                   <h2 className="type-section-label px-1 mb-1.5">
-                    {t(lang, 'Android TV Launcher Wizard', 'Trình hướng dẫn đổi Launcher TV')}
+                    {t(lang, 'Android TV Home Replacement', 'Đổi Màn hình chính (Launcher) TV')}
                   </h2>
                   <AppleCard padded={false} className="divide-y divide-[var(--border)]">
                     <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-2.5">
@@ -237,12 +226,12 @@ export function SystemPage({
                       </div>
                       <AppleButton
                         variant="secondary"
-                        size="compact"
-                        disabled={tvWizardBusy}
+                        className="min-w-[144px]"
+                        loading={tvWizardBusy}
                         onClick={() => void refreshTvWizard()}
                       >
                         {tvWizardBusy
-                          ? t(lang, 'Checking...', 'Đang kiểm tra...')
+                          ? t(lang, 'Checking', 'Đang kiểm tra')
                           : t(lang, 'Check TV Launcher State', 'Kiểm tra Launcher TV')}
                       </AppleButton>
                     </div>
@@ -250,7 +239,7 @@ export function SystemPage({
                       <div className="px-4 py-3 flex flex-col gap-2 text-[12.5px]">
                         <div className="flex flex-wrap items-center gap-2">
                           <PillBadge
-                            label={`${t(lang, 'Active Home', 'Home hiện tại')}: ${tvWizardReport.activeLauncher ?? '-'}`}
+                            label={`${t(lang, 'Active Home', 'Màn hình chính hiện tại')}: ${tvWizardReport.activeLauncher ?? '-'}`}
                             tone={tvWizardReport.readyToDisableStock ? 'success' : 'neutral'}
                           />
                           <PillBadge
@@ -270,7 +259,13 @@ export function SystemPage({
                                 variant="secondary"
                                 size="compact"
                                 icon={<Play size={12} />}
-                                onClick={() => void desktopApi.launchPackage(alt.packageId)}
+                                onClick={() =>
+                                  void desktopApi
+                                    .launchPackage(alt.packageId)
+                                    .catch((e) =>
+                                      pushToast({ level: 'error', en: String(e), vi: String(e) }),
+                                    )
+                                }
                               >
                                 {t(lang, `Test ${alt.packageId}`, `Mở thử ${alt.packageId}`)}
                               </AppleButton>

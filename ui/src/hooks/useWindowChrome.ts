@@ -10,11 +10,12 @@ const SUPPORTED_APK_EXT = /\.(apk|apks|xapk|apkm)$/i;
  */
 export function useWindowChrome(): boolean {
   const theme = useAppStore((s) => s.theme);
+  const fontScale = useAppStore((s) => s.fontScale);
   const reducedEffects = useAppStore((s) => s.reducedEffects);
   const windowFocused = useAppStore((s) => s.windowFocused);
   const [dragOverApk, setDragOverApk] = useState(false);
 
-  // Resolve System / Light / Dark theme + reduced-effects + inactive window state
+  // Resolve System / Light / Dark theme + font-scale + reduced-effects + inactive window state
   useEffect(() => {
     const root = document.documentElement;
     const mq =
@@ -27,6 +28,7 @@ export function useWindowChrome(): boolean {
       root.classList.toggle('dark', isDark);
       root.classList.toggle('reduced-effects', reducedEffects);
       root.classList.toggle('window-inactive', !windowFocused);
+      root.dataset.fontScale = fontScale;
     };
 
     applyTheme();
@@ -36,7 +38,7 @@ export function useWindowChrome(): boolean {
       return () => mq.removeEventListener('change', onChange);
     }
     return undefined;
-  }, [theme, reducedEffects, windowFocused]);
+  }, [theme, fontScale, reducedEffects, windowFocused]);
 
   // Native window focus, maximize, and drag-drop listeners (cleaned up on unmount)
   useEffect(() => {

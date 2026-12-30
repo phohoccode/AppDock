@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { desktopApi } from '../api/tauri';
 import { useFocusTrap } from '../lib/useFocusTrap';
 import { formatControlLabel, formatProfileLabel, t } from '../lib/i18n';
-import { INSTANT_TRANSITION, SPRING_SHEET } from '../lib/motion';
+import { INSTANT_TRANSITION, SPRING_SHEET, TRANSITION_FAST_FADE } from '../lib/motion';
 import { useAppStore } from '../store/useAppStore';
 import { AdbCommandBlock, AppleButton, AppleCheckbox, AppleDisclosure } from './AppleControls';
 
@@ -63,7 +63,7 @@ export function ControlReviewModal() {
       setPlan(null);
     } catch (e) {
       pushToast({ level: 'error', en: String(e), vi: String(e) });
-      setSubmitting(false);
+      setPlan(null);
     }
   };
 
@@ -81,7 +81,7 @@ export function ControlReviewModal() {
             initial={reduced ? false : { opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={reduced ? undefined : { opacity: 0 }}
-            transition={reduced ? INSTANT_TRANSITION : { duration: 0.16 }}
+            transition={reduced ? INSTANT_TRANSITION : TRANSITION_FAST_FADE}
             onClick={() => !submitting && setPlan(null)}
             className="apple-scrim fixed inset-0"
           />
@@ -174,7 +174,7 @@ export function ControlReviewModal() {
                     className="text-[14px] text-[var(--danger)] font-medium"
                     label={t(
                       lang,
-                      'I understand this permanently deletes app data and cannot be undone by Snapshot.',
+                      'I understand this permanently deletes app data and cannot be restored from backup.',
                       'Tôi hiểu thao tác này xóa vĩnh viễn dữ liệu bên trong app và không thể hoàn tác.',
                     )}
                   />
@@ -195,6 +195,16 @@ export function ControlReviewModal() {
               </div>
             )}
 
+            {submitting && (plan.requiresDataLossAck || plan.actionLabel === 'ClearCache') && (
+              <p className="mt-3 type-footnote text-[var(--text-muted)]">
+                {t(
+                  lang,
+                  'Clearing large apps can take 20–60 seconds while Android removes cached files. Please wait...',
+                  'Đang xóa dữ liệu... Các ứng dụng dung lượng lớn có thể mất 20–60 giây, vui lòng đợi...',
+                )}
+              </p>
+            )}
+
             <div className="mt-4 flex items-center justify-end gap-2">
               <AppleButton
                 variant="secondary"
@@ -207,11 +217,12 @@ export function ControlReviewModal() {
               <AppleButton
                 variant={plan.requiresDataLossAck ? 'danger' : 'primary'}
                 disabled={!canApply}
+                loading={submitting}
                 icon={<Check size={14} />}
                 onClick={() => void handleApply()}
               >
                 {submitting
-                  ? t(lang, 'Applying...', 'Đang thực hiện...')
+                  ? t(lang, 'Applying', 'Đang thực hiện')
                   : t(lang, 'Apply Change', 'Áp dụng')}
               </AppleButton>
             </div>

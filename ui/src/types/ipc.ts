@@ -1,5 +1,6 @@
 export type Language = 'en' | 'vi';
 export type ThemeMode = 'system' | 'light' | 'dark';
+export type FontScale = 'normal' | 'comfortable' | 'large';
 export type NavTab = 'apps' | 'system' | 'settings';
 export type UtilitySheet = 'recovery' | null;
 export type SafetyMode = 'safe' | 'expert';
