@@ -746,6 +746,9 @@ const TAURI_MOCK_SCRIPT = `
           requiresUserDataLossAck: false,
         };
       }
+      if (cmd === 'list_culprit_bisect_sessions' || cmd === 'list_pre_ota_snapshots' || cmd === 'discover_wireless_devices') {
+        return [];
+      }
       if (cmd === 'refresh_history') {
         setTimeout(() => {
           emitToPage('appdock://history-loaded', {
@@ -863,6 +866,12 @@ async function main() {
 
     await cdp.send('Page.enable');
     await cdp.send('Runtime.enable');
+    cdp.ws.addEventListener('message', (ev) => {
+      const msg = JSON.parse(ev.data.toString());
+      if (msg.method === 'Runtime.exceptionThrown') {
+        console.error('PAGE EXCEPTION:', msg.params.exceptionDetails?.text, msg.params.exceptionDetails?.exception?.description);
+      }
+    });
     await cdp.send('Emulation.setDeviceMetricsOverride', {
       width: 1080,
       height: 675,

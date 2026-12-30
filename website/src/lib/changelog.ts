@@ -6,6 +6,7 @@ export interface ChangelogGroup {
   items: Array<{
     lead: string | null;
     text: string;
+    nested?: boolean;
   }>;
 }
 
@@ -26,6 +27,7 @@ export function getChangelogReleases(): ChangelogRelease[] {
 
   for (const line of raw.split(/\r?\n/)) {
     const trimmed = line.trim();
+    const isNested = /^\s{2,}-\s+/.test(line);
     const relMatch = trimmed.match(/^## \[([^\]]+)\]\s*-\s*(.+)$/);
     if (relMatch) {
       currentRelease = {
@@ -57,13 +59,15 @@ export function getChangelogReleases(): ChangelogRelease[] {
       const boldLead = body.match(/^\*\*([^*]+?)(?::)?\*\*:?\s*(.*)$/);
       if (boldLead) {
         currentGroup.items.push({
-          lead: boldLead[1].replace(/:$/, ''),
+          lead: boldLead[1].replace(/:$/, '').replace(/`([^`]+)`/g, '$1'),
           text: boldLead[2].replace(/`([^`]+)`/g, '$1').replace(/\*\*([^*]+)\*\*/g, '$1'),
+          nested: isNested,
         });
       } else {
         currentGroup.items.push({
           lead: null,
           text: body.replace(/`([^`]+)`/g, '$1').replace(/\*\*([^*]+)\*\*/g, '$1'),
+          nested: isNested,
         });
       }
     }

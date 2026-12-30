@@ -122,16 +122,16 @@ const toc = isVi
             {isVi ? (
               <>
                 <li>Trên điện thoại, vào <strong>Tùy chọn nhà phát triển → Gỡ lỗi không dây (Wireless debugging)</strong> và bật lên.</li>
-                <li>Nhấn <strong>Ghép đôi thiết bị bằng mã ghép đôi</strong> để lấy địa chỉ <code>IP:Cổng</code> cùng mã 6 chữ số.</li>
-                <li>Trong AppDock, mở <strong>Cài đặt → Kết nối không dây</strong>, nhập thông tin đó và bấm <strong>Ghép đôi</strong> (chỉ cần làm 1 lần).</li>
-                <li>Sau khi ghép đôi, chọn tên điện thoại hiện sẵn hoặc nhập địa chỉ trên màn hình Gỡ lỗi không dây để kết nối.</li>
+                <li>Mở <strong>AppDock → Cài đặt → Kết nối Wi-Fi & QR</strong> và bấm <strong>Quét mã QR để kết nối</strong> (cách nhanh nhất trên Android 11+).</li>
+                <li>Trên điện thoại, nhấn <strong>Ghép đôi thiết bị bằng mã QR</strong> rồi quét mã trên màn hình máy tính. Những lần sau chỉ cần bấm <strong>Tìm máy cùng Wi-Fi</strong>.</li>
+                <li>Với <strong>Android TV / TV Box</strong> hoặc khi không quét được QR, mở mục <strong>Kết nối thủ công / Android TV</strong> để ghép bằng mã 6 số hoặc kết nối trực tiếp qua địa chỉ <code>IP:Cổng</code> (hỗ trợ cổng <code>5555</code> hoặc cổng tùy chỉnh).</li>
               </>
             ) : (
               <>
                 <li>On your phone, open <strong>Developer options → Wireless debugging</strong> and turn it on.</li>
-                <li>Tap <strong>Pair device with pairing code</strong> to see the pairing <code>IP:Port</code> and 6-digit code.</li>
-                <li>In AppDock, open <strong>Settings → Wireless Connection</strong>, enter the code, and click <strong>Pair</strong> (one-time setup).</li>
-                <li>Select your discovered phone or enter the Wireless Debugging <code>IP:Port</code> to connect. Even if you also plug in USB, AppDock avoids showing duplicates.</li>
+                <li>Open <strong>AppDock → Settings → Wireless & QR</strong> and click <strong>Connect with QR Code</strong> (recommended on Android 11+).</li>
+                <li>Tap <strong>Pair device with QR code</strong> on your phone and scan the screen. Next time, just click <strong>Find Phone on Wi-Fi</strong>.</li>
+                <li>For <strong>Android TV / TV Box</strong> or phones without QR scanning, expand <strong>Manual / Android TV</strong> to pair with a 6-digit code or connect directly via <code>IP:Port</code> (supports port <code>5555</code> or any custom port).</li>
               </>
             )}
           </ol>
@@ -165,9 +165,10 @@ const toc = isVi
                 {isVi ? 'Lớp bảo vệ tích hợp sẵn' : 'Built-in Safeguards'}
               </h3>
               <ul class="mt-3 space-y-2 text-[14px] leading-[1.6] text-[var(--text-muted)]">
-                <li>{isVi ? 'Khóa cố định các thành phần khởi động và dịch vụ cốt lõi của hãng điện thoại.' : 'Permanently locks startup services and core manufacturer components.'}</li>
+                <li>{isVi ? 'Khóa cố định các thành phần khởi động và dịch vụ cốt lõi của điện thoại & Android TV.' : 'Permanently locks startup services and core phone & Android TV components.'}</li>
                 <li>{isVi ? 'Tự kiểm tra màn hình chính, bàn phím, trình hiển thị web và quản lý máy đang dùng; tự khóa thao tác xóa nếu không kiểm tra được.' : 'Checks your active home screen, keyboard, web viewer, and work management; locks removal automatically if any check fails.'}</li>
-                <li>{isVi ? 'Luôn hiện bảng Xem lại thay đổi và lưu lịch sử trên máy trước khi chạy.' : 'Always shows a Review Changes preview and saves local undo history before running.'}</li>
+                <li>{isVi ? 'Giới hạn hoạt động (Nhẹ / Vừa / Tối đa) lưu đúng cấu hình gốc để khôi phục nguyên trạng; mục Cài đặt bị hạn chế (Android 13+) luôn tách riêng và có cảnh báo.' : 'Activity Limits (Gentle / Balanced / Aggressive) save exact pre-change baselines for restoration; Restricted Settings (Android 13+) is always standalone with a clear warning.'}</li>
+                <li>{isVi ? 'Luôn hiện bảng Xem lại thay đổi, hỗ trợ chụp điểm khôi phục Trước/Sau OTA và lưu lịch sử trên máy trước khi chạy.' : 'Always shows a Review Changes preview, supports Pre/Post-OTA checkpoints, and saves local undo history before running.'}</li>
               </ul>
             </div>
 
@@ -179,6 +180,7 @@ const toc = isVi
                 <li>{isVi ? 'Gỡ ứng dụng bạn tự cài sẽ xóa vĩnh viễn dữ liệu bên trong ứng dụng.' : 'Uninstalling an app you installed yourself permanently deletes its private data.'}</li>
                 <li>{isVi ? 'Xuất APK chỉ lưu tệp cài đặt, không sao lưu tin nhắn hay tài khoản đăng nhập.' : 'APK Export saves installer files only — it is not a full data backup.'}</li>
                 <li>{isVi ? 'Ứng dụng hệ thống đã tắt hoặc gỡ có thể bật lại bất cứ lúc nào trong Khôi phục (Ctrl+H).' : 'Built-in system apps that you disable or remove can be restored anytime via Recovery (Ctrl+H).'}</li>
+                <li>{isVi ? 'Luồng điện thoại đã được kiểm chứng trên phần cứng Samsung & OPPO; Android TV, Tablet và các thao tác Intelligent Management nâng cao hiện đã vượt qua kiểm thử tự động.' : 'Phone flows are verified on physical Samsung & OPPO hardware; Android TV, Tablet, and advanced Intelligent Management mutation flows are currently covered by automated test suites.'}</li>
               </ul>
             </div>
           </div>
@@ -254,6 +256,22 @@ appdock-cli export --serial <SERIAL> com.example.app --out ./exports`}</code></p
                     {isVi
                       ? 'Cắm lại cáp hoặc Wi-Fi, mở Khôi phục (Ctrl+H) để AppDock kiểm tra lại trạng thái thực tế trên máy.'
                       : 'Reconnect your cable or Wi-Fi and open Recovery (Ctrl+H) so AppDock can check the real state of your phone.'}
+                  </td>
+                </tr>
+                <tr>
+                  <td class="py-3.5 px-4 font-mono-code text-[13px] text-[var(--text-secondary)]">Deep Sleep (enabled=4)</td>
+                  <td class="py-3.5 px-4">
+                    {isVi
+                      ? 'Ứng dụng bị Samsung tự cho nghỉ sâu (auto_disabler) nên Android chặn bật lại từ máy tính. Hãy bấm "Mở cài đặt app" trong AppDock hoặc mở trực tiếp ứng dụng trên điện thoại để đánh thức.'
+                      : 'Samsung auto-disabled the app for battery saving (auto_disabler), blocking ADB enable. Click "Open App Settings" in AppDock or launch the app directly on your phone to wake it up.'}
+                  </td>
+                </tr>
+                <tr>
+                  <td class="py-3.5 px-4 font-mono-code text-[13px] text-[var(--text-secondary)]">APK Downgrade Warning</td>
+                  <td class="py-3.5 px-4">
+                    {isVi
+                      ? 'Tệp .apk/.xapk cũ hơn bản đang cài. Android thường chặn hạ phiên bản với app thường; nếu thử hạ thất bại, bạn cần gỡ bản hiện tại trước (sẽ mất dữ liệu của app đó).'
+                      : 'The selected .apk/.xapk is older than the installed version. Android normally blocks downgrades; if "Try downgrade" fails, uninstall the current version first (removes its app data).'}
                   </td>
                 </tr>
               </tbody>

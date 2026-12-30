@@ -14,6 +14,11 @@ const groupTranslations: Record<string, string> = {
   Highlights: 'Điểm nổi bật',
   'Core & Safety Architecture': 'Kiến trúc Lõi & An toàn',
   Added: 'Thêm mới',
+  'Improved & Fixed': 'Cải tiến & Sửa lỗi',
+  'Verification Status': 'Trạng thái kiểm chứng',
+  'Performance Improvements (Release Profile, 3-Run Medians)': 'Cải thiện hiệu năng (Bản Release)',
+  'Fixed & Hardened': 'Sửa lỗi & Gia cố an toàn',
+  'Architecture & Maintainability': 'Kiến trúc & Bảo trì',
   Changed: 'Thay đổi',
   Fixed: 'Sửa lỗi',
   Changes: 'Thay đổi',
@@ -74,7 +79,13 @@ const groupTranslations: Record<string, string> = {
                 </h2>
                 <ul class="mt-3 space-y-2.5">
                   {group.items.map((item) => (
-                    <li class="text-[14.5px] leading-[1.68] text-[var(--text-muted)] pl-4 relative before:content-[''] before:w-1.5 before:h-1.5 before:rounded-full before:bg-[var(--border-strong)] before:absolute before:left-0 before:top-2.5">
+                    <li
+                      class={`text-[14.5px] leading-[1.68] text-[var(--text-muted)] pl-4 relative before:content-[''] before:rounded-full before:absolute before:left-0 ${
+                        item.nested
+                          ? 'ml-5 text-[14px] before:w-1 before:h-1 before:bg-[var(--text-muted)]/60 before:top-[0.7rem]'
+                          : 'before:w-1.5 before:h-1.5 before:bg-[var(--border-strong)] before:top-2.5'
+                      }`}
+                    >
                       {item.lead && (
                         <strong class="font-semibold text-[var(--text)]">{item.lead}: </strong>
                       )}

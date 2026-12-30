@@ -10,7 +10,7 @@ interface Props {
   version?: string;
 }
 
-const { locale, copy, version = '1.0.0' } = Astro.props;
+const { locale, copy, version = '1.3.0' } = Astro.props;
 const pwa = getCopy(locale).pwa;
 const homeHref = localizedPath(locale, '/');
 ---
