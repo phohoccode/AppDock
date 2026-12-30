@@ -2475,4 +2475,80 @@ describe('AppDock Desktop v2 UI interaction & safety gates', () => {
     await user.click(screen.getByRole('button', { name: /Wireless/i }));
     expect(screen.getByRole('button', { name: /Pair with QR Code/i })).toBeDisabled();
   });
+
+  it('shows clear Vietnamese OEM-locked completion notice instead of 0-succeeded partial jargon', async () => {
+    const user = userEvent.setup();
+    act(() => {
+      useAppStore.getState().setLang('vi');
+    });
+    render(<App />);
+
+    // Case 1: 0 succeeded, 1 OEM-blocked disable (App Market)
+    act(() => {
+      useAppStore.getState().onBatchFinished({
+        opId: 'op-oem-1',
+        status: 'partialFailure',
+        total: 1,
+        succeeded: 0,
+        failed: 1,
+        completedItems: [],
+        failures: [
+          {
+            packageId: 'com.heytap.market',
+            friendlyName: 'App Market',
+            action: 'disable',
+            outcome: 'failed',
+            category: 'oemBlocked',
+            reasonEn:
+              "Your phone's manufacturer blocks disabling this system app from a computer — it remains active.",
+            reasonVi:
+              'Hãng điện thoại khóa không cho tắt ứng dụng hệ thống này từ máy tính — ứng dụng vẫn đang bật như cũ.',
+            technicalDetail:
+              'Post-condition mismatch: command returned 0, expected state Disabled but device still reports Enabled',
+          },
+        ],
+      });
+    });
+
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Không thể tắt App Market')).toBeInTheDocument();
+    expect(within(dialog).queryByText(/Hoàn tất một phần/i)).not.toBeInTheDocument();
+    expect(within(dialog).getByText('Hãng khóa')).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(/Hãng điện thoại khóa không cho tắt ứng dụng hệ thống này/i),
+    ).toBeInTheDocument();
+
+    // Technical detail stays hidden by default until user expands the disclosure
+    expect(within(dialog).queryByText(/Post-condition mismatch/i)).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: /Xem chi tiết kỹ thuật/i }));
+    expect(within(dialog).getByText(/Post-condition mismatch/i)).toBeInTheDocument();
+
+    // Case 2: True partial (1 succeeded + 1 OEM-blocked)
+    act(() => {
+      useAppStore.getState().onBatchFinished({
+        opId: 'op-oem-2',
+        status: 'partialFailure',
+        total: 2,
+        succeeded: 1,
+        failed: 1,
+        completedItems: [
+          { packageId: 'com.heytap.mall', friendlyName: 'OPPO Store', action: 'disable' },
+        ],
+        failures: [
+          {
+            packageId: 'com.heytap.market',
+            friendlyName: 'App Market',
+            action: 'disable',
+            outcome: 'failed',
+            category: 'oemBlocked',
+            reasonEn: 'Blocked by manufacturer.',
+            reasonVi: 'Hãng điện thoại khóa không cho tắt ứng dụng hệ thống này.',
+          },
+        ],
+      });
+    });
+    expect(
+      await within(dialog).findByText('Đã tắt 1 ứng dụng · 1 không thể thực hiện'),
+    ).toBeInTheDocument();
+  });
 });

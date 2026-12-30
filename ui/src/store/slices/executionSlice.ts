@@ -80,7 +80,7 @@ export const createExecutionSlice: AppSliceCreator<ExecutionSlice> = (set) => ({
       const completedRaw = f.completedItems ?? [];
       const failuresRaw = f.failures ?? [];
       const primaryAction =
-        completedRaw[0]?.action ?? s.batchProgress.action ?? 'disable';
+        completedRaw[0]?.action ?? failuresRaw[0]?.action ?? s.batchProgress.action ?? 'disable';
 
       const items: CompletedAppItem[] = [
         ...completedRaw.map((c) => {
@@ -96,9 +96,11 @@ export const createExecutionSlice: AppSliceCreator<ExecutionSlice> = (set) => ({
         ...failuresRaw.map((fail) => ({
           packageId: fail.packageId,
           friendlyName: fail.friendlyName,
-          action: primaryAction,
+          action: fail.action ?? primaryAction,
           status: 'failed' as const,
+          failureCategory: fail.category,
           errorReason: s.lang === 'vi' ? fail.reasonVi : fail.reasonEn,
+          technicalDetail: fail.technicalDetail ?? null,
         })),
       ];
 
@@ -146,12 +148,51 @@ export const createExecutionSlice: AppSliceCreator<ExecutionSlice> = (set) => ({
         }
       };
 
+      const failedVerbPair = (act: string): [string, string] => {
+        switch (act) {
+          case 'disable':
+            return ['disable', 'tắt'];
+          case 'remove':
+          case 'removeKeepData':
+            return ['remove', 'gỡ bỏ'];
+          case 'enable':
+            return ['enable', 'bật lại'];
+          case 'restore':
+            return ['restore', 'khôi phục'];
+          case 'resetUpdates':
+            return ['reset updates for', 'gỡ bản cập nhật cho'];
+          default:
+            return ['update', 'xử lý'];
+        }
+      };
+
+      const doneVerbPair = (act: string): [string, string] => {
+        switch (act) {
+          case 'disable':
+            return ['Disabled', 'Đã tắt'];
+          case 'remove':
+          case 'removeKeepData':
+            return ['Removed', 'Đã gỡ'];
+          case 'enable':
+            return ['Enabled', 'Đã bật lại'];
+          case 'restore':
+            return ['Restored', 'Đã khôi phục'];
+          case 'resetUpdates':
+            return ['Reset updates for', 'Đã gỡ cập nhật'];
+          default:
+            return ['Completed', 'Đã xử lý'];
+        }
+      };
+
+      const allFailuresOemBlocked =
+        failuresRaw.length > 0 && failuresRaw.every((fail) => fail.category === 'oemBlocked');
+
       const outcome: ActionCompletionState['outcome'] =
         f.status === 'completed'
           ? 'success'
           : f.status === 'cancelled'
             ? 'cancelled'
-            : f.succeeded > 0
+            : f.succeeded > 0 || allFailuresOemBlocked
               ? 'partial'
               : 'error';
 
@@ -162,14 +203,44 @@ export const createExecutionSlice: AppSliceCreator<ExecutionSlice> = (set) => ({
 
       if (f.status === 'completed') {
         [titleEn, titleVi] = actionTitlePair(primaryAction, f.succeeded);
+        if (primaryAction === 'disable') {
+          subtitleEn = 'You can re-enable disabled apps anytime in Recovery (Ctrl+H).';
+          subtitleVi = 'Bạn luôn có thể bật lại bất kỳ lúc nào tại mục Khôi phục (Ctrl+H).';
+        }
       } else if (f.status === 'cancelled') {
         titleEn = `Stopped after ${f.succeeded} of ${f.total} app(s)`;
         titleVi = `Đã dừng sau ${f.succeeded}/${f.total} ứng dụng`;
         subtitleEn = `${Math.max(0, f.total - f.succeeded)} remaining app(s) were skipped safely.`;
         subtitleVi = `Đã bỏ qua an toàn ${Math.max(0, f.total - f.succeeded)} ứng dụng còn lại.`;
       } else if (f.status === 'partialFailure') {
-        titleEn = `${f.succeeded} succeeded, ${f.failed} failed`;
-        titleVi = `Hoàn tất một phần: ${f.succeeded} thành công, ${f.failed} lỗi`;
+        const [verbEn, verbVi] = failedVerbPair(primaryAction);
+        const [doneEn, doneVi] = doneVerbPair(primaryAction);
+        if (f.succeeded === 0 && f.failed === 1) {
+          const singleName = failuresRaw[0]?.friendlyName;
+          titleEn = singleName ? `Could not ${verbEn} ${singleName}` : `Could not ${verbEn} 1 app`;
+          titleVi = singleName
+            ? `Không thể ${verbVi} ${singleName}`
+            : `Không thể ${verbVi} 1 ứng dụng`;
+          subtitleEn = allFailuresOemBlocked
+            ? 'This app remains unchanged on your phone.'
+            : 'No changes were made to your phone.';
+          subtitleVi = allFailuresOemBlocked
+            ? 'Ứng dụng này vẫn giữ nguyên trạng thái trên điện thoại.'
+            : 'Không có thay đổi nào được áp dụng trên điện thoại.';
+        } else if (f.succeeded === 0) {
+          titleEn = `Could not ${verbEn} ${f.failed} apps`;
+          titleVi = `Không thể ${verbVi} ${f.failed} ứng dụng`;
+          subtitleEn = 'Your phone blocked or rejected these changes. App states remain unchanged.';
+          subtitleVi =
+            'Các ứng dụng này bị hãng khóa hoặc từ chối thay đổi. Trạng thái trên máy vẫn giữ nguyên.';
+        } else {
+          titleEn = `${doneEn} ${f.succeeded} app${f.succeeded === 1 ? '' : 's'} · ${f.failed} could not be changed`;
+          titleVi = `${doneVi} ${f.succeeded} ứng dụng · ${f.failed} không thể thực hiện`;
+          subtitleEn =
+            'Checked apps were updated; remaining items below stay unchanged on your phone.';
+          subtitleVi =
+            'Các ứng dụng có dấu tích đã cập nhật xong; mục còn lại vẫn giữ nguyên trạng thái cũ.';
+        }
       } else {
         titleEn = `Interrupted after ${f.succeeded}/${f.total} app(s)`;
         titleVi = `Bị gián đoạn sau ${f.succeeded}/${f.total} ứng dụng`;

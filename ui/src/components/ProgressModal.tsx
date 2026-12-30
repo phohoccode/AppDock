@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
@@ -22,7 +22,7 @@ import {
 import { useFocusTrap } from '../lib/useFocusTrap';
 import { useAppStore } from '../store/useAppStore';
 import { AppIcon } from './AppIcon';
-import { AppleButton, PillBadge } from './AppleControls';
+import { AppleButton, AppleDisclosure, PillBadge } from './AppleControls';
 import { SuccessCheckmark } from './SuccessCheckmark';
 
 export function ProgressModal({
@@ -47,7 +47,12 @@ export function ProgressModal({
   const showingCompletion = !isRunning && Boolean(actionCompletion);
   const open = isRunning || showingCompletion;
   const sheetRef = useRef<HTMLDivElement>(null);
+  const [techOpen, setTechOpen] = useState(false);
   useFocusTrap(sheetRef, open);
+
+  useEffect(() => {
+    setTechOpen(false);
+  }, [actionCompletion?.id]);
 
   // Allow instant Escape / Enter dismissal when in the Completion View
   useEffect(() => {
@@ -330,7 +335,14 @@ export function ProgressModal({
                                 {item.friendlyName}
                               </div>
                               {item.errorReason ? (
-                                <div className="text-[12px] text-[var(--danger)] leading-snug">
+                                <div
+                                  className={`text-[12px] leading-snug mt-0.5 ${
+                                    item.failureCategory === 'oemBlocked' ||
+                                    item.failureCategory === 'stateChanged'
+                                      ? 'text-[var(--text-secondary)]'
+                                      : 'text-[var(--danger)]'
+                                  }`}
+                                >
                                   {item.errorReason}
                                 </div>
                               ) : item.packageId !== item.friendlyName || item.detail ? (
@@ -358,9 +370,23 @@ export function ProgressModal({
                                 label={
                                   item.status === 'blocked'
                                     ? t(lang, 'Protected', 'Được bảo vệ')
-                                    : t(lang, 'Failed', 'Lỗi')
+                                    : item.failureCategory === 'oemBlocked'
+                                      ? t(lang, 'Blocked by phone', 'Hãng khóa')
+                                      : item.failureCategory === 'stateChanged'
+                                        ? t(lang, 'Changed', 'Đã thay đổi')
+                                        : item.failureCategory === 'connectionLost'
+                                          ? t(lang, 'Unverified', 'Chưa xác nhận')
+                                          : t(lang, 'Failed', 'Không thành công')
                                 }
-                                tone={item.status === 'blocked' ? 'warning' : 'danger'}
+                                tone={
+                                  item.status === 'blocked' ||
+                                  item.failureCategory === 'oemBlocked' ||
+                                  item.failureCategory === 'connectionLost'
+                                    ? 'warning'
+                                    : item.failureCategory === 'stateChanged'
+                                      ? 'neutral'
+                                      : 'danger'
+                                }
                               />
                             )}
                           </div>
@@ -368,6 +394,29 @@ export function ProgressModal({
                       );
                     })}
                   </div>
+                )}
+
+                {/* Optional Collapsed Technical Details (power-user diagnostics, never shown by default) */}
+                {actionCompletion.items.some((it) => Boolean(it.technicalDetail)) && (
+                  <AppleDisclosure
+                    className="mt-2.5"
+                    title={t(lang, 'Technical Details', 'Xem chi tiết kỹ thuật')}
+                    open={techOpen}
+                    onToggle={() => setTechOpen((v) => !v)}
+                  >
+                    <div className="rounded-[var(--radius-inner)] bg-[var(--bg-surface)] border border-[var(--border)] px-3 py-2 font-mono-code text-[11.5px] text-[var(--text-muted)] space-y-1 max-h-[110px] overflow-y-auto select-text">
+                      {actionCompletion.items
+                        .filter((it) => Boolean(it.technicalDetail))
+                        .map((it, i) => (
+                          <div key={`${it.packageId}-tech-${i}`} className="break-words">
+                            <span className="text-[var(--text-secondary)] font-semibold">
+                              {it.packageId}:
+                            </span>{' '}
+                            {it.technicalDetail}
+                          </div>
+                        ))}
+                    </div>
+                  </AppleDisclosure>
                 )}
 
                 {/* Completion Footer Actions */}

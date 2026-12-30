@@ -1,8 +1,8 @@
 //! Dry-run preview, batch execution progress/results, APK install, and untrusted command input DTOs.
 
 use super::formatting::{
-    action_str, explain_step_failure_bilingual, format_warning_bilingual, humanize_package_id,
-    reversibility_str,
+    action_str, classify_and_explain_step_failure, explain_blocked_item_bilingual,
+    format_warning_bilingual_with_labels, humanize_package_id, reversibility_str,
 };
 use appdock_core::{
     ApkExportFormat, ApkInstallOutcome, ApkInstallReport, BatchExecutionReport,
@@ -66,6 +66,8 @@ pub struct BlockedItemDto {
     pub package_id: String,
     pub friendly_name: String,
     pub explanation: String,
+    pub explanation_en: String,
+    pub explanation_vi: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -127,14 +129,21 @@ impl DryRunReportDto {
                 .iter()
                 .map(|b| {
                     let pid = b.package_id.as_str();
+                    let (explanation_en, explanation_vi) = explain_blocked_item_bilingual(b);
                     BlockedItemDto {
                         package_id: pid.to_string(),
                         friendly_name: resolve(pid),
                         explanation: b.explanation.clone(),
+                        explanation_en,
+                        explanation_vi,
                     }
                 })
                 .collect(),
-            warnings: r.warnings.iter().map(format_warning_bilingual).collect(),
+            warnings: r
+                .warnings
+                .iter()
+                .map(|w| format_warning_bilingual_with_labels(w, cached_labels))
+                .collect(),
             requires_expert_ack: r.requires_expert_ack,
             requires_system_uninstall_ack: r.requires_system_uninstall_ack,
             requires_user_data_loss_ack: r.requires_user_data_loss_ack,
@@ -220,9 +229,12 @@ pub struct BatchStepCompletedDto {
 pub struct BatchStepFailureDto {
     pub package_id: String,
     pub friendly_name: String,
+    pub action: &'static str,
     pub outcome: &'static str,
+    pub category: &'static str,
     pub reason_en: String,
     pub reason_vi: String,
+    pub technical_detail: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -287,14 +299,31 @@ impl BatchFinishedDto {
                 StepExecutionOutcome::Interrupted => "interrupted",
                 StepExecutionOutcome::Committed | StepExecutionOutcome::Skipped => continue,
             };
-            let (reason_en, reason_vi) =
-                explain_step_failure_bilingual(rec.detail.as_deref(), rec.outcome);
+            let action = actions_by_pkg.get(pid).copied().unwrap_or("disable");
+            let explained =
+                classify_and_explain_step_failure(rec.detail.as_deref(), rec.outcome, Some(action));
+            let technical_detail = rec
+                .detail
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|s| {
+                    if s.chars().count() > 260 {
+                        let clipped: String = s.chars().take(260).collect();
+                        format!("{clipped}...")
+                    } else {
+                        s.to_string()
+                    }
+                });
             failures.push(BatchStepFailureDto {
                 package_id: pid.to_string(),
                 friendly_name: resolve(pid),
+                action,
                 outcome: outcome_str,
-                reason_en,
-                reason_vi,
+                category: explained.category,
+                reason_en: explained.en,
+                reason_vi: explained.vi,
+                technical_detail,
             });
         }
         let succeeded = completed_items.len();

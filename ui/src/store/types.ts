@@ -65,7 +65,9 @@ export interface CompletedAppItem {
   action: string;
   detail?: string;
   status: 'succeeded' | 'failed' | 'blocked';
+  failureCategory?: 'oemBlocked' | 'stateChanged' | 'connectionLost' | 'failed';
   errorReason?: string;
+  technicalDetail?: string | null;
 }
 
 export interface ActionCompletionState {

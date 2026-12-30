@@ -336,6 +336,8 @@ export interface BlockedItemDto {
   packageId: string;
   friendlyName: string;
   explanation: string;
+  explanationEn?: string;
+  explanationVi?: string;
 }
 
 export interface WarningDto {
@@ -374,12 +376,17 @@ export interface BatchStepCompletedDto {
   action: string;
 }
 
+export type FailureCategory = 'oemBlocked' | 'stateChanged' | 'connectionLost' | 'failed';
+
 export interface BatchStepFailureDto {
   packageId: string;
   friendlyName: string;
+  action?: string;
   outcome: 'failed' | 'uncertain' | 'interrupted';
+  category?: FailureCategory;
   reasonEn: string;
   reasonVi: string;
+  technicalDetail?: string | null;
 }
 
 export interface BatchFinishedDto {
