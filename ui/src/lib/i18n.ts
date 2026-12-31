@@ -400,7 +400,7 @@ export function formatFriendlyDate(iso: string, lang: Language): string {
   return `${months[parsed.getMonth()]} ${pad(parsed.getDate())}, ${parsed.getFullYear()} · ${hh}:${mm}`;
 }
 
-export const APP_VERSION = '1.3.0';
+export const APP_VERSION = '1.3.1';
 export const APPDOCK_REPO_URL = 'https://github.com/phohoccode/AppDock';
 export const APPDOCK_RELEASES_URL = 'https://github.com/phohoccode/AppDock/releases';
 

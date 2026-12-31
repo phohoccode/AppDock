@@ -43,7 +43,7 @@ function formatBytes(bytes: number): string {
 }
 
 function readRepoFallback(): ReleaseInfo {
-  let version = '1.3.0';
+  let version = '1.3.1';
   let publishedAt: string | null = null;
   const highlights: string[] = [];
 

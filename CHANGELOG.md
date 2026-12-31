@@ -6,6 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-31
+
+### Fixed & Improved
+- **Bilingual Toast Notifications & Zero Raw Technical Errors (`appdock-desktop`, `ui`):**
+  - Added `humanize_error_cause_bilingual` and `NoticeDto::error_for_action` in `appdock-desktop` so all 22 Rust error notices map USB/Wi-Fi/QR pairing, authorization, timeout, OEM lock, Deep Sleep, APK/XAPK, network, and filesystem errors into clear English & Vietnamese messages while logging technical details to `tracing::warn!`.
+  - Expanded `formatErrorNotice` in `ui` to cover 22+ error patterns, replaced the raw passthrough fallback with a clean bilingual fallback, added defense-in-depth technical trace detection in `prefsSlice`, and localized `ToastStack`'s dismiss button label.
+- **Restored Fluid UI Animations for Upgrading Users (`ui`):**
+  - Ignored any stale `reducedEffects: true` persisted in `localStorage` from pre-`v1.3.0` builds after the manual toggle was removed, while continuing to respect the operating system's `prefers-reduced-motion` accessibility setting.
+
 ## [1.3.0] - 2026-12-30
 
 ### Highlights

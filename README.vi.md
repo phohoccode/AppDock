@@ -10,7 +10,7 @@ Tìm nguyên nhân làm máy chậm, tắt/gỡ bloatware cài sẵn, bắt ứn
 
 [![CI](https://github.com/phohoccode/AppDock/actions/workflows/ci.yml/badge.svg)](https://github.com/phohoccode/AppDock/actions/workflows/ci.yml)
 [![Release](https://github.com/phohoccode/AppDock/actions/workflows/release.yml/badge.svg)](https://github.com/phohoccode/AppDock/releases)
-[![Phiên bản](https://img.shields.io/badge/Release-v1.3.0-2563eb.svg)](https://github.com/phohoccode/AppDock/releases/tag/v1.3.0)
+[![Phiên bản](https://img.shields.io/badge/Release-v1.3.1-2563eb.svg)](https://github.com/phohoccode/AppDock/releases/tag/v1.3.1)
 [![Giấy phép: MIT OR Apache-2.0](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE-MIT)
 [![Rust 1.89+](https://img.shields.io/badge/Rust-1.89%2B-orange.svg)](rust-toolchain.toml)
 [![Stack: Tauri v2 + React 19](https://img.shields.io/badge/Desktop-Tauri%20v2%20%2B%20React%2019-24c8db.svg)](ui/package.json)
@@ -29,7 +29,7 @@ Tìm nguyên nhân làm máy chậm, tắt/gỡ bloatware cài sẵn, bắt ứn
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshot-apps-dark.png" />
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/screenshot-apps-light.png" />
-    <img src="docs/assets/screenshot-apps-light.png" alt="AppDock v1.3.0 — Giao diện Desktop hiện đại" width="100%" />
+    <img src="docs/assets/screenshot-apps-light.png" alt="AppDock v1.3.1 — Giao diện Desktop hiện đại" width="100%" />
   </picture>
 </p>
 
@@ -118,8 +118,8 @@ Tìm nguyên nhân làm máy chậm, tắt/gỡ bloatware cài sẵn, bắt ứn
 
 ## Cài đặt & Chạy nhanh
 
-### Cách 1 — Bản Portable cho Windows (`v1.3.0`)
-1. Tải `AppDock-v1.3.0-windows-x86_64.zip` tại [GitHub Releases](https://github.com/phohoccode/AppDock/releases/tag/v1.3.0) và đối chiếu mã băm `SHA256SUMS.txt`.
+### Cách 1 — Bản Portable cho Windows (`v1.3.1`)
+1. Tải `AppDock-v1.3.1-windows-x86_64.zip` tại [GitHub Releases](https://github.com/phohoccode/AppDock/releases/tag/v1.3.1) và đối chiếu mã băm `SHA256SUMS.txt`.
 2. Đảm bảo máy đã có [Android SDK Platform Tools (`adb`)](https://developer.android.com/tools/releases/platform-tools).
 3. Giải nén và chạy `appdock-desktop.exe` (yêu cầu Microsoft Edge WebView2 Runtime, có sẵn trên Windows 11 và Windows 10 mới).
 
