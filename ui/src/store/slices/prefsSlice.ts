@@ -1,4 +1,4 @@
-import { formatErrorNotice } from '../../lib/errorNotice';
+import { containsRawTechnicalError, formatErrorNotice } from '../../lib/errorNotice';
 import type { FontScale, NavTab, SafetyMode, UtilitySheet } from '../../types/ipc';
 import {
   clampInspectorWidth,
@@ -86,10 +86,14 @@ export const createPrefsSlice: AppSliceCreator<PrefsSlice> = (set) => ({
   setSettingsSection: (settingsSection) => set({ settingsSection }),
   pushToast: (notice) =>
     set((s) => {
-      const normalized =
-        notice.level === 'error' && notice.en === notice.vi
-          ? { level: 'error' as const, ...formatErrorNotice(notice.en) }
-          : notice;
+      const needsSanitize =
+        notice.level === 'error' &&
+        (notice.en === notice.vi ||
+          containsRawTechnicalError(notice.en) ||
+          containsRawTechnicalError(notice.vi));
+      const normalized = needsSanitize
+        ? { level: 'error' as const, ...formatErrorNotice(notice.en || notice.vi) }
+        : notice;
       // Deduplicate identical active toasts and cap visible stack at 3 for a clean corner.
       const deduped = s.toasts.filter(
         (t) => !(t.level === normalized.level && t.en === normalized.en && t.vi === normalized.vi),

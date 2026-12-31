@@ -97,9 +97,10 @@ impl DesktopActor {
                 self.emit_catalog_status(false);
                 self.emit(
                     "appdock://notice",
-                    &NoticeDto::error(
-                        format!("Download failed: {e}"),
-                        format!("Tải xuống thất bại: {e}"),
+                    &NoticeDto::error_for_action(
+                        "Could not download the community database",
+                        "Không thể tải cơ sở dữ liệu cộng đồng",
+                        e,
                     ),
                 );
             }
@@ -107,7 +108,11 @@ impl DesktopActor {
                 self.emit_catalog_status(false);
                 self.emit(
                     "appdock://notice",
-                    &NoticeDto::error(format!("Worker error: {e}"), format!("Lỗi tác vụ: {e}")),
+                    &NoticeDto::error_for_action(
+                        "Could not finish updating the community database",
+                        "Không thể hoàn tất cập nhật cơ sở dữ liệu cộng đồng",
+                        e,
+                    ),
                 );
             }
         }
@@ -135,9 +140,10 @@ impl DesktopActor {
             }
             Err(e) => self.emit(
                 "appdock://notice",
-                &NoticeDto::error(
-                    format!("Import failed: {e}"),
-                    format!("Nhập tệp thất bại: {e}"),
+                &NoticeDto::error_for_action(
+                    "Could not import database file",
+                    "Không thể nhập tệp dữ liệu",
+                    e,
                 ),
             ),
         }
@@ -148,7 +154,11 @@ impl DesktopActor {
             if let Err(e) = mgr.set_external_enabled(enabled) {
                 self.emit(
                     "appdock://notice",
-                    &NoticeDto::error(format!("Failed: {e}"), format!("Thất bại: {e}")),
+                    &NoticeDto::error_for_action(
+                        "Could not update community database setting",
+                        "Không thể cập nhật tùy chọn cơ sở dữ liệu cộng đồng",
+                        e,
+                    ),
                 );
                 return;
             }
@@ -182,9 +192,10 @@ impl DesktopActor {
             }
             Err(e) => self.emit(
                 "appdock://notice",
-                &NoticeDto::error(
-                    format!("Rollback failed: {e}"),
-                    format!("Quay lại bản trước thất bại: {e}"),
+                &NoticeDto::error_for_action(
+                    "Could not roll back to the previous version",
+                    "Không thể quay lại phiên bản trước",
+                    e,
                 ),
             ),
         }
@@ -209,7 +220,11 @@ impl DesktopActor {
             }
             Err(e) => self.emit(
                 "appdock://notice",
-                &NoticeDto::error(format!("Remove failed: {e}"), format!("Xóa thất bại: {e}")),
+                &NoticeDto::error_for_action(
+                    "Could not remove the community database",
+                    "Không thể xóa cơ sở dữ liệu cộng đồng",
+                    e,
+                ),
             ),
         }
     }

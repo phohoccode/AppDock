@@ -137,9 +137,10 @@ impl DesktopActor {
             }
             Err(e) => self.emit(
                 "appdock://notice",
-                &NoticeDto::error(
-                    format!("Wi-Fi connection failed: {e}"),
-                    format!("Kết nối Wi-Fi thất bại: {e}"),
+                &NoticeDto::error_for_action(
+                    "Could not connect over Wi-Fi",
+                    "Không thể kết nối qua Wi-Fi",
+                    e,
                 ),
             ),
         }
@@ -179,9 +180,10 @@ impl DesktopActor {
             }
             Err(e) => self.emit(
                 "appdock://notice",
-                &NoticeDto::error(
-                    format!("Wireless pairing failed: {e}"),
-                    format!("Ghép đôi thất bại: {e}"),
+                &NoticeDto::error_for_action(
+                    "Could not pair wireless device",
+                    "Không thể ghép đôi thiết bị không dây",
+                    e,
                 ),
             ),
         }
@@ -231,24 +233,20 @@ impl DesktopActor {
             .enable_tcpip(&dev.transport_serial, port)
             .await
             .map_err(|e| format!("Failed to enable TCP/IP on port {port}: {e}"))?;
-        let summary = if reply.is_empty() {
-            format!(
-                "Enabled ADB TCP/IP on port {port} for {}.",
-                dev.display_name
-            )
-        } else {
-            reply
-        };
+        let notice_en = format!(
+            "Enabled Wi-Fi connection (port {port}) on {}.",
+            dev.display_name
+        );
         self.emit(
             "appdock://notice",
             &NoticeDto::success(
-                summary.clone(),
+                notice_en.clone(),
                 format!(
                     "Đã bật kết nối Wi-Fi (cổng {port}) trên {}.",
                     dev.display_name
                 ),
             ),
         );
-        Ok(summary)
+        Ok(if reply.is_empty() { notice_en } else { reply })
     }
 }

@@ -78,9 +78,10 @@ impl DesktopActor {
             Err(e) => {
                 self.emit(
                     "appdock://notice",
-                    &NoticeDto::error(
-                        format!("ADB server error: {e}"),
-                        format!("Lỗi ADB server: {e}"),
+                    &NoticeDto::error_for_action(
+                        "Could not start the phone connection service",
+                        "Không thể khởi chạy dịch vụ kết nối điện thoại",
+                        e,
                     ),
                 );
                 return;
@@ -92,9 +93,10 @@ impl DesktopActor {
             Err(e) => {
                 self.emit(
                     "appdock://notice",
-                    &NoticeDto::error(
-                        format!("Failed to list devices: {e}"),
-                        format!("Không thể liệt kê thiết bị: {e}"),
+                    &NoticeDto::error_for_action(
+                        "Could not check connected devices",
+                        "Không thể kiểm tra danh sách thiết bị đang kết nối",
+                        e,
                     ),
                 );
                 return;
@@ -229,9 +231,10 @@ impl DesktopActor {
             Err(e) => {
                 self.emit(
                     "appdock://notice",
-                    &NoticeDto::error(
-                        format!("Failed to discover Android users: {e}"),
-                        format!("Không thể đọc danh sách hồ sơ Android: {e}"),
+                    &NoticeDto::error_for_action(
+                        "Could not read user profiles on this device",
+                        "Không thể đọc danh sách hồ sơ trên thiết bị",
+                        e,
                     ),
                 );
                 return;
@@ -310,9 +313,10 @@ impl DesktopActor {
             Err(e) => {
                 self.emit(
                     "appdock://notice",
-                    &NoticeDto::error(
-                        format!("Package scan failed: {e}"),
-                        format!("Quét danh sách ứng dụng thất bại: {e}"),
+                    &NoticeDto::error_for_action(
+                        "Could not scan installed apps",
+                        "Không thể quét danh sách ứng dụng",
+                        e,
                     ),
                 );
                 return;

@@ -267,6 +267,31 @@ impl NoticeDto {
             vi: vi.into(),
         }
     }
+
+    /// Creates a user-friendly bilingual error notice for a failed action while logging
+    /// the raw internal error to `tracing::warn!` instead of exposing technical details.
+    pub fn error_for_action(
+        en_action: impl AsRef<str>,
+        vi_action: impl AsRef<str>,
+        raw_error: impl std::fmt::Display,
+    ) -> Self {
+        let raw = raw_error.to_string();
+        let en_prefix = en_action.as_ref().trim_end_matches('.');
+        let vi_prefix = vi_action.as_ref().trim_end_matches('.');
+        tracing::warn!(action = en_prefix, raw_error = %raw, "Action error surfaced as friendly notice");
+
+        if let Some((cause_en, cause_vi)) = super::humanize_error_cause_bilingual(&raw) {
+            Self::error(
+                format!("{en_prefix}. {cause_en}"),
+                format!("{vi_prefix}. {cause_vi}"),
+            )
+        } else {
+            Self::error(
+                format!("{en_prefix}. Please try again."),
+                format!("{vi_prefix}. Vui lòng thử lại."),
+            )
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]

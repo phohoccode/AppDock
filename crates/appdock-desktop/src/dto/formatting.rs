@@ -191,6 +191,252 @@ pub fn explain_step_failure_bilingual(
     (exp.en, exp.vi)
 }
 
+/// Maps raw internal Rust / ADB / network / filesystem error strings into a concise,
+/// jargon-free bilingual explanation (`(en, vi)`).
+/// Returns `None` for unrecognized internal errors so callers fall back to a clean
+/// localized message without ever leaking raw stack traces or technical codes.
+pub fn humanize_error_cause_bilingual(raw: &str) -> Option<(String, String)> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+
+    if lower.contains("unauthorized") {
+        return Some((
+            "Please unlock your phone and tap Allow on the USB debugging prompt.".into(),
+            "Hãy mở khóa điện thoại và bấm Cho phép trên thông báo gỡ lỗi USB.".into(),
+        ));
+    }
+    if lower.contains("timed out") || lower.contains("timeout") {
+        return Some((
+            "The operation took longer than expected. Wait a moment and try again.".into(),
+            "Thao tác mất nhiều thời gian hơn dự kiến. Hãy đợi một chút rồi thử lại.".into(),
+        ));
+    }
+    if lower.contains("device offline")
+        || lower.contains("device not found")
+        || lower.contains("no devices/emulators")
+        || lower.contains("connection reset")
+        || lower.contains("broken pipe")
+        || lower.contains("closed connection")
+        || lower.contains("disconnected")
+    {
+        return Some((
+            "Lost connection to your phone. Check the USB cable or Wi-Fi and try again.".into(),
+            "Mất kết nối với điện thoại. Hãy kiểm tra lại cáp USB hoặc Wi-Fi rồi thử lại.".into(),
+        ));
+    }
+    if lower.contains("failed to pair")
+        || lower.contains("wrong password")
+        || lower.contains("pairing code")
+        || (lower.contains("pair") && lower.contains("rejected"))
+    {
+        return Some((
+            "Check that the IP:Port and 6-digit code match your phone screen and both devices share the same Wi-Fi."
+                .into(),
+            "Hãy kiểm tra lại địa chỉ IP:Cổng và mã 6 số trên màn hình điện thoại, đồng thời đảm bảo cả hai dùng chung Wi-Fi."
+                .into(),
+        ));
+    }
+    if lower.contains("cannot connect to")
+        || lower.contains("failed to connect")
+        || lower.contains("connection refused")
+        || lower.contains("unreachable")
+        || lower.contains("actively refused")
+    {
+        return Some((
+            "Make sure Wireless debugging is turned on, both devices share the same Wi-Fi, and the IP:Port is correct."
+                .into(),
+            "Hãy đảm bảo đã bật Gỡ lỗi không dây, cả hai dùng chung Wi-Fi và địa chỉ IP:Cổng chính xác."
+                .into(),
+        ));
+    }
+    if lower.contains("adb executable")
+        || lower.contains("cannot find adb")
+        || lower.contains("failed to start daemon")
+        || lower.contains("adb server")
+    {
+        return Some((
+            "Could not start the phone connection service. Check if another Android tool is blocking it and try again."
+                .into(),
+            "Không thể khởi chạy dịch vụ kết nối điện thoại. Hãy kiểm tra xem có phần mềm quản lý điện thoại khác đang chạy không rồi thử lại."
+                .into(),
+        ));
+    }
+    if lower.contains("manage_app_ops_modes") {
+        return Some((
+            "Open Developer Options on your phone and turn on \"Disable permission monitoring\", then try again."
+                .into(),
+            "Hãy mở Tùy chọn nhà phát triển trên điện thoại → bật \"Tắt giám sát quyền\" rồi thử lại."
+                .into(),
+        ));
+    }
+    if lower.contains("standby_exempted") {
+        return Some((
+            "Android prioritizes this app and does not allow limiting its background activity."
+                .into(),
+            "Android đang ưu tiên ứng dụng này nên không cho phép giới hạn chạy nền.".into(),
+        ));
+    }
+    if lower.contains("deep_sleeping_app") {
+        return Some((
+            "This app is in Deep Sleep mode. Open it directly on your phone to wake it up.".into(),
+            "Ứng dụng đang ở chế độ Nghỉ sâu. Hãy mở trực tiếp ứng dụng trên điện thoại để đánh thức."
+                .into(),
+        ));
+    }
+    if lower.contains("hard-blocked")
+        || lower.contains("cannot be tamed")
+        || lower.contains("protected core")
+        || lower.contains("essential system")
+        || lower.contains("active launcher")
+        || lower.contains("active home")
+        || lower.contains("active ime")
+        || lower.contains("active webview")
+        || lower.contains("active settings")
+        || lower.contains("mdm")
+    {
+        return Some((
+            "This essential system app is protected by AppDock to keep your phone safe.".into(),
+            "Ứng dụng hệ thống cốt lõi này đang được AppDock bảo vệ để tránh lỗi máy.".into(),
+        ));
+    }
+    if lower.contains("delete_failed_user_restricted")
+        || lower.contains("delete_failed_internal_error")
+        || lower.contains("failure [-1000]")
+        || lower.contains("securityexception")
+        || lower.contains("insufficient shell permissions")
+        || lower.contains("not allowed to change")
+    {
+        return Some((
+            "Your phone's manufacturer blocks this change from a computer.".into(),
+            "Hãng điện thoại khóa không cho thay đổi mục này từ máy tính.".into(),
+        ));
+    }
+    if lower.contains("install_failed_version_downgrade") {
+        return Some((
+            "A newer version of this app is already installed on your phone.".into(),
+            "Trên điện thoại đã cài phiên bản mới hơn của ứng dụng này.".into(),
+        ));
+    }
+    if lower.contains("install_failed_update_incompatible")
+        || lower.contains("signatures do not match")
+    {
+        return Some((
+            "This APK has a different signature than the installed app. Uninstall the existing version first."
+                .into(),
+            "Tệp APK này khác chữ ký với bản đang cài. Hãy gỡ bản cũ trên máy trước khi cài lại."
+                .into(),
+        ));
+    }
+    if lower.contains("install_failed_insufficient_storage")
+        || lower.contains("no space left")
+        || lower.contains("not enough space")
+    {
+        return Some((
+            "Not enough free storage space. Free up some space and try again.".into(),
+            "Không đủ dung lượng trống. Hãy giải phóng thêm bộ nhớ rồi thử lại.".into(),
+        ));
+    }
+    if lower.contains("install_failed_no_matching_abis") {
+        return Some((
+            "This APK is not compatible with your phone's processor architecture.".into(),
+            "Tệp APK này không tương thích với chip xử lý của điện thoại.".into(),
+        ));
+    }
+    if lower.contains("invalid apk")
+        || lower.contains("install_parse_failed")
+        || lower.contains("zip archive")
+        || lower.contains("corrupt")
+        || lower.contains("missing androidmanifest")
+        || lower.contains("unsupported extension")
+        || lower.contains("no valid apk")
+    {
+        return Some((
+            "The selected file is not a valid or complete APK/XAPK package.".into(),
+            "Tệp đã chọn không phải gói APK/XAPK hợp lệ hoặc đã bị hỏng.".into(),
+        ));
+    }
+    if lower.contains("not found on active profile")
+        || lower.contains("not_installed_for_user")
+        || lower.contains("unknown package")
+        || lower.contains("no longer installed")
+    {
+        return Some((
+            "This app is no longer installed on the current profile.".into(),
+            "Ứng dụng này không còn trên hồ sơ hiện tại.".into(),
+        ));
+    }
+    if lower.contains("no saved baseline") || lower.contains("not tamed") {
+        return Some((
+            "This app is already running with its normal settings.".into(),
+            "Ứng dụng này hiện đã ở trạng thái hoạt động bình thường.".into(),
+        ));
+    }
+    if lower.contains("consent") && lower.contains("gpl") {
+        return Some((
+            "Please confirm the community database notice before downloading.".into(),
+            "Vui lòng xác nhận đồng ý trước khi tải cơ sở dữ liệu cộng đồng.".into(),
+        ));
+    }
+    if lower.contains("rate limit") || lower.contains("429") {
+        return Some((
+            "Too many requests right now. Please wait a few minutes and try again.".into(),
+            "Quá nhiều yêu cầu liên tiếp. Hãy đợi vài phút rồi thử lại.".into(),
+        ));
+    }
+    if lower.contains("dns")
+        || lower.contains("tls")
+        || lower.contains("ssl")
+        || lower.contains("network")
+        || lower.contains("http status")
+        || lower.contains("ureq")
+        || lower.contains("failed to fetch")
+    {
+        return Some((
+            "Could not reach the server. Check your internet connection and try again.".into(),
+            "Không thể kết nối máy chủ. Hãy kiểm tra mạng Internet rồi thử lại.".into(),
+        ));
+    }
+    if lower.contains("permission denied")
+        || lower.contains("access is denied")
+        || lower.contains("os error 5")
+        || lower.contains("read-only")
+    {
+        return Some((
+            "Windows denied access to the selected folder or file. Try choosing another folder."
+                .into(),
+            "Không có quyền ghi vào thư mục hoặc tệp đã chọn. Hãy thử chọn thư mục khác.".into(),
+        ));
+    }
+    if lower.contains("no such file")
+        || lower.contains("cannot find the file")
+        || lower.contains("cannot find the path")
+        || lower.contains("os error 2")
+        || lower.contains("os error 3")
+    {
+        return Some((
+            "The selected file or folder could not be found.".into(),
+            "Không tìm thấy tệp hoặc thư mục đã chọn.".into(),
+        ));
+    }
+    if lower.contains("no rollback") || lower.contains("previous version") {
+        return Some((
+            "No previous version is available to roll back to.".into(),
+            "Hiện chưa có phiên bản trước đó để quay lại.".into(),
+        ));
+    }
+    if lower.contains("invalid json") || lower.contains("parse") || lower.contains("deserialize") {
+        return Some((
+            "The file format is invalid or corrupted.".into(),
+            "Định dạng tệp không hợp lệ hoặc tệp bị lỗi.".into(),
+        ));
+    }
+
+    None
+}
+
 pub fn explain_blocked_item_bilingual(item: &BlockedItem) -> (String, String) {
     match &item.reason {
         BlockReason::HardBlocklist { .. } => (
@@ -727,5 +973,34 @@ mod tests {
         let (en, vi) = explain_blocked_item_bilingual(&blocked);
         assert!(en.contains("Core Android"));
         assert!(vi.contains("cốt lõi"));
+    }
+
+    #[test]
+    fn error_cause_humanizer_maps_common_errors_and_never_leaks_unknown_raw_text() {
+        let wifi = humanize_error_cause_bilingual(
+            "ADB command failed (exit 1): cannot connect to 192.168.1.9:5555: actively refused",
+        )
+        .expect("wifi cause");
+        assert!(wifi.0.contains("Wireless debugging"));
+        assert!(wifi.1.contains("Gỡ lỗi không dây"));
+        assert!(!wifi.1.contains("ADB command failed"));
+
+        let unauth = humanize_error_cause_bilingual("device unauthorized (check phone)").unwrap();
+        assert!(unauth.1.contains("Cho phép"));
+
+        let unknown = humanize_error_cause_bilingual(
+            "Os { code: 10054, kind: Other, message: \"wsa_internal_xyz\" }",
+        );
+        assert!(unknown.is_none());
+
+        let notice = crate::dto::NoticeDto::error_for_action(
+            "Could not connect over Wi-Fi",
+            "Không thể kết nối Wi-Fi",
+            "Os { code: 10054, kind: Other, message: \"wsa_internal_xyz\" }",
+        );
+        assert!(!notice.en.contains("10054"));
+        assert!(!notice.vi.contains("10054"));
+        assert!(!notice.vi.contains("wsa_internal"));
+        assert!(notice.vi.starts_with("Không thể kết nối Wi-Fi."));
     }
 }

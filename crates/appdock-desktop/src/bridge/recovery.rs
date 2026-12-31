@@ -65,9 +65,10 @@ impl DesktopActor {
             }
             Err(e) => self.emit(
                 "appdock://notice",
-                &NoticeDto::error(
-                    format!("Snapshot failed: {e}"),
-                    format!("Lưu trạng thái thất bại: {e}"),
+                &NoticeDto::error_for_action(
+                    "Could not save device state",
+                    "Không thể lưu trạng thái ứng dụng",
+                    e,
                 ),
             ),
         }
@@ -91,9 +92,10 @@ impl DesktopActor {
             Ok(w) => self.emit("appdock://notice", &notice_from_recovery_scripts(&w)),
             Err(e) => self.emit(
                 "appdock://notice",
-                &NoticeDto::error(
-                    format!("Recovery script export failed: {e}"),
-                    format!("Xuất script khôi phục thất bại: {e}"),
+                &NoticeDto::error_for_action(
+                    "Could not save recovery files",
+                    "Không thể lưu tệp khôi phục",
+                    e,
                 ),
             ),
         }
@@ -170,9 +172,10 @@ impl DesktopActor {
             }
             Err(e) => self.emit(
                 "appdock://notice",
-                &NoticeDto::error(
-                    format!("Device sync failed: {e}"),
-                    format!("Kiểm tra thiết bị thất bại: {e}"),
+                &NoticeDto::error_for_action(
+                    "Could not check device state",
+                    "Không thể kiểm tra trạng thái thiết bị",
+                    e,
                 ),
             ),
         }

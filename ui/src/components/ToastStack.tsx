@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { Info, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { INSTANT_TRANSITION, SPRING_SNAPPY } from '../lib/motion';
+import { t } from '../lib/i18n';
 import { useAppStore } from '../store/useAppStore';
 import { AppleIconButton } from './AppleControls';
 import { ErrorCrossmark, SuccessCheckmark } from './SuccessCheckmark';
@@ -86,7 +87,7 @@ export function ToastStack() {
               </span>
               <AppleIconButton
                 size="sm"
-                aria-label="Dismiss"
+                aria-label={t(lang, 'Dismiss', 'Đóng')}
                 className="shrink-0"
                 onClick={() => dismissToast(toast.id)}
               >

@@ -78,9 +78,10 @@ impl DesktopActor {
             ),
             Err(e) => self.emit(
                 "appdock://notice",
-                &NoticeDto::error(
-                    format!("Could not open app settings: {e}"),
-                    format!("Không thể mở cài đặt ứng dụng: {e}"),
+                &NoticeDto::error_for_action(
+                    format!("Could not open {display} settings"),
+                    format!("Không thể mở cài đặt của {display}"),
+                    e,
                 ),
             ),
         }
@@ -188,9 +189,10 @@ impl DesktopActor {
             Err(e) => {
                 self.emit(
                     "appdock://notice",
-                    &NoticeDto::error(
-                        format!("APK validation failed: {e}"),
-                        format!("Kiểm tra tệp APK thất bại: {e}"),
+                    &NoticeDto::error_for_action(
+                        "Could not read this APK file",
+                        "Không thể đọc tệp APK này",
+                        e,
                     ),
                 );
                 return;
@@ -292,10 +294,7 @@ impl DesktopActor {
             }
             Err(e) => self.emit(
                 "appdock://notice",
-                &NoticeDto::error(
-                    format!("APK export failed: {e}"),
-                    format!("Xuất APK thất bại: {e}"),
-                ),
+                &NoticeDto::error_for_action("Could not export APK", "Không thể xuất tệp APK", e),
             ),
         }
     }
@@ -380,9 +379,10 @@ impl DesktopActor {
             }
             Err(e) => self.emit(
                 "appdock://notice",
-                &NoticeDto::error(
-                    format!("Could not stop {display}: {e}"),
-                    format!("Không thể buộc dừng {display}: {e}"),
+                &NoticeDto::error_for_action(
+                    format!("Could not stop {display}"),
+                    format!("Không thể buộc dừng {display}"),
+                    e,
                 ),
             ),
         }
@@ -420,10 +420,7 @@ impl DesktopActor {
             ),
             Err(e) => self.emit(
                 "appdock://notice",
-                &NoticeDto::error(
-                    format!("Profile save failed: {e}"),
-                    format!("Lưu cấu hình thất bại: {e}"),
-                ),
+                &NoticeDto::error_for_action("Could not save profile", "Không thể lưu cấu hình", e),
             ),
         }
     }

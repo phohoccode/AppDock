@@ -267,7 +267,14 @@ impl DesktopActor {
                     "{name}: Android gives this app system priority and won't limit its background activity."
                 )
             } else {
-                format!("{name}: {}", f.reason)
+                let (cause_en, _) = crate::dto::humanize_error_cause_bilingual(&f.reason)
+                    .unwrap_or_else(|| {
+                        (
+                            "Your phone did not allow this change.".to_string(),
+                            "Điện thoại không cho phép thay đổi này.".to_string(),
+                        )
+                    });
+                format!("{name}: {cause_en}")
             }
         };
 
@@ -286,7 +293,14 @@ impl DesktopActor {
                     "{name}: Ứng dụng này được Android ưu tiên hệ thống nên không thể hạn chế chạy nền."
                 )
             } else {
-                format!("{name}: {}", f.reason)
+                let (_, cause_vi) = crate::dto::humanize_error_cause_bilingual(&f.reason)
+                    .unwrap_or_else(|| {
+                        (
+                            "Your phone did not allow this change.".to_string(),
+                            "Điện thoại không cho phép thay đổi này.".to_string(),
+                        )
+                    });
+                format!("{name}: {cause_vi}")
             }
         };
 
@@ -308,12 +322,22 @@ impl DesktopActor {
             }
         } else if ok_n == 0 && blk_n > 0 {
             let first = blocked.first();
-            let en_detail = first
-                .map(|b| format!("{}: {}", display_name_for(&b.package_id), b.reason))
-                .unwrap_or_default();
-            let vi_detail = first
-                .map(|b| format!("{}: {}", display_name_for(&b.package_id), b.reason))
-                .unwrap_or_default();
+            let (en_detail, vi_detail) = first.map_or_else(
+                || (String::new(), String::new()),
+                |b| {
+                    let name = display_name_for(&b.package_id);
+                    let (cause_en, cause_vi) = crate::dto::humanize_error_cause_bilingual(
+                        &b.reason,
+                    )
+                    .unwrap_or_else(|| {
+                        (
+                            "Protected essential system app.".to_string(),
+                            "Ứng dụng hệ thống cốt lõi được bảo vệ.".to_string(),
+                        )
+                    });
+                    (format!("{name}: {cause_en}"), format!("{name}: {cause_vi}"))
+                },
+            );
             NoticeDto::info(
                 format!("Protected/skipped: {en_detail}"),
                 format!("Không thể chặn chạy ngầm (được bảo vệ): {vi_detail}"),
@@ -341,10 +365,10 @@ impl DesktopActor {
             };
             NoticeDto::success(
                 format!(
-                    "Moved {names_en} to Restricted Standby{extra_en}. Enable \"Disable permission monitoring\" in Developer Options to also enforce AppOps."
+                    "Moved {names_en} to Restricted Standby{extra_en}. Enable \"Disable permission monitoring\" in Developer Options for deeper background limits."
                 ),
                 format!(
-                    "Đã đưa {names_vi} về mức chờ Hạn chế{extra_vi}. Bật \"Tắt giám sát quyền\" trong Tùy chọn nhà phát triển để chặn sâu cả AppOps."
+                    "Đã đưa {names_vi} về mức chờ Hạn chế{extra_vi}. Bật \"Tắt giám sát quyền\" trong Tùy chọn nhà phát triển để chặn chạy ngầm sâu hơn."
                 ),
             )
         } else if blk_n == 0 && err_n == 0 {
@@ -1027,9 +1051,10 @@ impl DesktopActor {
                 .unwrap_or_default();
             self.emit(
                 "appdock://notice",
-                &NoticeDto::error(
-                    format!("Could not apply activity limit: {reason}"),
-                    format!("Không thể đặt giới hạn hoạt động: {reason}"),
+                &NoticeDto::error_for_action(
+                    "Could not apply activity limit",
+                    "Không thể đặt giới hạn hoạt động",
+                    reason,
                 ),
             );
         }
@@ -1151,12 +1176,10 @@ impl DesktopActor {
         } else if let Some(first) = failed.first() {
             self.emit(
                 "appdock://notice",
-                &NoticeDto::error(
-                    format!("Could not restore normal activity: {}", first.reason),
-                    format!(
-                        "Không thể khôi phục hoạt động bình thường: {}",
-                        first.reason
-                    ),
+                &NoticeDto::error_for_action(
+                    "Could not restore normal activity",
+                    "Không thể khôi phục hoạt động bình thường",
+                    &first.reason,
                 ),
             );
         }
