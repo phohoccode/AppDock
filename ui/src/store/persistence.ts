@@ -39,10 +39,9 @@ export function loadPersistedPrefs(): PersistedPrefs {
         parsed.fontScale === 'large'
           ? parsed.fontScale
           : defaults.fontScale,
-      reducedEffects:
-        typeof parsed.reducedEffects === 'boolean'
-          ? parsed.reducedEffects
-          : defaults.reducedEffects,
+      // Ignore any stale `reducedEffects: true` persisted from pre-v1.3 builds now that
+      // the manual toggle was removed; OS `prefers-reduced-motion` is still respected.
+      reducedEffects: false,
       sidebarCollapsed:
         typeof parsed.sidebarCollapsed === 'boolean'
           ? parsed.sidebarCollapsed
